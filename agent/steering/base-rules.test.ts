@@ -1253,6 +1253,21 @@ describe("base-rules — S1, a bound MeluXina builder run is lens evidence", () 
 		});
 	});
 
+	it("G1b: accepts pc-host main's current builder line (image by digest, sif-sha, 'builder run')", async () => {
+		// pc-host main 0bebdbc0 moved the printer (tools/lib/ci-mlux.sh
+		// pc_ci_mlux_run_on): the line names the image by manifest digest and
+		// the sif by sha, and marks itself '(builder run, never a gate record)'.
+		const path = mluxRemoteSummary(state, {
+			runOn: [
+				`run on:    mlux job 5505402 mel0021 x86_64 snapshot commit ${LENS_HEAD} tree ${TREE} image ghcr.io/cad0p/pc-host-ci:54ab41bf9427@sha256:${"6".repeat(64)} sif-sha ${"9".repeat(64)} (builder run, never a gate record)`,
+			],
+		});
+		await expectAllows(harness, {
+			write: { path: brief("p1-mlux-digest-lens.md"), content: builderLens(path) },
+			cwd: "/tmp",
+		});
+	});
+
 	it("G2: accepts a local-leg builder summary", async () => {
 		const path = mluxLocalLegSummary(state);
 		await expectAllows(harness, {
@@ -1294,6 +1309,15 @@ describe("base-rules — S1, a bound MeluXina builder run is lens evidence", () 
 
 	it("R1: refuses a candidate-image builder line (no manifest digest yet)", async () => {
 		const path = mluxRemoteSummary(state, { image: CANDIDATE });
+		await blocksBuilder(path, /candidate-image builder run names no manifest digest yet/);
+	});
+
+	it("R1b: refuses the current grammar on a candidate image too", async () => {
+		const path = mluxRemoteSummary(state, {
+			runOn: [
+				`run on:    mlux job 5505402 mel0021 x86_64 snapshot commit ${LENS_HEAD} tree ${TREE} image ghcr.io/cad0p/pc-host-ci-candidate@sha256:${"6".repeat(64)} sif-sha ${"9".repeat(64)} (builder run, never a gate record)`,
+			],
+		});
 		await blocksBuilder(path, /candidate-image builder run names no manifest digest yet/);
 	});
 

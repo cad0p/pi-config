@@ -968,12 +968,18 @@ function gateRecordForHead(ref: string, head: string): string | null {
 /**
  * The `run on:` shapes a green-run summary may carry, matched against the
  * trimmed line and nothing else. The local snapshot line is unchanged; the
- * other two are the routed MeluXina builder's own bytes (tools/lib/
- * ci-exec-mlux.sh :817 for the remote leg, ci-mlux.sh :997-1001 for the
- * local leg and :1069-1071 for the marker), so a summary is evidence only
- * when its line is byte for byte one of these. The `-ci@` names the release
- * channel: a `-ci-candidate@` package never matches (it names no manifest
- * digest yet, follow-up P1).
+ * builder lines come in the two grammars pc-host has printed for them, and
+ * a summary is evidence only when its line is byte for byte one of these.
+ * Two grammars because the printer moved: up to 1919's run the builder line
+ * read `sif <repo>/<name>-ci@<12 hex> sha <64 hex>` and marked itself
+ * '(NON-EVIDENCE: an --executor mlux run, never a gate record)'; from
+ * pc-host main 0bebdbc0 it reads `image <ref>@sha256:<64 hex> sif-sha
+ * <64 hex>` and marks itself '(builder run, never a gate record)'
+ * (tools/lib/ci-mlux.sh pc_ci_mlux_run_on, which validates the value before
+ * printing it). Both name the release channel or the image by digest: a
+ * `-ci-candidate@` package matches neither grammar (it names no manifest
+ * digest yet, follow-up P1), and the candidate-image refusal still reads it
+ * by name.
  */
 const RUN_ON_LOCAL =
 	/^run on:\s+snapshot commit ([0-9a-f]{40}) tree ([0-9a-f]{40})\s*$/;
@@ -981,6 +987,12 @@ const RUN_ON_MLUX_REMOTE =
 	/^run on: {4}mlux job [0-9]+ [A-Za-z0-9._-]+ [A-Za-z0-9._-]+ snapshot commit ([0-9a-f]{40}) tree ([0-9a-f]{40}) sif [A-Za-z0-9._-]+\/[A-Za-z0-9._-]+-ci@[0-9a-f]{12} sha [0-9a-f]{64} \(NON-EVIDENCE: an --executor mlux run, never a gate record\)$/;
 const RUN_ON_MLUX_LOCAL_LEG =
 	/^run on: {4}mlux local leg \(the jobs the split keeps on this host\), snapshot commit ([0-9a-f]{40}) tree ([0-9a-f]{40}) \(NON-EVIDENCE: an --executor mlux run, never a gate record\)$/;
+/** The builder line pc-host main prints from 0bebdbc0: image by manifest digest, sif-sha, 'builder run'. */
+const RUN_ON_MLUX_REMOTE_DIGEST =
+	/^run on: {4}mlux job [0-9]+ [A-Za-z0-9._-]+ [A-Za-z0-9._-]+ snapshot commit ([0-9a-f]{40}) tree ([0-9a-f]{40}) image (?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+-ci:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64} sif-sha [0-9a-f]{64} \(builder run, never a gate record\)$/;
+/** The local leg in the same grammar. */
+const RUN_ON_MLUX_LOCAL_LEG_DIGEST =
+	/^run on: {4}mlux local leg \(the jobs the split keeps on this host\), snapshot commit ([0-9a-f]{40}) tree ([0-9a-f]{40}) \(builder run, never a gate record\)$/;
 
 /** What a summary's one `run on:` line attests: its leg, sha and tree. */
 type RunOnBinding = {
@@ -1000,7 +1012,9 @@ function runOnBinding(line: string): RunOnBinding | null {
 	const shapes: Array<[RunOnBinding["kind"], RegExp]> = [
 		["local", RUN_ON_LOCAL],
 		["mlux-remote", RUN_ON_MLUX_REMOTE],
+		["mlux-remote", RUN_ON_MLUX_REMOTE_DIGEST],
 		["mlux-local-leg", RUN_ON_MLUX_LOCAL_LEG],
+		["mlux-local-leg", RUN_ON_MLUX_LOCAL_LEG_DIGEST],
 	];
 	for (const [kind, shape] of shapes) {
 		const match = shape.exec(trimmed);
