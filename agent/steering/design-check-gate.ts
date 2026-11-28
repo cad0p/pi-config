@@ -150,14 +150,18 @@ import type { PredicateContext } from "@cad0p/pi-steering";
 import type { BriefWrite, DesignCheckStatus } from "./brief-gates.ts";
 import {
 	absorbBindingRefusal,
+	builderRunOnSha,
 	commitParents,
 	ghBin,
+	helperHasRounds,
+	helperHasRoundsHave,
 	lensHeadRefusal,
 	mergeHelper,
 	postedLensRounds,
 	prHead,
 	repoClone,
 	roundsCount,
+	roundsList,
 	splitPr,
 } from "./base-rules.ts";
 import type { BriefHeader } from "./brief-gates.ts";
@@ -241,6 +245,15 @@ function roundCapReason(
  */
 function effectiveRound(
 	header: BriefHeader,
+	/**
+	 * The PR's own round list, when the caller has already read it. A lens
+	 * brief whose builder green run had to be fetched (writeBlockReason) reads
+	 * its rounds in that one helper call, and the count must not be read a
+	 * second time: the second read would be the same list, from a helper call
+	 * the write does not need, and a helper that failed only on the second
+	 * call would refuse a brief the first call already answered.
+	 */
+	prefetched?: { ok: true; count: number } | { ok: false; err: string },
 ):
 	| { ok: true; round: number; inherited: boolean }
 	| { ok: false; err: string } {
@@ -274,7 +287,7 @@ function effectiveRound(
 			inherited = true;
 		}
 	}
-	const own = roundsCount(pr);
+	const own = prefetched ?? roundsCount(pr);
 	if (!own.ok) {
 		return {
 			ok: false,
@@ -632,10 +645,31 @@ function writeBlockReason(write: BriefWrite): string | null {
 		const binding = absorbBindingRefusal(absorbOf, header.pr);
 		if (binding !== null) return binding;
 	}
+	// A builder green run's tree is read in the PR's clone, and that clone only
+	// holds what something has fetched into it: this module never fetches, so a
+	// builder run at a head the clone has not seen was refused for a tree it
+	// could not read, which is a refusal about the clone and not about the run
+	// (pc-host #1968, measured on #1956 r1). The helper's `rounds --have`
+	// is that fetch — the one write a read-only subcommand may make — so it is
+	// asked once, BEFORE the green-run check that needs the object, and its
+	// round list is reused for effectiveRound below (no second call). A helper
+	// without the flag, or a summary that is not a builder run, keeps today's
+	// behaviour exactly; a failed call refuses the brief naming the helper's
+	// own words, as every helper read here does (fail closed).
+	let prefetchedRounds: { ok: true; count: number } | undefined;
 	if (header.kind === "lens") {
+		const greenRuns = greenRunValues(content);
+		const builderSha = builderRunOnSha(header.greenRun, greenRuns);
+		if (builderSha !== null && helperHasRounds() && helperHasRoundsHave()) {
+			const have = roundsList(header.pr ?? "", { have: builderSha });
+			if (!have.ok) {
+				return `the builder run on ${builderSha} could not be made readable in the PR's clone (${have.err}); a lens round reads the tree that run measured, so the brief is refused (fail closed)`;
+			}
+			prefetchedRounds = { ok: true, count: have.heads.length };
+		}
 		const lens = lensHeadRefusal(header.head, header.greenRun, header.pr, {
 			absorbOf,
-			greenRuns: greenRunValues(content),
+			greenRuns,
 		});
 		if (lens !== null) return lens;
 	}
@@ -650,7 +684,7 @@ function writeBlockReason(write: BriefWrite): string | null {
 	// effective round computes.
 	let effective: { round: number; inherited: boolean } | null = null;
 	if (isGatedKind(header.kind) && header.round !== null) {
-		const eff = effectiveRound(header);
+		const eff = effectiveRound(header, prefetchedRounds);
 		if (!eff.ok) return eff.err;
 		effective = eff;
 	}

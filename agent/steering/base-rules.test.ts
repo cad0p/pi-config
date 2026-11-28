@@ -26,6 +26,7 @@
 
 import assert from "node:assert/strict";
 import {
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -43,6 +44,7 @@ import {
 	clearLensStubs,
 	cloneDir,
 	installLensStubs,
+	installRoundsHelper,
 	LENS_HEAD,
 	visionFor,
 	LENS_MAIN,
@@ -1411,5 +1413,106 @@ describe("base-rules — S1, a bound MeluXina builder run is lens evidence", () 
 			].join("\n"),
 		);
 		await blocksBuilder(path, DID_NOT_RUN);
+	});
+});
+
+describe("base-rules — a builder run: the commit is fetched before its tree is read", () => {
+	// pc-host #1968: the green-run half of a lens round reads
+	// 'git rev-parse <runOn>^{tree}' in the PR's clone (commitTree), and that
+	// clone holds only what something has fetched into it. So the first builder
+	// green run at a fresh head was refused for a tree the clone could not read,
+	// measured on #1956 r1 at 2026-11-28 ~11h40Z and cured by a hand
+	// 'git fetch origin' in the clone. The gate now asks the helper ONCE,
+	// 'rounds --have <runOn>', before that read, and reuses the call's round
+	// list for the cap; a helper without the flag keeps today's behaviour
+	// exactly, which is why this half is safe to commit before the helper ships.
+	const CANNOT_READ = /whose tree cannot be read in the PR's clone/;
+	const FETCH_REFUSED =
+		/could not be made readable in the PR's clone \(fatal: remote error: upload-pack: not our ref/;
+
+	/** A round-1 lens brief at LENS_HEAD whose green-run is the builder summary. */
+	function builderBrief(path: string): string {
+		return lensHeader(1, `head: ${LENS_HEAD}\ngreen-run: ${path}\n`);
+	}
+
+	/** The PR's clone without the head it is asked about: the defect's own state. */
+	function dropHeadTree(): void {
+		editStub("git", (cfg) => {
+			delete cfg.trees[LENS_HEAD];
+		});
+	}
+
+	function helperCalls(): string[] {
+		const log = join(stubs, "helper-calls.log");
+		if (!existsSync(log)) return [];
+		return readFileSync(log, "utf8")
+			.trim()
+			.split("\n")
+			.filter((line) => line !== "");
+	}
+
+	it("H1: a helper without --have keeps today's refusal", async () => {
+		dropHeadTree();
+		installRoundsHelper(state, { withHave: false });
+		const path = mluxRemoteSummary(state);
+		await expectBlocks(
+			harness,
+			{ write: { path: brief("p1-have-lens.md"), content: builderBrief(path) }, cwd: "/tmp" },
+			{ rule: "design-check-gate", reason: CANNOT_READ },
+		);
+	});
+
+	it("H2: with --have the helper fetches the commit and the tree check passes", async () => {
+		dropHeadTree();
+		installRoundsHelper(state);
+		const path = mluxRemoteSummary(state);
+		await expectAllows(harness, {
+			write: { path: brief("p1-have-lens.md"), content: builderBrief(path) },
+			cwd: "/tmp",
+		});
+		// The fetch is what moved it, and it is the write's only helper call: the
+		// round list it answered is the one the cap reads (no second call).
+		const cfg = JSON.parse(readFileSync(join(stubs, "git.json"), "utf8")) as {
+			trees: Record<string, string>;
+		};
+		assert.equal(cfg.trees[LENS_HEAD], LENS_TREE);
+		assert.deepEqual(helperCalls(), [
+			`rounds --have ${LENS_HEAD} cad0p/pc-host 650`,
+		]);
+	});
+
+	it("H3: a helper whose fetch fails refuses the brief, naming the helper's words", async () => {
+		dropHeadTree();
+		installRoundsHelper(state, { fail: true });
+		const path = mluxRemoteSummary(state);
+		await expectBlocks(
+			harness,
+			{ write: { path: brief("p1-have-lens.md"), content: builderBrief(path) }, cwd: "/tmp" },
+			{ rule: "design-check-gate", reason: FETCH_REFUSED },
+		);
+	});
+
+	it("H4: a helper with no rounds verb at all answers exactly as H1", async () => {
+		dropHeadTree();
+		const path = mluxRemoteSummary(state);
+		await expectBlocks(
+			harness,
+			{ write: { path: brief("p1-have-lens.md"), content: builderBrief(path) }, cwd: "/tmp" },
+			{ rule: "design-check-gate", reason: CANNOT_READ },
+		);
+		assert.deepEqual(helperCalls(), []);
+	});
+
+	it("H5: a local run never asks for a fetch (only a builder run names a commit to move)", async () => {
+		dropHeadTree();
+		installRoundsHelper(state);
+		await expectAllows(harness, {
+			write: {
+				path: brief("p1-have-lens.md"),
+				content: lensHeader(1, `head: ${LENS_HEAD}\ngreen-run: ${passingSummary(state)}\n`),
+			},
+			cwd: "/tmp",
+		});
+		assert.deepEqual(helperCalls(), ["rounds cad0p/pc-host 650"]);
 	});
 });

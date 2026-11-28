@@ -180,6 +180,90 @@ fi
 jq -r --arg p "\$pr" '(.rounds[\$p] // []) | to_entries[] | "\\(.key + 1) \\(.value)"' "\$cfg"
 `;
 
+
+/**
+ * The helper stub WITH the rounds verb and its --have <sha> flag
+ * (pc-host #1968): both dispatch arms exist as real case arms, so
+ * helperHasRounds/helperHasRoundsHave read this text exactly as they read the
+ * operator's helper; and asking for a commit is what makes it readable in the
+ * clone - the stub 'fetches' it by writing the sha's tree into the git stub's
+ * tree map, which is the state a real pcm_have_commit leaves behind (the clone
+ * can answer for the object). have_fail in the helper config makes that fetch
+ * refuse with git's own words, the fail-closed arm. Every invocation is
+ * appended to stubs/helper-calls.log, so a case can pin that a write made ONE
+ * helper call and that it carried the flag.
+ */
+const HELPER_HAVE_ARM = [
+	'    --have)',
+	'      (($# >= 2)) || { echo "merge-pr.sh: --have needs a 40-hex commit" >&2; exit 2; }',
+	'      have="$2"; shift 2 ;;',
+	'',
+].join("\n");
+
+const helperRoundsBody = (withHave: boolean): string => `#!/usr/bin/env bash
+set -Eeuo pipefail
+cfg="$STUB_CFG/helper.json"
+printf '%s\n' "$*" >>"$STUB_CFG/helper-calls.log"
+case "$1" in
+  rounds) shift ;;
+  *) echo "unexpected helper: $*" >&2; exit 97 ;;
+esac
+absorb=0
+have=""
+positional=()
+while (($#)); do
+  case "$1" in
+    --absorb-only) absorb=1; shift ;;
+${withHave ? HELPER_HAVE_ARM : ''}    --have=*)
+      have="\${1#*=}"; shift ;;
+    -*) echo "unexpected flag: $1" >&2; exit 2 ;;
+    *) positional+=("$1"); shift ;;
+  esac
+done
+pr="\${positional[1]:-}"
+if [[ -n "$have" ]]; then
+  if [[ "$(jq -r '.have_fail // false' "$cfg")" == true ]]; then
+    echo "fatal: remote error: upload-pack: not our ref $have" >&2
+    exit 1
+  fi
+  tree="$(jq -r --arg s "$have" '.have_trees[$s] // .default_tree' "$cfg")"
+  jq -c --arg s "$have" --arg t "$tree" '.trees[$s] = $t' "$STUB_CFG/git.json" >"$STUB_CFG/git.json.new"
+  mv "$STUB_CFG/git.json.new" "$STUB_CFG/git.json"
+fi
+if ((absorb)); then
+  jq -r --arg p "$pr" '(.absorb_only[$p] // []) | .[] | split(" ") | last' "$cfg"
+  exit 0
+fi
+if [[ "$(jq -r --arg p "$pr" '.fail[$p] // false' "$cfg")" == true ]]; then
+  echo "error: the lens round count failed (rc 5): a lens bucket row names no head" >&2
+  exit 2
+fi
+jq -r --arg p "$pr" '(.rounds[$p] // []) | to_entries[] | "\\(.key + 1) \\(.value)"' "$cfg"
+`;
+
+/**
+ * Install the rounds helper stub under root and point the helper seam at it.
+ * withHave: false installs the same stub without the flag's arm - 'the helper
+ * as it shipped before' (the verb, not the flag); the default lens stub has
+ * neither, and is the third shape. fail makes the fetch refuse.
+ */
+export function installRoundsHelper(
+	root: string,
+	opts: { withHave?: boolean; fail?: boolean } = {},
+): string {
+	const bin = join(root, "stubs");
+	const path = stub(bin, "merge-pr.sh", helperRoundsBody(opts.withHave !== false));
+	process.env.PI_H4_MERGE_HELPER = path;
+	const cfgPath = join(bin, "helper.json");
+	const cfg = JSON.parse(readFileSync(cfgPath, "utf8")) as Record<string, unknown>;
+	cfg.have_fail = opts.fail === true;
+	cfg.default_tree = LENS_TREE;
+	writeFileSync(cfgPath, JSON.stringify(cfg));
+	delete process.env.PI_H4_HELPER_ROUNDS;
+	delete process.env.PI_H4_HELPER_ROUNDS_HAVE;
+	return path;
+}
+
 /** Write a stub to `<dir>/<name>` and make it executable; returns its path. */
 function stub(dir: string, name: string, body: string): string {
 	const path = join(dir, name);
@@ -260,6 +344,7 @@ export function clearLensStubs(): void {
 		"PC_MERGE_EVIDENCE_ROOT",
 		"PI_H4_ROUNDS_FROM_HELPER",
 		"PI_H4_HELPER_ROUNDS",
+		"PI_H4_HELPER_ROUNDS_HAVE",
 	]) {
 		delete process.env[name];
 	}

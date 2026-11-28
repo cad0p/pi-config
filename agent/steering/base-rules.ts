@@ -379,15 +379,29 @@ export function prBaseRef(
  */
 export function roundsList(
 	ref: string,
+	opts: { have?: string } = {},
 ): { ok: true; heads: string[] } | { ok: false; err: string } {
 	const parts = splitPr(ref);
 	if (parts === null) return { ok: false, err: `not a PR ref: ${ref}` };
-	const result = run(mergeHelper(), ["rounds", parts.repo, parts.number]);
+	// --have is the ONE write a read-only subcommand may make: the helper
+	// fetches that commit into the operator clone (pcm_have_commit, the call
+	// and the clone-git lock `hunks` already makes), which is the clone this
+	// module's own tree read runs in. A helper without the flag is detected by
+	// helperHasRoundsHave and never reached with it.
+	const args =
+		opts.have === undefined || opts.have === ""
+			? ["rounds", parts.repo, parts.number]
+			: ["rounds", "--have", opts.have, parts.repo, parts.number];
+	const result = run(mergeHelper(), args);
 	if (!result.ok) {
-		return {
-			ok: false,
-			err: oneLine(result) || `${mergeHelper()} rounds failed`,
-		};
+		// The helper writes its refusals to stderr, so a stdout-only read named
+		// nothing and refused with "<helper> rounds failed" over a refusal that
+		// did say why. Stdout's first line, else stderr's, and only then the
+		// generic sentence: a refusal here has to name the helper's words.
+		const said =
+			oneLine(result) ||
+			(result.err.split("\n").find((line) => line.trim() !== "") ?? "").trim();
+		return { ok: false, err: said || `${mergeHelper()} rounds failed` };
 	}
 	const heads: string[] = [];
 	for (const line of result.out.split("\n")) {
@@ -407,8 +421,9 @@ export function roundsList(
 /** The round count of a PR: the helper's `rounds` list, counted. */
 export function roundsCount(
 	ref: string,
+	opts: { have?: string } = {},
 ): { ok: true; count: number } | { ok: false; err: string } {
-	const list = roundsList(ref);
+	const list = roundsList(ref, opts);
 	if (!list.ok) return list;
 	return { ok: true, count: list.heads.length };
 }
@@ -431,6 +446,55 @@ export function helperHasRounds(): boolean {
 		return false;
 	}
 	return /^[ \t]*rounds\)/m.test(text);
+}
+
+/**
+ * Whether the helper's `rounds` takes `--have <40-hex>` (pc-host #1968):
+ * the flag's own dispatch arm, read from the same helper text
+ * helperHasRounds reads and never executed. A helper without it is an
+ * answer — fetch nothing and keep today's behaviour exactly, which is what
+ * lets this half be committed before the helper that ships the flag.
+ * PI_H4_HELPER_ROUNDS_HAVE=1|0 forces the answer for the suite and a dry run.
+ */
+export function helperHasRoundsHave(): boolean {
+	const forced = process.env.PI_H4_HELPER_ROUNDS_HAVE;
+	if (forced === "1") return true;
+	if (forced === "0") return false;
+	let text: string;
+	try {
+		text = readFileSync(mergeHelper(), "utf8");
+	} catch {
+		return false;
+	}
+	return /^[ \t]*--have\)/m.test(text);
+}
+
+/**
+ * The sha a brief's green-run summary names in a builder `run on:` line, or
+ * null when no summary is a builder run. The classification is runOnBinding's
+ * — the one predicate every green-run read uses — so a line that is not a
+ * builder line is never fetched for. The first builder sha is the fetch's key:
+ * greenRunRefusal holds every summary of a passing brief to the reviewed head
+ * or to the `absorb-of:` head, so a brief whose summaries disagree is refused
+ * for its own reason by that check and not by this read.
+ */
+export function builderRunOnSha(
+	greenRun: string | null,
+	greenRuns?: string[],
+): string | null {
+	for (const value of greenRunValues(greenRun, greenRuns)) {
+		let text: string;
+		try {
+			text = readFileSync(value.path, "utf8");
+		} catch {
+			continue;
+		}
+		for (const line of text.split("\n")) {
+			const binding = runOnBinding(line);
+			if (binding !== null && binding.kind !== "local") return binding.sha;
+		}
+	}
+	return null;
 }
 
 /**
