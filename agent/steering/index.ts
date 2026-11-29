@@ -170,7 +170,12 @@
 // none' line — a hunk no lens lists is approved — and the round-3/5
 // design check rules 'Partial-merge: yes | no — <reason>'; both are
 // enforced where they are authored, since the split must be a constant
-// reminder. Tests: ./hunk-approval-gate.test.ts.)
+// reminder. Owner correction 2026-11-29 12h4xZ: the same ruling is owed
+// by every counted-round fold, and design-check-gate RUNS the read-only
+// tools/lib/pc-merge-roundcost.sh entry itself so the orchestrator pastes
+// nothing; the ruling grammar lives in hunk-approval-gate.ts, the fold
+// rule and the tool run in design-check-gate.ts — one line, one message.
+// Tests: ./hunk-approval-gate.test.ts.)
 // Tests: ./integration.test.ts
 // (loadHarness matrix against real vault fixtures), ./merge-guard.test.ts
 // (the merge guard's positive/negative matrix) and

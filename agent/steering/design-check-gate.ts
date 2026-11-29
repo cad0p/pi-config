@@ -110,6 +110,19 @@
  * neither, is refused with a message naming the one to use. Every
  * `fold-of:` behaviour and message is unchanged.
  *
+ * Round-cost evidence on every counted-round fold (pc-host #1099 S1c,
+ * owner correction 12h4xZ). A `kind: fold` brief naming `fold-of:` needs
+ * exactly one `Partial-merge: yes|no — <reason>` ruling. When that ruling
+ * is missing or malformed, this gate itself runs the read-only
+ * `tools/lib/pc-merge-roundcost.sh <repo> <pr> <fold-of-sha>` entry from
+ * the merge clone, bounded, and the refusal carries its `round-cost:` /
+ * `trim-now:` answer; a well-formed ruling needs no tool run. Until that
+ * entry lands in the merge clone the ruling alone is owed, and the
+ * refusal says why the cost evidence is unavailable. An `absorb-of:` fold
+ * is exempt: an absorb is not a review round. Trim is the default when a
+ * landable trim exists; coupling remains the orchestrator's call, never
+ * the tool's.
+ *
  * Verdict consistency. The design check's `causing:` answer and its
  * verdict must agree: `causing: yes` means the design IS the source of
  * the churn, so `verdict: continue` contradicts the answer (that is how
@@ -157,6 +170,7 @@ import {
 	helperHasRoundsHave,
 	lensHeadRefusal,
 	mergeHelper,
+	operatorClone,
 	postedLensRounds,
 	prHead,
 	repoClone,
@@ -181,6 +195,10 @@ import {
 	unverifiableReason,
 } from "./brief-gates.ts";
 import { splitShrinkVerdict } from "./split-restart.ts";
+import {
+	PARTIAL_MERGE_RULING,
+	partialMergeRulingProblem,
+} from "./hunk-approval-gate.ts";
 
 declare global {
 	interface PiSteeringPredicates {
@@ -566,6 +584,110 @@ function absorbFoldRefusal(
 }
 
 /**
+ * The read-only library entry the fold gate runs (pc-host #1099 S1b, built as
+ * `tools/lib/pc-merge-roundcost.sh <repo> <pr> <fold-of-sha>`). Owner
+ * correction 12h4xZ: "It needs to be the command that is normally run that
+ * gives you the right information" - so this gate RUNS it at the moment the
+ * fold is written and puts its answer in the refusal, instead of asking the
+ * orchestrator to paste the output of a verb somebody has to remember.
+ */
+export function roundCostEntry(): string {
+	return join(operatorClone(), "tools", "lib", "pc-merge-roundcost.sh");
+}
+
+/** The entry invocation the refusal quotes (the fallback when it cannot run). */
+function roundCostCommand(header: BriefHeader): string {
+	return (
+		"bash tools/lib/pc-merge-roundcost.sh " +
+		(header.owner ?? "<owner>") + "/" + (header.repo ?? "<repo>") + " " +
+		String(header.number ?? "<pr>") + " " +
+		(header.foldOf ?? "<fold-of-sha>")
+	);
+}
+
+/**
+ * Run the entry for this fold, bounded (60 s), from the merge clone. Three
+ * answers: its output, its own words on a refusal, or null when the entry is
+ * not in that clone yet (the pc-host PR has not landed) - then the fold owes
+ * the ruling alone and the refusal says why the cost is missing.
+ */
+function roundCostEvidence(
+	header: BriefHeader,
+	foldOf: string,
+): { ok: true; text: string } | { ok: false; text: string } | null {
+	const entry = roundCostEntry();
+	if (!existsSync(entry)) return null;
+	const repo = (header.owner ?? "") + "/" + (header.repo ?? "");
+	const result = spawnSync(
+		"bash",
+		[entry, repo, String(header.number ?? ""), foldOf],
+		{ cwd: operatorClone(), encoding: "utf8", timeout: 60_000 },
+	);
+	const out = (result.stdout ?? "").trim();
+	const err = (result.stderr ?? "").trim();
+	if (result.error !== undefined) {
+		return { ok: false, text: result.error.message || entry + " could not run" };
+	}
+	if (result.status !== 0) {
+		return {
+			ok: false,
+			text: err !== "" ? err : out !== "" ? out : entry + " exited " + String(result.status),
+		};
+	}
+	const text = out !== "" ? out : err;
+	if (text === "") return { ok: false, text: entry + " printed nothing" };
+	return { ok: true, text };
+}
+
+/**
+ * S1c (owner correction 12h4xZ): a counted-round `kind: fold` brief carries
+ * exactly one `Partial-merge: yes|no — <reason>` ruling, and this gate is
+ * what tells the author what ruling is worth - it runs the read-only entry
+ * itself and hands back the next round measured cost, the trim this trio
+ * allows and the exact command that lands it. Nothing is pasted, nothing is
+ * remembered. An `absorb-of:` fold is exempt (an absorb is not a review
+ * round), and while the entry is not in the merge clone HEAD yet the ruling
+ * alone is owed, with the refusal saying so.
+ */
+function roundCostRefusal(
+	header: BriefHeader,
+	content: string,
+	absorbOf: string | null,
+): string | null {
+	if (header.kind !== "fold" || header.pr === null) return null;
+	if (absorbOf !== null) return null;
+	const foldOf = header.foldOf;
+	if (foldOf === null || !/^[0-9a-f]{40}$/.test(foldOf)) return null;
+	const problem = partialMergeRulingProblem(content);
+	if (problem === null) return null;
+	const evidence = roundCostEvidence(header, foldOf);
+	const cost =
+		evidence === null
+			? "the round-cost evidence is unavailable: " +
+				roundCostEntry() +
+				" is not in the merge clone HEAD yet (the pc-host PR that ships it has not landed), so until it lands this fold owes the ruling alone; once it lands, '" +
+				roundCostCommand(header) +
+				"' prints the next round measured cost, the trim this trio allows and the exact command that lands it"
+			: evidence.ok
+				? "the next round measured cost and the trim this trio allows, from '" +
+					roundCostCommand(header) +
+					"' (the gate ran it; run it again for current numbers):\n\n" +
+					evidence.text
+				: "the round-cost entry refused this fold; its own words:\n\n" + evidence.text;
+	return (
+		"the fold brief " +
+		problem +
+		" before folding " +
+		foldOf +
+		" (cad0p/pc-host#1099 S1a+S1c; owner correction 12h4xZ: this gate runs the read-only entry, the orchestrator pastes nothing). The shape is '" +
+		PARTIAL_MERGE_RULING +
+		"'. Trim by default whenever the entry says a landable trim exists (owner call D1); when it does not, put the coupling reason on the line (D2). " +
+		cost +
+		"."
+	);
+}
+
+/**
  * A fold folds verdicts that are already posted (owner 2026-11-08): the
  * header's `fold-of:` head must carry a posted Lens: verdict on the PR, and
  * the round may not run more than one past the rounds posted there, so
@@ -677,6 +799,10 @@ function writeBlockReason(write: BriefWrite): string | null {
 	// of what is posted is the diagnosis the author can act on.
 	const fold = foldVerdictRefusal(header, absorbOf);
 	if (fold !== null) return fold;
+	// S1c: the cost evidence and the ruling the trio's answer owes, checked on
+	// the same fold a counted round (an absorb-only fold is exempt above).
+	const roundCost = roundCostRefusal(header, content, absorbOf);
+	if (roundCost !== null) return roundCost;
 	// The effective round is computed once for the cap and the design
 	// check (one function, so they cannot drift): a count that cannot be
 	// read refuses the brief before either use (fail closed). An absorb

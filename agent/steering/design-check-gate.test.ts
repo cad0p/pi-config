@@ -29,6 +29,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { expectAllows, expectBlocks, loadHarness } from "@cad0p/pi-steering/testing";
 import config from "./index.ts";
+import { SOURCE_INVARIANT_ASK } from "./base-rules.ts";
 import { parseBriefHeader } from "./brief-gates.ts";
 import { SPLIT_TEMPLATE, splitAddendumPath } from "./design-check-gate.ts";
 import {
@@ -80,8 +81,12 @@ const CONSUMERS =
 	"consumers: none — pre-launch: no tenant slices run; no compatibility window is owed";
 
 function header(pr: string, round: number, kind = "lens", extra = ""): string {
-	const ask = kind === "lens" ? `${BLOCKING_HUNKS_ASK}\n` : "";
-	return `pr: ${pr}\nround: ${round}\nkind: ${kind}\n${CONSUMERS}\n${lensHeaderLines(state)}${extra}\n${visionFor(pr, LENS_HEAD)}\n${ask}`;
+	const ask = kind === "lens" ? `${BLOCKING_HUNKS_ASK}\n${SOURCE_INVARIANT_ASK}\n` : "";
+	const inv =
+		kind === "impl" || kind === "fold"
+			? "Source invariant: n/a — the fixture adds no guard\n"
+			: "";
+	return `pr: ${pr}\nround: ${round}\nkind: ${kind}\n${CONSUMERS}\n${inv}${lensHeaderLines(state)}${extra}\n${visionFor(pr, LENS_HEAD)}\n${ask}`;
 }
 
 /**
@@ -93,7 +98,15 @@ function foldHeader(
 	foldOf: string = LENS_HEAD,
 	extra = "",
 ): string {
-	return `pr: ${PR}\nround: ${round}\nkind: fold\n${CONSUMERS}\nfold-of: ${foldOf}\n${extra}`;
+	// The counted-round fold also carries #1099 S1a/S1c's evidence lines
+	// (hunk-approval-gate.ts / design-check-gate.ts): nothing is blocked in
+	// these fixtures, so trim-now says so and the ruling is 'no'.
+	return `pr: ${PR}\nround: ${round}\nkind: fold\n${CONSUMERS}\nSource invariant: n/a — the fixture adds no guard\nfold-of: ${foldOf}\n${extra}\n\n# Fold\n\n${ROUND_COST(foldOf)}\ntrim-now: no — nothing blocked: land the head whole\nPartial-merge: no — the fixture's hunks are coupled; nothing lands alone\n`;
+}
+
+/** The round-cost evidence #1099 S1c binds to the folded head. */
+function ROUND_COST(head: string): string {
+	return `round-cost: ${PR} r1 @ ${head} next round median 85 min (p25 59, p75 147, n=170); PRs that folded once folded a median 2 times; land after the last round median 31 min (pass 21 + gate 10, n=42); history pc-host since 2026-11-24, measured 2026-11-29T12:40Z`;
 }
 
 /** The stub helper's rounds for the suite's PR (one head per round). */
@@ -359,6 +372,7 @@ describe("design-check-gate — round cap (owner rule: split at round 5)", () =>
 			"split-of",
 			"consumers",
 			"Threat model",
+			"Source invariant",
 		]);
 		assert.match(template, /do not put the PR to the owner/);
 		// Unfilled, it is refused in briefs/ (placeholders fail the header).
@@ -371,7 +385,11 @@ describe("design-check-gate — round cap (owner rule: split at round 5)", () =>
 			.replaceAll("<owner>", "cad0p")
 			.replaceAll("<repo>", "pc-host")
 			.replaceAll("<N>", "650")
-			.replace(/<the parent PR's threat-model section>/, "verification-base#control-plane");
+			.replace(/<the parent PR's threat-model section>/, "verification-base#control-plane")
+			.replace(
+				/Source invariant: <[^\n]+>/,
+				"Source invariant: n/a — the split moves code unchanged; it adds no guard",
+			);
 		const parsed = parseBriefHeader(filled);
 		assert.equal(parsed.complete, true);
 		assert.equal(parsed.pr, PR);
@@ -507,7 +525,7 @@ describe("design-check-gate — round cap (owner rule: split at round 5)", () =>
 	/** A lens header carrying exactly the runs the case gives it (plus absorb-of). */
 	function absorbHeader(round: number, absorbOf: string, runs: string[]): string {
 		const lines = runs.map((path) => `green-run: ${path}\n`).join("");
-		return `pr: ${PR}\nround: ${round}\nkind: lens\n${CONSUMERS}\nhead: ${LENS_HEAD}\nabsorb-of: ${absorbOf}\n${lines}${VISION}\n${BLOCKING_HUNKS_ASK}\n`;
+		return `pr: ${PR}\nround: ${round}\nkind: lens\n${CONSUMERS}\nhead: ${LENS_HEAD}\nabsorb-of: ${absorbOf}\n${lines}${VISION}\n${BLOCKING_HUNKS_ASK}\n${SOURCE_INVARIANT_ASK}\n`;
 	}
 
 	it("allows a green-run on the absorb-of head when the brief reviews the absorb head", async () => {
@@ -868,7 +886,7 @@ describe("design-check-gate — a merge-train gate counts for its member heads",
 
 	/** A lens brief with a head and no green-run: the gate-record path decides. */
 	function trainBrief(): string {
-		return `pr: ${PR}\nround: 2\nkind: lens\n${CONSUMERS}\nhead: ${LENS_HEAD}\n${VISION}\n${BLOCKING_HUNKS_ASK}\n`;
+		return `pr: ${PR}\nround: 2\nkind: lens\n${CONSUMERS}\nhead: ${LENS_HEAD}\n${VISION}\n${BLOCKING_HUNKS_ASK}\n${SOURCE_INVARIANT_ASK}\n`;
 	}
 
 	/**
@@ -1191,7 +1209,7 @@ describe("design-check-gate — a fold may name an absorb-only round (owner deci
 
 	/** A fold brief naming the absorb round in `absorb-of:` (nothing else). */
 	function absorbFoldHeader(round: number, absorbOf: string = ABSORB_HEAD): string {
-		return `pr: ${PR}\nround: ${round}\nkind: fold\n${CONSUMERS}\nabsorb-of: ${absorbOf}\n`;
+		return `pr: ${PR}\nround: ${round}\nkind: fold\n${CONSUMERS}\nSource invariant: n/a — the fixture adds no guard\nabsorb-of: ${absorbOf}\n`;
 	}
 
 	/** The stub helper's absorb-only rounds for the suite's PR: a note on stderr. */
@@ -1344,7 +1362,7 @@ describe("design-check-gate — a fold may name an absorb-only round (owner deci
 		await expectAllows(harness, {
 			write: {
 				path: briefPath("p1626-r2-fold.md"),
-				content: `pr: ${PR}\nround: 2\nkind: fold\n${CONSUMERS}\nfold-of: ${FIX_HEAD}\n`,
+				content: `pr: ${PR}\nround: 2\nkind: fold\n${CONSUMERS}\nSource invariant: n/a — the fixture adds no guard\nfold-of: ${FIX_HEAD}\n\n# Fold\n\n${ROUND_COST(FIX_HEAD)}\ntrim-now: no — nothing blocked: land the head whole\nPartial-merge: no — the fix's hunks are coupled; nothing lands alone\n`,
 			},
 			cwd: "/tmp",
 		});
@@ -1371,5 +1389,254 @@ describe("design-check-gate — a fold may name an absorb-only round (owner deci
 			},
 			{ rule: "design-check-gate", reason: HELPER_FAILED },
 		);
+	});
+});
+
+describe("design-check-gate — a fold carries the round-cost evidence (S1c)", () => {
+	// pc-host #1099 S1c, owner correction 12h4xZ: the gate itself runs the
+	// read-only round-cost entry when the fold's ruling is missing or bad, and
+	// the refusal carries the answer. A well-formed ruling needs no tool run;
+	// while the entry is not in the merge clone HEAD, the ruling alone is owed.
+
+	function trimYes(head: string): string {
+		return "trim-now: yes 28 of 29 hunks (blocked: h23) admitted by pcmh_trim_check; saves the approved hunks ~170 min (2 median rounds) for +31 min on the remainder; run: tools/merge-pr.sh hunks --trim cad0p/pc-host 650 " + head + " > trim.patch";
+	}
+
+	function entryPath(): string {
+		return join(state, "clone", "tools", "lib", "pc-merge-roundcost.sh");
+	}
+
+	function logPath(): string {
+		return join(state, "clone", "roundcost.log");
+	}
+
+	function shq(value: string): string {
+		return "'" + value.replace(/'/g, "'\\''") + "'";
+	}
+
+	/** Install the library entry the gate runs, printing the S1b two lines. */
+	function installRoundCostEntry(head: string, opts: { fail?: boolean } = {}): void {
+		mkdirSync(join(state, "clone", "tools", "lib"), { recursive: true });
+		const lines = [
+			"#!/usr/bin/env bash",
+			"printf '%s\\n' \"$0 $*\" >>" + shq(logPath()),
+		];
+		if (opts.fail === true) {
+			lines.push(
+				"printf '%s\\n' 'no complete trio at " + head + "' >&2",
+				"exit 3",
+			);
+		} else {
+			lines.push(
+				"printf '%s\\n' '" + ROUND_COST(head) + "'",
+				"printf '%s\\n' '" + trimYes(head) + "'",
+			);
+		}
+		writeFileSync(entryPath(), lines.join("\n") + "\n");
+	}
+
+	/** A counted-round fold, with the ruling the case gives it (or none). */
+	function rulingFold(head: string, ruling: string | null = null): string {
+		const body = ruling === null ? "" : ruling + "\n";
+		return "pr: " + PR + "\nround: 2\nkind: fold\n" + CONSUMERS + "\nSource invariant: n/a — the fixture adds no guard\nfold-of: " + head + "\n\n# Fold\n\n" + body;
+	}
+
+	beforeEach(() => {
+		postLensVerdicts(state, [LENS_HEAD]);
+	});
+
+	it("refuses a missing ruling with the entry's two lines, the command and 12h4xZ", async () => {
+		installRoundCostEntry(LENS_HEAD);
+		const result = await expectBlocks(
+			harness,
+			{
+				write: {
+					path: briefPath("s1c-r2-fold-noruling.md"),
+					content: rulingFold(LENS_HEAD),
+				},
+				cwd: "/tmp",
+			},
+			{ rule: "design-check-gate", reason: /carries no 'Partial-merge/ },
+		);
+		const text = JSON.stringify(result);
+		for (const part of [
+			ROUND_COST(LENS_HEAD),
+			"trim-now: yes 28 of 29 hunks (blocked: h23)",
+			"bash tools/lib/pc-merge-roundcost.sh cad0p/pc-host 650 " + LENS_HEAD,
+			"12h4xZ",
+		]) {
+			assert.ok(text.includes(part), "refusal is missing " + part + ": " + text);
+		}
+	});
+
+	it("runs the entry as bash <entry> <repo> <pr> <fold-of-sha> from the merge clone", async () => {
+		installRoundCostEntry(LENS_HEAD);
+		await expectBlocks(
+			harness,
+			{
+				write: {
+					path: briefPath("s1c-r2-fold-argv.md"),
+					content: rulingFold(LENS_HEAD),
+				},
+				cwd: "/tmp",
+			},
+			{ rule: "design-check-gate", reason: /Partial-merge/ },
+		);
+		// The predicate and its reason function each produce the refusal, so the
+		// entry may run more than once per write: what matters is that every run
+		// carried exactly the fold-of sha and nothing else.
+		const runs = new Set(readFileSync(logPath(), "utf8").trim().split("\n"));
+		assert.deepEqual([...runs], [entryPath() + " cad0p/pc-host 650 " + LENS_HEAD]);
+	});
+
+	it("allows a ruled fold without running the entry", async () => {
+		installRoundCostEntry(LENS_HEAD);
+		await expectAllows(harness, {
+			write: {
+				path: briefPath("s1c-r2-fold-ruled.md"),
+				content: rulingFold(
+					LENS_HEAD,
+					"Partial-merge: no — the approved arm is coupled to blocked h23.",
+				),
+			},
+			cwd: "/tmp",
+		});
+		assert.equal(existsSync(logPath()), false, "the entry ran although the ruling was well-formed");
+	});
+
+	it("allows a ruling written with a plain hyphen dash", async () => {
+		await expectAllows(harness, {
+			write: {
+				path: briefPath("s1c-r2-fold-hyphen.md"),
+				content: rulingFold(
+					LENS_HEAD,
+					"Partial-merge: yes - the approved tests stand alone.",
+				),
+			},
+			cwd: "/tmp",
+		});
+	});
+
+	it("blocks a malformed ruling as malformed, not as missing", async () => {
+		await expectBlocks(
+			harness,
+			{
+				write: {
+					path: briefPath("s1c-r2-fold-maybe.md"),
+					content: rulingFold(LENS_HEAD, "Partial-merge: maybe — the tests stand alone."),
+				},
+				cwd: "/tmp",
+			},
+			{ rule: "design-check-gate", reason: /malformed Partial-merge/ },
+		);
+	});
+
+	it("says the cost evidence is unavailable when the entry is not in the merge clone HEAD", async () => {
+		assert.equal(existsSync(entryPath()), false);
+		const result = await expectBlocks(
+			harness,
+			{
+				write: {
+					path: briefPath("s1c-r2-fold-noentry.md"),
+					content: rulingFold(LENS_HEAD),
+				},
+				cwd: "/tmp",
+			},
+			{ rule: "design-check-gate", reason: /not in the merge clone HEAD yet/ },
+		);
+		assert.ok(
+			JSON.stringify(result).includes("bash tools/lib/pc-merge-roundcost.sh cad0p/pc-host 650 " + LENS_HEAD),
+			"the refusal does not name the entry invocation: " + JSON.stringify(result),
+		);
+	});
+
+	it("allows a ruled fold while the entry is not in the merge clone HEAD", async () => {
+		assert.equal(existsSync(entryPath()), false);
+		await expectAllows(harness, {
+			write: {
+				path: briefPath("s1c-r2-fold-noentry-ruled.md"),
+				content: rulingFold(
+					LENS_HEAD,
+					"Partial-merge: no — nothing blocked means the trim is the whole PR.",
+				),
+			},
+			cwd: "/tmp",
+		});
+	});
+
+	it("puts the entry's own refusal words in the block reason", async () => {
+		installRoundCostEntry(LENS_HEAD, { fail: true });
+		await expectBlocks(
+			harness,
+			{
+				write: {
+					path: briefPath("s1c-r2-fold-entryfail.md"),
+					content: rulingFold(LENS_HEAD),
+				},
+				cwd: "/tmp",
+			},
+			{ rule: "design-check-gate", reason: /no complete trio/ },
+		);
+	});
+
+	it("blocks an edit that strips the ruling, with the trim evidence in the reason", async () => {
+		installRoundCostEntry(LENS_HEAD);
+		const ruling = "Partial-merge: no — the approved arm is coupled to blocked h23.";
+		const path = briefPath("s1c-r2-fold-edit.md");
+		writeFileSync(path, rulingFold(LENS_HEAD, ruling));
+		await expectBlocks(
+			harness,
+			{
+				edit: {
+					path,
+					edits: [{ oldText: ruling + "\n", newText: "" }],
+				},
+				cwd: "/tmp",
+			},
+			{ rule: "design-check-gate-edit", reason: /trim-now/ },
+		);
+	});
+
+	it("exempts an absorb-only fold (an absorb is not a review round)", async () => {
+		// pc-tenant #616 shape: one counted round, one absorb-only round that is
+		// the PR head. The fold names it with absorb-of: and carries no ruling:
+		// the helper counts no review round, so no trio answered a trim question.
+		const REVIEW_HEAD = postedHeads(2)[0] ?? LENS_HEAD;
+		const ABSORB_HEAD = postedHeads(2)[1] ?? OTHER_HEAD;
+		postLensVerdicts(state, [REVIEW_HEAD, ABSORB_HEAD]);
+		setHelperRounds(1);
+		const helperCfg = join(state, "stubs", "helper.json");
+		const cfg = JSON.parse(readFileSync(helperCfg, "utf8")) as {
+			absorb_only?: Record<string, string[]>;
+		};
+		cfg.absorb_only = { ...(cfg.absorb_only ?? {}), "650": ["2 " + ABSORB_HEAD] };
+		writeFileSync(helperCfg, JSON.stringify(cfg));
+		const ghCfg = join(state, "stubs", "gh.json");
+		const gh = JSON.parse(readFileSync(ghCfg, "utf8")) as {
+			default_head: string;
+			prs: Record<string, { head: string }>;
+		};
+		gh.default_head = ABSORB_HEAD;
+		gh.prs["650"] = { ...(gh.prs["650"] ?? {}), head: ABSORB_HEAD };
+		writeFileSync(ghCfg, JSON.stringify(gh));
+		await expectAllows(harness, {
+			write: {
+				path: briefPath("s1c-r1-absorb-fold.md"),
+				content:
+					"pr: " + PR + "\nround: 1\nkind: fold\n" + CONSUMERS + "\nSource invariant: n/a — the fixture adds no guard\nabsorb-of: " + ABSORB_HEAD + "\n\nFold the note-only findings.\n",
+			},
+			cwd: "/tmp",
+		});
+	});
+
+	it("leaves an impl brief without the ruling alone", async () => {
+		await expectAllows(harness, {
+			write: {
+				path: briefPath("s1c-r2-impl.md"),
+				content:
+					"pr: " + PR + "\nround: 2\nkind: impl\n" + CONSUMERS + "\nSource invariant: n/a — the fixture adds no guard\n\nImplement the two fixes.\n",
+			},
+			cwd: "/tmp",
+		});
 	});
 });

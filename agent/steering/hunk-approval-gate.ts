@@ -20,9 +20,9 @@
  *      the lens does not list is approved by that lens, and a hunk that
  *      only works with a blocked one is blocking too - the ask carries both
  *      halves of that rule, so a brief that drops it silently approves the
- *      whole diff. The hunk manifest comes from `tools/merge-pr.sh hunks`
- *      once pc-host #1551 lands; until then hunks are named
- *      `<path>:<start>-<end>` of the head's diff.
+ *      whole diff. The hunk manifest is `tools/merge-pr.sh hunks <repo>
+ *      <pr> <head>`; the reader accepts exactly one column-0 line whose
+ *      value is `none` or the manifest's h<n> ids, space separated.
  *
  *   2. design-check-partial-merge - a design check at round 3 or 5 is
  *      refused unless it carries `Partial-merge:`. The round is read from
@@ -33,6 +33,17 @@
  *      different spellings and sometimes not at all. Files with no round
  *      token (ad-hoc rulings parked in the same directory) and rounds other
  *      than 3 and 5 are untouched.
+ *
+ *   3. The fold's ruling (S1a) is one message, and design-check-gate.ts
+ *      owns it (its S1c rule): every counted review-round `kind: fold`
+ *      brief carries exactly one well-formed `Partial-merge: yes|no —
+ *      <reason>` ruling, so the question is no longer deferred to rounds
+ *      3/5, and that same gate runs the round-cost entry and puts its
+ *      answer in the refusal. The grammar lives HERE
+ *      (partialMergeRulingProblem, PARTIAL_MERGE_LINE) and is imported
+ *      there, so a fold, a round-3/5 check and this rule cannot drift;
+ *      this module deliberately ships no second fold rule - two rails
+ *      with two texts for one line is how the texts diverge.
  *
  * Both rules defer to design-check-gate on what it owns: a brief whose
  * header is unreadable or incomplete is its header-contract refusal, and a
@@ -103,7 +114,7 @@ export function briefBody(content: string): string {
 
 /** The ask the refusal tells the author to add, verbatim (pc-host #1099). */
 export const BLOCKING_HUNKS_ASK =
-	"Write one line `Blocking-hunks: <hunk ids> | none` (cad0p/pc-host#1099): every hunk you do not list is approved by you; list a hunk that only works with a blocked one too.";
+	"Write one line at column 0: `Blocking-hunks: <ids>` with ids exactly as `tools/merge-pr.sh hunks <repo> <pr> <head>` prints them, space separated, no commas, or `Blocking-hunks: none` - nothing else on that line; reasons go on the next line. Every hunk you do not list you approve to land today without the hunks you list, so list a hunk that only works with a blocked one too. In finding text cite path:line, never an h<n> id (cad0p/pc-host#1099).";
 
 /**
  * Why this brief write is refused, or null when it passes. Null too when
@@ -121,8 +132,7 @@ export function blockingHunksRefusal(write: BriefWrite): string | null {
 	return (
 		`the lens brief never asks for the blocking-hunks line (cad0p/pc-host#1099; owner 2026-11-28: the split must be a constant reminder). ` +
 		`Add this line to the brief body: ${BLOCKING_HUNKS_ASK} ` +
-		`The hunk manifest comes from ` +
-		"`tools/merge-pr.sh hunks` once #1551 lands; until then, name hunks as `<path>:<start>-<end>` of the head's diff."
+		`The manifest comes from \`tools/merge-pr.sh hunks <repo> <pr> <head>\`; the reader accepts h<n> ids or \`none\` only.`
 	);
 }
 
@@ -164,6 +174,54 @@ export function partialMergeRefusal(write: BriefWrite): string | null {
 	return `round ${round} design check carries no Partial-merge ruling: ${what}`;
 }
 
+/**
+ * The one-line ruling shape a fold brief carries after a trio. The dash may
+ * be the em dash the owner writes or the hyphen/en dash people type (the
+ * words are what matter, as base-rules normalises them); the reason may not
+ * be empty.
+ */
+export const PARTIAL_MERGE_LINE = /^Partial-merge: (yes|no) [—–-] \S.*$/;
+
+/**
+ * What is wrong with the brief's Partial-merge ruling, or null when exactly
+ * one well-formed ruling is present. Every column-0 line outside a leading
+ * YAML frontmatter counts (an indented example is not the ruling, and a
+ * quoted one inside frontmatter is a note, not the decision): the fold
+ * ruling is written by the orchestrator, so its position in the leading
+ * key:value block or the prose after it is the same decision either way.
+ */
+/** The content with a leading YAML frontmatter block removed, else as-is. */
+function withoutFrontmatter(content: string): string {
+	const lines = content.split(/\r?\n/);
+	if (lines[0]?.trim() !== "---") return content;
+	for (let i = 1; i < lines.length; i += 1) {
+		if (lines[i]?.trim() === "---") return lines.slice(i + 1).join("\n");
+	}
+	return content;
+}
+
+export function partialMergeRulingProblem(content: string): string | null {
+	// Every column-0 line counts, including one written straight after the
+	// header block: the ruling is not a header key, and reading it only from
+	// briefBody would refuse a brief whose ruling is the first line after
+	// `fold-of:` with no blank line between them.
+	const lines = withoutFrontmatter(content)
+		.split(/\r?\n/)
+		.filter((line) => line.startsWith("Partial-merge:"));
+	if (lines.length === 0) {
+		return "carries no 'Partial-merge:' ruling";
+	}
+	if (lines.length !== 1) {
+		return `carries ${lines.length} 'Partial-merge:' lines; exactly one ruling is required`;
+	}
+	const line = lines[0] ?? "";
+	if (!PARTIAL_MERGE_LINE.test(line)) {
+		return `carries a malformed Partial-merge: line: '${line}'; the shape is 'Partial-merge: yes — <reason>' or 'Partial-merge: no — <reason>' with a non-empty reason`;
+	}
+	return null;
+}
+
+
 /** One refused write of this tool call. */
 interface Offence {
 	path: string;
@@ -192,6 +250,7 @@ function designCheckOffences(ctx: PredicateContext): Offence[] {
 	return out;
 }
 
+
 export const hunkApprovalPlugin = {
 	name: "hunk-approval",
 	predicates: {
@@ -203,6 +262,7 @@ export const hunkApprovalPlugin = {
 			if (args !== true) return false;
 			return designCheckOffences(ctx).length > 0;
 		},
+
 	},
 };
 
@@ -217,6 +277,7 @@ function designCheckReason(ctx: PredicateContext): string {
 	if (first !== undefined) return first.reason;
 	return `the design check must rule '${PARTIAL_MERGE_RULING}' (cad0p/pc-host#1099)`;
 }
+
 
 export const hunkApprovalRules = [
 	{
