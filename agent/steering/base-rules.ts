@@ -293,12 +293,12 @@ export function gateEvidenceManifest(
 }
 
 /** Run a command, never throwing: a failure is data, not an exception. */
-function run(bin: string, args: string[], input?: string): Run {
+function run(bin: string, args: string[], input?: string, timeoutMs = 60_000): Run {
 	try {
 		const out = execFileSync(bin, args, {
 			encoding: "utf8",
 			stdio: ["pipe", "pipe", "pipe"],
-			timeout: 60_000,
+			timeout: timeoutMs,
 			input: input ?? "",
 		});
 		return { ok: true, status: 0, out, err: "" };
@@ -402,7 +402,10 @@ export function roundsList(
 		opts.have === undefined || opts.have === ""
 			? ["rounds", parts.repo, parts.number]
 			: ["rounds", "--have", opts.have, parts.repo, parts.number];
-	const result = run(mergeHelper(), args);
+	// `rounds` reads every comment on the PR and measured 117-161 s at load
+	// 20-30 on 2026-11-29 (pc-host #2074/#2076 brings it to ~5 s); the default
+	// 60 s cap killed it and the gate refused every fold with "rounds failed".
+	const result = run(mergeHelper(), args, undefined, 300_000);
 	if (!result.ok) {
 		// The helper writes its refusals to stderr, so a stdout-only read named
 		// nothing and refused with "<helper> rounds failed" over a refusal that
