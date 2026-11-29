@@ -34,6 +34,7 @@ import {
 	LENS_HEAD,
 	lensHeaderLines,
 } from "./lens-test-stubs.ts";
+import { SOURCE_INVARIANT_ASK } from "./base-rules.ts";
 import {
 	ADVERSARY_INVARIANT,
 	driftProposal,
@@ -98,6 +99,7 @@ function lensBrief(section: string, extra = ""): string {
 		"# Brief",
 		"",
 		BLOCKING_HUNKS_ASK,
+		SOURCE_INVARIANT_ASK,
 		extra,
 		"",
 	].join("\n");
@@ -240,7 +242,7 @@ describe("vision-review - the brief gate", () => {
 		await expectAllows(harness, {
 			write: {
 				path: join(briefs, "p1-r1-impl.md"),
-				content: "pr: " + PR + "\nround: 1\nkind: impl\n" + CONSUMERS + "\n",
+				content: "pr: " + PR + "\nround: 1\nkind: impl\n" + CONSUMERS + "\nSource invariant: n/a — the fixture adds no guard\n",
 			},
 			cwd: "/tmp",
 		});

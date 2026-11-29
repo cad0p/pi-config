@@ -38,6 +38,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { expectAllows, expectBlocks, loadHarness } from "@cad0p/pi-steering/testing";
 import config from "./index.ts";
+import { SOURCE_INVARIANT_ASK, sourceInvariantRefusal } from "./base-rules.ts";
 import { splitRestartRecordPath } from "./split-restart.ts";
 import {
 	BLOCKING_HUNKS_ASK,
@@ -55,6 +56,7 @@ import {
 	mluxRemoteSummary,
 	OTHER_HEAD,
 	passingSummary,
+	postLensVerdicts,
 	TENANT_HEAD,
 	TENANT_MAIN,
 	TENANT_PR,
@@ -134,7 +136,7 @@ function vision(pr: string, extra = ""): string {
 
 /** A lens brief's header; `extra` adds head:, green-run:, split-of:, absorb-of:. */
 function lensHeader(round: number, extra = ""): string {
-	return `pr: ${PR}\nround: ${round}\nkind: lens\n${CONSUMERS}\n${extra}\n${vision(PR, extra)}\n${BLOCKING_HUNKS_ASK}\n`;
+	return `pr: ${PR}\nround: ${round}\nkind: lens\n${CONSUMERS}\n${extra}\n${vision(PR, extra)}\n${BLOCKING_HUNKS_ASK}\n${SOURCE_INVARIANT_ASK}\n`;
 }
 
 /** A lens brief header with the head and its passing run: the R1/R3 shape. */
@@ -948,7 +950,7 @@ describe("base-rules — the gate record reads the helper's evidence layout", ()
 
 	/** A pc-tenant round-1 lens brief: only the gate record can green it. */
 	function tenantLens(): string {
-		return `pr: ${TENANT_PR}\nround: 1\nkind: lens\n${CONSUMERS}\nhead: ${TENANT_HEAD}\n${visionFor(TENANT_PR, TENANT_HEAD)}\n${BLOCKING_HUNKS_ASK}\n`;
+		return `pr: ${TENANT_PR}\nround: 1\nkind: lens\n${CONSUMERS}\nhead: ${TENANT_HEAD}\n${visionFor(TENANT_PR, TENANT_HEAD)}\n${BLOCKING_HUNKS_ASK}\n${SOURCE_INVARIANT_ASK}\n`;
 	}
 
 	it("allows a pc-tenant gate record at evidence/<owner>/<repo>/<head>/<id>", async () => {
@@ -1034,7 +1036,7 @@ describe("base-rules — absorb-of reads the PR's own repo clone", () => {
 
 	/** The tenant PR's head + its green run, the header a lens brief needs. */
 	function tenantLens(round: number, extra = ""): string {
-		return `pr: ${TENANT_PR}\nround: ${round}\nkind: lens\n${CONSUMERS}\nhead: ${TENANT_HEAD}\ngreen-run: ${passingSummary(state, TENANT_HEAD)}\n${extra}\n${visionFor(TENANT_PR, TENANT_HEAD)}\n${BLOCKING_HUNKS_ASK}\n`;
+		return `pr: ${TENANT_PR}\nround: ${round}\nkind: lens\n${CONSUMERS}\nhead: ${TENANT_HEAD}\ngreen-run: ${passingSummary(state, TENANT_HEAD)}\n${extra}\n${visionFor(TENANT_PR, TENANT_HEAD)}\n${BLOCKING_HUNKS_ASK}\n${SOURCE_INVARIANT_ASK}\n`;
 	}
 
 	/** The clone basenames the git stub was called with, deduped. */
@@ -1514,5 +1516,285 @@ describe("base-rules — a builder run: the commit is fetched before its tree is
 			cwd: "/tmp",
 		});
 		assert.deepEqual(helperCalls(), ["rounds cad0p/pc-host 650"]);
+	});
+});
+
+describe("base-rules — owner rule inv, the source-invariant line", () => {
+	// Owner rule inv (owner-approved 2026-11-29 12h2xZ): a kind: impl or
+	// kind: fold brief is refused without a 'Source invariant:' line in one
+	// of the accepted forms — the permalink pinned to a 40-hex sha with its
+	// verdict, or 'n/a — <reason>' — and a kind: lens brief is refused unless
+	// its body asks the reviewer to grade that line. The steering cannot
+	// judge whether a diff adds a guard, so the n/a form is the author's own
+	// ruling and the lens ask is what gets it graded.
+	const INV_SHA = "7".repeat(40);
+	const INV_PERMALINK = `https://github.com/cad0p/pc-host/blob/${INV_SHA}/tools/merge-pr.sh#L2081`;
+
+	/** A kind: impl brief; `inv` is the Source invariant line (or empty). */
+	function implBrief(inv = ""): string {
+		return `pr: ${PR}\nround: 1\nkind: impl\n${CONSUMERS}\n${inv}`;
+	}
+
+	/**
+	 * A round-1 kind: fold brief whose folded head carries a posted verdict.
+	 * The fold half is driven through sourceInvariantRefusal's own unit
+	 * surface: the fold rails (round-cost/trim-now, Partial-merge) are the
+	 * older rails' and refuse a bare fixture first, by design, so a harness
+	 * case could not tell this rule's verdict from theirs.
+	 */
+	function foldBrief(inv = ""): string {
+		return `pr: ${PR}\nround: 1\nkind: fold\n${CONSUMERS}\nfold-of: ${LENS_HEAD}\n${inv}`;
+	}
+
+	/** The refusal my rule gives this content, or null (unit surface). */
+	function invariantRefusalOf(content: string): string | null {
+		return sourceInvariantRefusal({
+			path: join(briefs, "unit.md"),
+			content,
+			append: false,
+		});
+	}
+
+	it("refuses a kind: impl brief with no 'Source invariant:' line, showing the exact accepted forms", async () => {
+		await expectBlocks(
+			harness,
+			{ write: { path: brief("p1-r1-impl.md"), content: implBrief() }, cwd: "/tmp" },
+			{
+				rule: "brief-source-invariant",
+				reason: /carries no 'Source invariant:' line[\s\S]*the accepted forms are exactly: 'Source invariant: <permalink to the code that produces the bad state, at a 40-hex sha> — forbids it'/,
+			},
+		);
+	});
+
+	it("refuses a kind: fold brief with no 'Source invariant:' line", () => {
+		postLensVerdicts(state, [LENS_HEAD]);
+		assert.match(
+			String(invariantRefusalOf(foldBrief())),
+			/the fold brief carries no 'Source invariant:' line[\s\S]*the accepted forms are exactly/,
+		);
+	});
+
+	it("refuses the n/a form with an empty reason", async () => {
+		await expectBlocks(
+			harness,
+			{
+				write: { path: brief("p1-r1-impl.md"), content: implBrief("Source invariant: n/a —\n") },
+				cwd: "/tmp",
+			},
+			{
+				rule: "brief-source-invariant",
+				reason: /the n\/a form needs a non-empty reason after the dash/,
+			},
+		);
+	});
+
+	it("refuses the bare n/a token with no reason at all", async () => {
+		await expectBlocks(
+			harness,
+			{
+				write: { path: brief("p1-r1-impl.md"), content: implBrief("Source invariant: n/a\n") },
+				cwd: "/tmp",
+			},
+			{
+				rule: "brief-source-invariant",
+				reason: /the n\/a form needs a non-empty reason after the dash/,
+			},
+		);
+	});
+
+	it("accepts the permalink form with the 'forbids it' verdict", async () => {
+		await expectAllows(harness, {
+			write: {
+				path: brief("p1-r1-impl.md"),
+				content: implBrief(`Source invariant: ${INV_PERMALINK} — forbids it\n`),
+			},
+			cwd: "/tmp",
+		});
+	});
+
+	it("accepts the permalink form with the 'does not forbid it; this PR fixes the source' verdict", async () => {
+		await expectAllows(harness, {
+			write: {
+				path: brief("p1-r1-impl.md"),
+				content: implBrief(`Source invariant: ${INV_PERMALINK} — does not forbid it; this PR fixes the source\n`),
+			},
+			cwd: "/tmp",
+		});
+	});
+
+	it("accepts the n/a form with a non-empty reason", async () => {
+		await expectAllows(harness, {
+			write: {
+				path: brief("p1-r1-impl.md"),
+				content: implBrief("Source invariant: n/a — adds no guard\n"),
+			},
+			cwd: "/tmp",
+		});
+	});
+
+	it("accepts the line in the brief body, not only the header block", async () => {
+		await expectAllows(harness, {
+			write: {
+				path: brief("p1-r1-impl.md"),
+				content: `${implBrief()}\n# Build\n\nSource invariant: n/a — adds no guard, the fold moves code unchanged.\n`,
+			},
+			cwd: "/tmp",
+		});
+	});
+
+	it("accepts a hyphen for the em dash (the words are what matter)", async () => {
+		await expectAllows(harness, {
+			write: {
+				path: brief("p1-r1-impl.md"),
+				content: implBrief("Source invariant: n/a - adds no guard\n"),
+			},
+			cwd: "/tmp",
+		});
+	});
+
+	it("refuses a permalink that is not pinned to a 40-hex sha", async () => {
+		await expectBlocks(
+			harness,
+			{
+				write: {
+					path: brief("p1-r1-impl.md"),
+					content: implBrief("Source invariant: https://github.com/cad0p/pc-host/blob/main/tools/merge-pr.sh#L2081 — forbids it\n"),
+				},
+				cwd: "/tmp",
+			},
+			{
+				rule: "brief-source-invariant",
+				reason: /not a GitHub blob URL pinned to a 40 lowercase hex commit/,
+			},
+		);
+	});
+
+	it("refuses a verdict that is neither accepted phrase", async () => {
+		await expectBlocks(
+			harness,
+			{
+				write: {
+					path: brief("p1-r1-impl.md"),
+					content: implBrief(`Source invariant: ${INV_PERMALINK} — allows it sometimes\n`),
+				},
+				cwd: "/tmp",
+			},
+			{
+				rule: "brief-source-invariant",
+				reason: /not exactly 'forbids it' or 'does not forbid it; this PR fixes the source'/,
+			},
+		);
+	});
+
+	it("refuses one malformed line even when a well-formed one is present", async () => {
+		await expectBlocks(
+			harness,
+			{
+				write: {
+					path: brief("p1-r1-impl.md"),
+					content: implBrief(`Source invariant: ${INV_PERMALINK} — forbids it\nSource invariant: see the allocator\n`),
+				},
+				cwd: "/tmp",
+			},
+			{
+				rule: "brief-source-invariant",
+				reason: /neither a permalink pinned to a 40-hex sha with its verdict nor the n\/a form/,
+			},
+		);
+	});
+
+	it("accepts two well-formed lines (one per guard the brief proposes)", async () => {
+		await expectAllows(harness, {
+			write: {
+				path: brief("p1-r1-impl.md"),
+				content: implBrief(`Source invariant: ${INV_PERMALINK} — forbids it\nSource invariant: n/a — the second rename adds no guard\n`),
+			},
+			cwd: "/tmp",
+		});
+	});
+
+	it("accepts a kind: fold brief carrying the line", () => {
+		assert.equal(
+			invariantRefusalOf(
+				foldBrief("Source invariant: n/a — the fold adds no guard, it applies the lenses' fixes\n"),
+			),
+			null,
+		);
+	});
+
+	it("refuses the edit surface too (an edit dropping the line)", async () => {
+		const path = brief("p1-r1-impl-edit.md");
+		writeFileSync(
+			path,
+			implBrief("Source invariant: n/a — adds no guard\n"),
+		);
+		await expectBlocks(
+			harness,
+			{
+				edit: {
+					path,
+					edits: [
+						{
+							oldText: "Source invariant: n/a — adds no guard\n",
+							newText: "",
+						},
+					],
+				},
+				cwd: "/tmp",
+			},
+			{
+				rule: "brief-source-invariant-edit",
+				reason: /carries no 'Source invariant:' line/,
+			},
+		);
+	});
+
+	it("refuses the bash surface too (a heredoc brief with no line)", async () => {
+		const path = brief("p1-r1-impl-wrapper.md");
+		const command = `bash -c "cat > ${path} <<'EOF'\n${implBrief()}EOF"`;
+		await expectBlocks(
+			harness,
+			{ command, cwd: "/tmp" },
+			{
+				rule: "brief-source-invariant-bash",
+				reason: /carries no 'Source invariant:' line/,
+			},
+		);
+	});
+
+	it("refuses a lens brief whose body never asks the reviewer to check the line", async () => {
+		// greenLens carries the ask through lensHeader; this fixture drops it,
+		// keeping the blocking-hunks ask so only this gate can speak.
+		const content = lensHeader(1, `head: ${LENS_HEAD}\ngreen-run: ${passingSummary(state)}\n`).replace(
+			`${SOURCE_INVARIANT_ASK}\n`,
+			"",
+		);
+		assert.ok(!content.includes("Source invariant"), "the fixture carries no token");
+		await expectBlocks(
+			harness,
+			{ write: { path: brief("p1-r1-lens-no-ask.md"), content }, cwd: "/tmp" },
+			{
+				rule: "lens-brief-source-invariant-ask",
+				reason: /never asks the reviewer to check the author's Source invariant line[\s\S]*Add this line to the brief body: Check the author's/,
+			},
+		);
+	});
+
+	it("allows a lens brief whose body carries the ask", async () => {
+		await expectAllows(harness, {
+			write: { path: brief("p1-r1-lens.md"), content: greenLens(1) },
+			cwd: "/tmp",
+		});
+	});
+
+	it("leaves a brief with an incomplete header to the design-check gate (first-wins)", async () => {
+		await expectBlocks(
+			harness,
+			{
+				write: { path: brief("p1-headerless.md"), content: "# no header\n" },
+				cwd: "/tmp",
+			},
+			{ rule: "design-check-gate", reason: /briefs need a header/ },
+		);
 	});
 });

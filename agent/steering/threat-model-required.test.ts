@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { BODY_STRIP } from "@cad0p/pi-steering-github";
 import { expectAllows, expectBlocks, loadHarness } from "@cad0p/pi-steering/testing";
 import config from "./index.ts";
+import { SOURCE_INVARIANT_ASK } from "./base-rules.ts";
 import {
 	BLOCKING_HUNKS_ASK,
 	clearLensStubs,
@@ -67,7 +68,7 @@ function header(extra: string): string {
 	// 'Threat model:' line must stay the last line (brief-gates.ts reads
 	// its value to the end of the line, and an empty value would otherwise
 	// swallow the heading below it).
-	return `pr: ${PR}\nround: 1\nkind: lens\nlens: red-team\n${CONSUMERS}\n${lensHeaderLines(state)}\n${VISION}\n${BLOCKING_HUNKS_ASK}\n${extra}`;
+	return `pr: ${PR}\nround: 1\nkind: lens\nlens: red-team\n${CONSUMERS}\n${lensHeaderLines(state)}\n${VISION}\n${BLOCKING_HUNKS_ASK}\n${SOURCE_INVARIANT_ASK}\n${extra}`;
 }
 
 function briefPath(name: string): string {
@@ -131,7 +132,7 @@ describe("threat-model-required — brief side", () => {
 		await expectAllows(harness, {
 			write: {
 				path: briefPath("r1-functional.md"),
-				content: `pr: ${PR}\nround: 1\nkind: lens\nlens: functional\n${CONSUMERS}\n${lensHeaderLines(state)}\n${VISION}\n${BLOCKING_HUNKS_ASK}\n`,
+				content: `pr: ${PR}\nround: 1\nkind: lens\nlens: functional\n${CONSUMERS}\n${lensHeaderLines(state)}\n${VISION}\n${BLOCKING_HUNKS_ASK}\n${SOURCE_INVARIANT_ASK}\n`,
 			},
 			cwd: "/tmp",
 		});
@@ -143,7 +144,7 @@ describe("threat-model-required — brief side", () => {
 		await expectAllows(harness, {
 			write: {
 				path: briefPath("r1-fold.md"),
-				content: `pr: ${PR}\nround: 1\nkind: fold\n${CONSUMERS}\nfold-of: ${LENS_HEAD}\n`,
+				content: `pr: ${PR}\nround: 1\nkind: fold\n${CONSUMERS}\nSource invariant: n/a — the fixture adds no guard\nfold-of: ${LENS_HEAD}\n\n# Fold\n\nround-cost: ${PR} r1 @ ${LENS_HEAD} next round median 85 min (p25 59, p75 147, n=170); PRs that folded once folded a median 2 times; land after the last round median 31 min (pass 21 + gate 10, n=42); history pc-host since 2026-11-24, measured 2026-11-29T12:40Z\ntrim-now: no — nothing blocked: land the head whole\nPartial-merge: no — the fixture's hunks are coupled; nothing lands alone\n`,
 			},
 			cwd: "/tmp",
 		});

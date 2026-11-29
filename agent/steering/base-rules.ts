@@ -105,7 +105,17 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { type GreenRunValue, greenRunPath } from "./brief-gates.ts";
+import type { PredicateContext } from "@cad0p/pi-steering";
+import {
+	briefContent,
+	type BriefWrite,
+	type GreenRunValue,
+	greenRunPath,
+	isBriefFile,
+	parseBriefHeader,
+	toolWrites,
+} from "./brief-gates.ts";
+import { briefBody } from "./hunk-approval-gate.ts";
 
 /**
  * Whether the round count comes from merge-pr.sh's `rounds` subcommand.
@@ -1392,3 +1402,338 @@ export function lensHeadRefusal(
 	if (values.length > 0) return null;
 	return gateRecordForHead(ref, head);
 }
+
+/**
+ * Owner rule inv — the source-invariant line (owner-approved 2026-11-29
+ * 12h2xZ, "Yes"; reflection Goldmine
+ * reflections/2026-11-29-check-the-source-invariant-before-defensive-code.md).
+ * The rule: before adding defensive code — a guard, a refusal, a test — for
+ * a bad state, name the code that produces that state and quote whether it
+ * already forbids it. If the source forbids it, the defensive branch is dead
+ * code and must not be added; if it does not, fix the SOURCE so the state
+ * cannot occur, instead of patching the symptom at every consumer. The
+ * reflection's own durability gap says why this gate exists: the rule lived
+ * in a note, a state file and a promise, and a rule only survives when a
+ * steering check refuses a brief that lacks it, the way 'consumers:' and
+ * 'fold-of:' are enforced.
+ *
+ * The gate, two halves:
+ *
+ *   1. brief-source-invariant — a brief write of kind: impl or kind: fold
+ *      (any repo) is refused unless it carries a 'Source invariant:' line in
+ *      one of the accepted forms:
+ *
+ *        Source invariant: <permalink to the code that produces the bad
+ *        state, at a 40-hex sha> — forbids it
+ *        Source invariant: <permalink, as above> — does not forbid it;
+ *        this PR fixes the source
+ *
+ *      or the no-guard form:
+ *
+ *        Source invariant: n/a — <reason>      (the reason is required and
+ *                                               non-empty, e.g. 'adds no
+ *                                               guard')
+ *
+ *      The steering cannot judge whether a diff adds a guard — that is a
+ *      semantic read of code the brief only describes — so the n/a form is
+ *      the author's own ruling, and the lens half below is what grades it.
+ *      The permalink is a GitHub blob URL pinned to a 40 lowercase hex
+ *      commit (the shape no-bare-citation.ts accepts: the bytes cannot
+ *      drift). The dash is read dash-insensitively (an en dash or a hyphen
+ *      for the em dash, the prelaunch-compat normalisation); the refusal
+ *      always shows the canonical em-dash forms. A brief may carry several
+ *      lines — one per guard it proposes, as the reflection asks — and
+ *      every one of them must be well-formed: a malformed line is the
+ *      author meaning to write the line and missing, so it is refused
+ *      rather than skipped. The line is read from the whole brief, header
+ *      block or body: it is brief metadata wherever it stands, exactly as
+ *      the 'Threat model:' line is read.
+ *
+ *   2. lens-brief-source-invariant-ask — a kind: lens brief whose body never
+ *      asks the reviewer to check the author's line is refused, mirroring
+ *      the blocking-hunks ask (pc-host #1099, hunk-approval-gate.ts): the
+ *      check is a constant reminder, so it is enforced where the brief is
+ *      authored. The token is read from the BODY, not the leading header
+ *      block — the ask is an instruction to the reviewing lens, and a
+ *      header key instructs no one.
+ *
+ * Both halves defer to design-check-gate on what it owns: an unreadable or
+ * incomplete header is its header-contract refusal, and a shell write whose
+ * content cannot be verified is its unverifiable refusal — first-wins
+ * ordering puts this gate last, so the older rails speak first and this
+ * gate never double-refuses.
+ *
+ * Known gaps, accepted as the blocking-hunks gate accepts them: the lens
+ * half is a token-presence read ('Source invariant' anywhere in the body),
+ * so a brief that mentions the rule without carrying the ask passes it —
+ * the same strength as 'Blocking-hunks:' and deliberate; and a
+ * 'Source invariant:' line quoted inside a fenced example still reads as
+ * the line (write the example indented or reworded).
+ */
+
+/** The owner rule and its date, cited in every refusal of this gate. */
+export const SOURCE_INVARIANT_RULE =
+	"owner rule inv (owner-approved 2026-11-29, reflection Goldmine reflections/2026-11-29-check-the-source-invariant-before-defensive-code.md): before adding defensive code — a guard, refusal or test — for a bad state, name the code that produces the state and quote whether it already forbids it";
+
+/**
+ * The exact accepted forms, verbatim in every refusal so the message
+ * self-corrects: the author can copy one of these and fill it.
+ */
+export const SOURCE_INVARIANT_FORMS =
+	"the accepted forms are exactly: 'Source invariant: <permalink to the code that produces the bad state, at a 40-hex sha> — forbids it', or 'Source invariant: <permalink to the code that produces the bad state, at a 40-hex sha> — does not forbid it; this PR fixes the source', or 'Source invariant: n/a — <reason>' with a non-empty reason (e.g. 'adds no guard')";
+
+/**
+ * The ask a lens brief must carry in its body, verbatim in the refusal so
+ * the author pastes it: the reviewer grades the author's Source invariant
+ * line, because the steering cannot (the n/a form is the author's own
+ * ruling that no guard is added).
+ */
+export const SOURCE_INVARIANT_ASK =
+	"Check the author's `Source invariant:` line (owner rule inv, 2026-11-29): for every guard, refusal or test the PR adds against a bad state, the line must name the code that produces the state — a permalink pinned to a 40-hex sha — and quote whether it already forbids it. A guard with no named reachable source is a finding (dead defensive code); a missing source invariant is a finding against the source, not the consumer; and an 'n/a' whose reason does not hold is a finding against the brief.";
+
+/**
+ * The permalink form: a GitHub blob URL pinned to a 40 lowercase hex commit
+ * (the shape no-bare-citation.ts accepts — the bytes cannot drift), then
+ * the dash and one of the two exact verdicts. The value is matched after
+ * normalizeInvariantValue, so the dash here is the hyphen the em/en dash
+ * normalises to. Trailing elaboration after the verdict is allowed (the
+ * negative lookahead only refuses a verdict that never ends, like
+ * 'forbids items').
+ */
+const PERMALINK_FORM =
+	/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/blob\/[0-9a-f]{40}\/\S+ - (forbids it|does not forbid it; this PR fixes the source)(?![\w])/i;
+
+/** The n/a form with its non-empty reason: 'n/a - <reason>' after normalisation. */
+const NA_FORM = /^n\/a - \S/i;
+
+/** Does the value start with the n/a token at all (for the specific refusal)? */
+const NA_TOKEN = /^n\/a(?![\w])/i;
+
+/**
+ * Normalize the dashes and whitespace of a 'Source invariant:' value, the
+ * prelaunch-compat normalisation: an en dash or a hyphen stands for the em
+ * dash and runs of whitespace collapse — the words are what matter. The
+ * refusal still teaches the canonical em-dash form.
+ */
+function normalizeInvariantValue(value: string): string {
+	return value.replace(/[\u2013\u2014]/g, "-").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Why one 'Source invariant:' value is not an accepted form, or null when
+ * it is. The permalink is a GitHub blob URL pinned to a 40 lowercase hex
+ * commit — the only permalink shape whose bytes cannot drift (mirrors
+ * no-bare-citation.ts) — and its verdict is one of the two exact phrases:
+ * anything else names no ruling the lens can grade.
+ */
+function invariantValueProblem(rawValue: string): string | null {
+	const value = normalizeInvariantValue(rawValue);
+	if (value === "") {
+		return "the value is empty";
+	}
+	if (NA_TOKEN.test(value)) {
+		return NA_FORM.test(value)
+			? null
+			: "the n/a form needs a non-empty reason after the dash ('Source invariant: n/a — <reason>', e.g. 'adds no guard')";
+	}
+	if (PERMALINK_FORM.test(value)) return null;
+	if (/^https?:\/\//i.test(value)) {
+		return "the permalink is not a GitHub blob URL pinned to a 40 lowercase hex commit, or its verdict is not exactly 'forbids it' or 'does not forbid it; this PR fixes the source'";
+	}
+	return "the value is neither a permalink pinned to a 40-hex sha with its verdict nor the n/a form";
+}
+
+/** Every 'Source invariant:' line value in the brief, in order. */
+function invariantLines(content: string): string[] {
+	const values: string[] = [];
+	for (const match of content.matchAll(/^source invariant:[ \t]*(.*)$/gim)) {
+		values.push((match[1] ?? "").trim());
+	}
+	return values;
+}
+
+/**
+ * Why this impl/fold brief write is refused, or null when it passes. Null
+ * too when the write is design-check-gate's own refusal (an unreadable or
+ * incomplete header, a shell write whose content cannot be verified):
+ * first-wins ordering lets the older rail speak, and this gate never
+ * double-refuses.
+ */
+export function sourceInvariantRefusal(write: BriefWrite): string | null {
+	const content = briefContent(write);
+	if (content === null) return null;
+	const header = parseBriefHeader(content);
+	if (!header.complete) return null;
+	if (header.kind !== "impl" && header.kind !== "fold") return null;
+	const lines = invariantLines(content);
+	if (lines.length === 0) {
+		return (
+			`the ${header.kind} brief carries no 'Source invariant:' line (${SOURCE_INVARIANT_RULE}). ` +
+			`${SOURCE_INVARIANT_FORMS}.`
+		);
+	}
+	for (const value of lines) {
+		const problem = invariantValueProblem(value);
+		if (problem !== null) {
+			const shown = value.length <= 120 ? value : `${value.slice(0, 117)}...`;
+			return (
+				`the ${header.kind} brief's 'Source invariant:' line is not an accepted form (${problem}): '${shown}'. ` +
+				`${SOURCE_INVARIANT_FORMS}.`
+			);
+		}
+	}
+	return null;
+}
+
+/**
+ * Why this lens brief write is refused, or null when it passes: the body
+ * must carry the ask that makes the reviewer grade the author's Source
+ * invariant line (the steering cannot: the n/a form is the author's own
+ * ruling). The token read is 'Source invariant' in the BODY — a header key
+ * instructs no one, mirroring the blocking-hunks ask.
+ */
+export function lensSourceInvariantAskRefusal(
+	write: BriefWrite,
+): string | null {
+	const content = briefContent(write);
+	if (content === null) return null;
+	const header = parseBriefHeader(content);
+	if (!header.complete) return null;
+	if (header.kind !== "lens") return null;
+	if (briefBody(content).includes("Source invariant")) return null;
+	return (
+		`the lens brief never asks the reviewer to check the author's Source invariant line (${SOURCE_INVARIANT_RULE}; like the blocking-hunks ask, the check must be a constant reminder). ` +
+		`Add this line to the brief body: ${SOURCE_INVARIANT_ASK}`
+	);
+}
+
+/** One refused write of this tool call. */
+interface SourceInvariantOffence {
+	path: string;
+	reason: string;
+}
+
+/** Every impl/fold brief this tool call writes without the line. */
+function sourceInvariantOffences(
+	ctx: PredicateContext,
+): SourceInvariantOffence[] {
+	const out: SourceInvariantOffence[] = [];
+	for (const write of toolWrites(ctx)) {
+		if (!isBriefFile(write.path)) continue;
+		const reason = sourceInvariantRefusal(write);
+		if (reason !== null) out.push({ path: write.path, reason });
+	}
+	return out;
+}
+
+/** Every lens brief this tool call writes without the ask. */
+function lensAskOffences(ctx: PredicateContext): SourceInvariantOffence[] {
+	const out: SourceInvariantOffence[] = [];
+	for (const write of toolWrites(ctx)) {
+		if (!isBriefFile(write.path)) continue;
+		const reason = lensSourceInvariantAskRefusal(write);
+		if (reason !== null) out.push({ path: write.path, reason });
+	}
+	return out;
+}
+
+declare global {
+	interface PiSteeringPredicates {
+		/**
+		 * `when.briefMissesSourceInvariant` — this tool call writes a
+		 * kind: impl or kind: fold brief whose 'Source invariant:' line is
+		 * missing or not one of the accepted forms (owner rule inv).
+		 * Boolean leaf.
+		 */
+		briefMissesSourceInvariant: import("@cad0p/pi-steering").PredicateShape<boolean>;
+		/**
+		 * `when.lensMissesSourceInvariantAsk` — this tool call writes a
+		 * kind: lens brief whose body never asks the reviewer to check the
+		 * author's Source invariant line (owner rule inv). Boolean leaf.
+		 */
+		lensMissesSourceInvariantAsk: import("@cad0p/pi-steering").PredicateShape<boolean>;
+	}
+}
+
+export const sourceInvariantPlugin = {
+	name: "source-invariant",
+	predicates: {
+		briefMissesSourceInvariant: (args: unknown, ctx: PredicateContext) => {
+			if (args !== true) return false;
+			return sourceInvariantOffences(ctx).length > 0;
+		},
+		lensMissesSourceInvariantAsk: (args: unknown, ctx: PredicateContext) => {
+			if (args !== true) return false;
+			return lensAskOffences(ctx).length > 0;
+		},
+	},
+};
+
+function sourceInvariantReason(ctx: PredicateContext): string {
+	const first = sourceInvariantOffences(ctx)[0];
+	if (first !== undefined) return first.reason;
+	return `the impl/fold brief needs a 'Source invariant:' line. ${SOURCE_INVARIANT_FORMS}.`;
+}
+
+function lensAskReason(ctx: PredicateContext): string {
+	const first = lensAskOffences(ctx)[0];
+	if (first !== undefined) return first.reason;
+	return `the lens brief never asks the reviewer to check the author's Source invariant line. Add this line to the brief body: ${SOURCE_INVARIANT_ASK}`;
+}
+
+/**
+ * Last in the config's rule array (first-wins): the older brief rails —
+ * the header contract, the consumers line, the vision review, the threat
+ * model, the blocking-hunks ask — speak before this reminder does.
+ */
+export const sourceInvariantRules = [
+	{
+		name: "brief-source-invariant",
+		tool: "write" as const,
+		field: "path" as const,
+		// `pattern` cannot see the briefs dir, so it must not pre-filter:
+		// the predicate resolves the path and does the exact check.
+		pattern: /^/,
+		when: { briefMissesSourceInvariant: true },
+		reason: sourceInvariantReason,
+	},
+	{
+		name: "brief-source-invariant-edit",
+		tool: "edit" as const,
+		field: "path" as const,
+		pattern: /^/,
+		when: { briefMissesSourceInvariant: true },
+		reason: sourceInvariantReason,
+	},
+	{
+		name: "brief-source-invariant-bash",
+		tool: "bash" as const,
+		command: ["tee", "bash", "sh"] as const,
+		when: { briefMissesSourceInvariant: true },
+		reason: sourceInvariantReason,
+	},
+	{
+		name: "lens-brief-source-invariant-ask",
+		tool: "write" as const,
+		field: "path" as const,
+		pattern: /^/,
+		when: { lensMissesSourceInvariantAsk: true },
+		reason: lensAskReason,
+	},
+	{
+		name: "lens-brief-source-invariant-ask-edit",
+		tool: "edit" as const,
+		field: "path" as const,
+		pattern: /^/,
+		when: { lensMissesSourceInvariantAsk: true },
+		reason: lensAskReason,
+	},
+	{
+		name: "lens-brief-source-invariant-ask-bash",
+		tool: "bash" as const,
+		command: ["tee", "bash", "sh"] as const,
+		when: { lensMissesSourceInvariantAsk: true },
+		reason: lensAskReason,
+	},
+];
+

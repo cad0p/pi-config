@@ -100,6 +100,8 @@ function brief(
 		"round: 1",
 		"kind: impl",
 		"consumers: none — pre-launch: no tenant slices run; no compatibility window is owed",
+		// owner rule inv (base-rules.ts): an impl brief names its source line.
+		"Source invariant: n/a — the fixture adds no guard",
 	];
 	if (opts.splitOf !== undefined) lines.push(`split-of: ${opts.splitOf}`);
 	if (opts.session !== undefined) lines.push(`session: ${opts.session}`);

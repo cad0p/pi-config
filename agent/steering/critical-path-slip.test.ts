@@ -43,7 +43,8 @@ function writeState(value: unknown): void {
 }
 
 function briefContent(pr = PR): string {
-	return `pr: ${pr}\nround: 1\nkind: impl\nconsumers: none — pre-launch: no tenant slices run; no compatibility window is owed\n`;
+	// The impl brief also carries owner rule inv's line (base-rules.ts).
+	return `pr: ${pr}\nround: 1\nkind: impl\nconsumers: none — pre-launch: no tenant slices run; no compatibility window is owed\nSource invariant: n/a — the fixture adds no guard\n`;
 }
 
 function briefPath(name: string): string {

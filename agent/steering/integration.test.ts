@@ -339,6 +339,9 @@ describe("global config — shape", () => {
 			// pc-host #1099's steering half: lens briefs ask for
 			// Blocking-hunks, round-3/5 design checks rule Partial-merge.
 			"hunk-approval",
+			// Owner rule inv (2026-11-29): impl/fold briefs carry a
+			// 'Source invariant:' line, lens briefs ask for its check.
+			"source-invariant",
 		]);
 	});
 

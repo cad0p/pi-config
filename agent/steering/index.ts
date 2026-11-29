@@ -292,6 +292,12 @@ import {
 	hunkApprovalPlugin,
 	hunkApprovalRules,
 } from "./hunk-approval-gate.ts";
+// Owner rule inv (2026-11-29): impl/fold briefs carry a 'Source invariant:'
+// line, and lens briefs ask the reviewer to grade it (base-rules.ts).
+import {
+	sourceInvariantPlugin,
+	sourceInvariantRules,
+} from "./base-rules.ts";
 import { homedir } from "node:os";
 import { join, sep } from "node:path";
 
@@ -430,6 +436,7 @@ export default defineConfig({
 		visionReviewPlugin,
 		noBareCitationPlugin,
 		hunkApprovalPlugin,
+		sourceInvariantPlugin,
 	],
 	rules: [
 		...mergeGuardRules,
@@ -526,5 +533,10 @@ export default defineConfig({
 		// older brief rails (header contract, vision, threat model) speak
 		// before this reminder does.
 		...hunkApprovalRules,
+		// Owner rule inv (2026-11-29): an impl/fold brief names the source
+		// of the bad state it guards and whether that source already forbids
+		// it, and a lens brief asks its reviewer to grade that line. After
+		// every older rail for the same first-wins reason.
+		...sourceInvariantRules,
 	],
 });

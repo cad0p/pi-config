@@ -95,6 +95,10 @@ function brief(opts: BriefOptions = {}): string {
 		lines.push(`consumers: ${opts.consumers ?? PRELAUNCH_DEFAULT}`);
 	}
 	if (opts.evidence !== undefined) lines.push(`evidence: ${opts.evidence}`);
+	// owner rule inv (base-rules.ts): an impl brief names its source line.
+	if ((opts.kind ?? "impl") === "impl" || opts.kind === "fold") {
+		lines.push("Source invariant: n/a — the fixture adds no guard");
+	}
 	lines.push("", opts.body ?? "# Brief\n\nDo the thing.\n");
 	return lines.join("\n");
 }
