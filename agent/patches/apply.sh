@@ -20,7 +20,14 @@
 #           (scan.pl probe), so the regex state scan runs on the 1-2 files that can match
 #           instead of all ~90 chunks.
 set -u
-. "${0%/*}/lib.sh"
+# Run from the script's own directory, so "sh apply.sh", "./apply.sh" and "/abs/apply.sh" all work
+# and the state file stays with the installer that wrote it (2026-12-01: "sh apply.sh --status"
+# sourced "apply.sh/lib.sh").
+case "$0" in
+  */*) HERE=${0%/*} ;;
+  *)   HERE=. ;;
+esac
+. "$HERE/lib.sh"
 
 MODE=apply
 QUIET=0
@@ -38,7 +45,6 @@ done
 
 say() { [ "$QUIET" = 1 ] || printf '%s\n' "$*"; }
 
-HERE=${0%/*}
 SCAN="$HERE/scan.pl"
 STATE_DIR="$HERE/.state"
 TMPD=$(mktemp -d "${TMPDIR:-/tmp}/pi-patches.XXXXXX") || exit 1
