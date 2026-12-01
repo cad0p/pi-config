@@ -12,6 +12,9 @@ agent/**/.npmrc
 .env*
 agent/commandcode-models.json
 agent/vision-audit.log
+# local-patches reconcile log (one line per run, see agent/patches/local-patches/extensions/autopatch.ts)
+agent/patches/.runs.log
+agent/patches/.state/
 agent/claude-bridge-sessions.json
 # pi-usage token history (per-day token counts by provider/model)
 agent/pi-usage/

@@ -10,12 +10,19 @@
  * Also adds /patches: show state, apply now, or dry-run.
  */
 import { execFile } from "node:child_process";
+import { appendFileSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const run = promisify(execFile);
+// Deliberately tight: a healthy reconcile is ~1 s, so 30 s is 30x of headroom. Raising it would
+// hide the real problem instead of reporting it — a run that needs 30 s is a slow scan, not a
+// busy machine (2026-12-01: killed at 30 s, and the old message said only "Command failed").
+// Every run is timed and appended to .runs.log, so the next occurrence carries numbers.
+const TIMEOUT_MS = 30_000;
 const SCRIPT = fileURLToPath(new URL("../../apply.sh", import.meta.url));
+const LOG = fileURLToPath(new URL("../../.runs.log", import.meta.url));
 const REPO = fileURLToPath(new URL("../../../../", import.meta.url));
 const INCLUDE = "../.gitconfig";
 
@@ -36,13 +43,44 @@ async function ensureGitInclude(): Promise<boolean> {
 	}
 }
 
-async function apply(args: string[]): Promise<{ ok: boolean; out: string }> {
+/**
+ * Append one line per run: the only evidence available when a run dies with no output. Keeps the
+ * last ~100 lines so a slow machine cannot grow it without bound.
+ */
+function logRun(args: string[], ok: boolean, elapsedMs: number, out: string): void {
+	const line = `${new Date().toISOString()} ${ok ? "ok" : "FAIL"} ${(elapsedMs / 1000).toFixed(2)}s ${args.join(" ")} | ${out.split("\n")[0] ?? ""}\n`;
 	try {
-		const { stdout, stderr } = await run("sh", [SCRIPT, ...args], { timeout: 30_000 });
-		return { ok: true, out: (stdout + stderr).trim() };
+		if (statSync(LOG).size > 64 * 1024) writeFileSync(LOG, readFileSync(LOG, "utf8").split("\n").slice(-100).join("\n"));
+	} catch {
+		// no log yet, or unreadable — appending will tell us
+	}
+	try {
+		appendFileSync(LOG, line);
+	} catch {
+		// logging must never break the hook
+	}
+}
+
+async function apply(args: string[]): Promise<{ ok: boolean; out: string }> {
+	const started = Date.now();
+	try {
+		const { stdout, stderr } = await run("sh", [SCRIPT, ...args], { timeout: TIMEOUT_MS });
+		const out = (stdout + stderr).trim();
+		logRun(args, true, Date.now() - started, out);
+		return { ok: true, out };
 	} catch (error) {
-		const e = error as { stdout?: string; stderr?: string; message?: string };
-		return { ok: false, out: ((e.stdout ?? "") + (e.stderr ?? "")).trim() || (e.message ?? "patch run failed") };
+		// A killed run (timeout, signal) has no stdout/stderr at all, so the fallback message must
+		// say why: otherwise the notification is just "Command failed" with no way to tell a slow
+		// machine from a broken patch.
+		const e = error as { stdout?: string; stderr?: string; message?: string; code?: number | string | null; signal?: string | null; killed?: boolean };
+		const seconds = Math.round((Date.now() - started) / 100) / 10;
+		const why = e.killed || e.signal
+			? `killed after ${seconds}s by ${e.signal ?? "?"}${e.signal === "SIGTERM" ? ` (our ${TIMEOUT_MS / 1000}s limit)` : ""} — /patches re-runs it`
+			: `exit ${e.code ?? "?"} after ${seconds}s`;
+		const captured = ((e.stdout ?? "") + (e.stderr ?? "")).trim();
+		const out = captured ? `${captured}\n(${why})` : `${(e.message ?? "patch run failed").trim()}\n(${why})`;
+		logRun(args, false, Date.now() - started, out);
+		return { ok: false, out };
 	}
 }
 

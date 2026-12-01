@@ -8,6 +8,9 @@ each version into `~/.pi/agent/install/releases/<version>/`, so anything we chan
 
 - `apply.sh` — the runner. `apply.sh` reconciles, `--status` reports, `--dry-run` previews, `-q` is for startup, `--all` widens the scope (see below).
 - `lib.sh` — helpers the runner and patch files share (state probe, backup, syntax check).
+- `scan.pl` — the two primitives the runner needs but shell cannot do in one process: the fixed-string prefilter (`probe`) and the reconcile stamp (`stamp-write`/`stamp-check`). See "Cost of a session start".
+- `.state/` — one stamp per package root+version (gitignored, disposable: delete any file and the next run rescans that package).
+- `.runs.log` — one line per run (time, ok/FAIL, duration, first line of output), for the case where a run dies with no output at all (gitignored).
 - `pi/NNNN-<name>.patch.sh` — patches to pi itself (the active release under `install/releases/`).
 - `<extension>/NNNN-<name>.patch.sh` — patches to one installed npm extension, one folder per extension (`pi-devin/` = `@buyong/pi-devin`). Each sets `PATCH_ROOTS`.
 - `<extension>/NNNN-<name>.<ext>` — optional sidecars of a patch: its perl program (`.pl`) or a whole replacement file (`.index.ts`). The `.patch.sh` loads them with `PATCH_PERL=$(patch_asset .pl) || return 1`. Use a sidecar for any body longer than a few lines: never write `$(cat <<'EOF' … EOF)`, because macOS `/bin/sh` (bash 3.2, which is what `sh apply.sh` runs) cannot parse it when the body has unbalanced parentheses or quotes. That broke 0009 and 0012 on 2026-11-28 while bash 5 on Linux took them.
@@ -32,6 +35,7 @@ Each patch declares:
 | `PATCH_FILES` | globs relative to the package root (chunk names change per release, so target directories) |
 | `PATCH_ROOTS` | optional package root globs; default is the pi-coding-agent package of the releases in scope |
 | `UNPATCHED_RE` / `PATCHED_RE` | how to tell the upstream form from the patched form (idempotency) |
+| `PATCH_PROBE` | optional, whitespace-separated **fixed strings**: a file is only considered when it contains at least one. One `grep -F`-equivalent pass narrows the ~90 bundle chunks to the 1-2 that can match, so the regex state scan stays cheap. Every literal must appear in **all** forms of the target code (upstream, ours, minified); a probe that only matches the unpatched form would hide files. Include the `UPSTREAM_FIXED_RE` marker as a second probe when the patch has one |
 | `UPSTREAM_FIXED_RE` | optional: matches the code that shows the fix landed upstream. Then the patch reports `upstream fixed this — delete the patch file` and touches nothing, even when `UNPATCHED_RE` still matches an anchor line that survived the upstream rewrite (2026-11-11: pi-devin 0.1.15 fixed #73/#74 while the old anchor line stayed, so the shape alone said "unpatched") |
 | `PATCH_PERL` | the `perl -0 -p` substitution program |
 | `PATCH_UPSTREAM` / `PATCH_REMOVE_WHEN` | which upstream issue this works around, and when to delete the file |
@@ -40,7 +44,20 @@ The runner backs up each file it touches to `<file>.orig`. It restores the backu
 
 pnpm installs (the npm extensions) hardlink package files into the content-addressed store. `perl -i` writes a new inode, so patching never touches the store copy. Do not "fix" a target with an in-place write such as `cp` over it or an editor that preserves the inode. A patch whose target code is absent (upstream refactored it) reports as "not applicable" and does nothing.
 
+**A patch whose targets are gone says so.** If none of its `PATCH_FILES` exist in the package, the runner prints `target files absent (…) — nothing to patch, review this patch` instead of staying silent. That is how the four `pi-devin` patches surfaced on 2026-12-01: `@buyong/pi-devin` 0.1.17 ships `dist/` only, so their `src/pi/**` and `index.ts` targets no longer exist and the patches had been inert for weeks (their content, including whether upstream now covers them, still needs triage).
+
 **When a patch may lie, write `UPSTREAM_FIXED_RE`.** A patch decides "unpatched" from the shape of the line it rewrites, so a release that keeps that line while adding the fix elsewhere (or next to it) reads as "needs patch" and applying would duplicate or contradict the upstream code. Declare the upstream fix's own code instead: the runner then reports the patch as obsolete and skips it. Two examples are wired today: `0007` matches `auto_retry_decision` (the hook pi#11932 asks for), so it retires itself the day pi grows that event.
+
+## Cost of a session start
+
+This runs at every session start, so it must not read the release. A pi release carries ~14 MB of `dist/bundle/chunks/*.js`, and a per-patch `grep -E` over all of them was the entire cost of a reconcile: 3 patches × 89 files × ~160 KB = ~1.1 s of `grep -E`, against a 30 s hook timeout. 2026-12-01 that timeout killed a run on a machine that was not loaded, which is why the cost is now bounded in two layers instead of by a bigger timeout.
+
+- **Stamp** (`.state/<name>_<version>.stamp`): after a run leaves a package reconciled, every candidate file is recorded with size+mtime. The next run compares `stat` only — same patch set, same file set, same size+mtime → "unchanged since the last reconcile", no file is opened. Any drift (pi update, npm reinstall, manual edit, our own `perl -i` rename) falls through to the full path, printing why. A stamp is never written by a run that failed, and never when a patch file could not be sourced: an unreadable patch is one the run cannot honour. A stamp also carries that run's advice (`#adv` lines: "delete the patch file", "target files absent") and replays it on every later session — a cache must not be what silences a nudge.
+- **Probe prefilter**: on the full path one pass over the candidates (`scan.pl probe`) narrows each patch to the files its `PATCH_PROBE` literals occur in, and only those are state-scanned.
+
+Measured on pi 1.7.0 (3 pi patches, 89 chunks): ~1.1 s before, ~0.7 s on the full path, ~0.13 s when the stamp hits.
+
+`--status` and `--dry-run` never trust a stamp (they are what you run when you suspect one), so they always take the full path with the prefilter.
 
 ## Why the auto-apply runs at session_start
 
@@ -88,7 +105,7 @@ Status as of 2026-11-11, after `@buyong/pi-devin` 0.1.16. Five of the six pi-dev
 1. Copy an existing `.patch.sh` into the folder of its target (`pi/`, or a folder named after the extension) and give it the next global number.
 2. Fill in the metadata; keep `PATCHED_RE` narrow enough to be unique in the target files.
 3. Check it parses under the shell that runs it: `/bin/sh -n <file>.patch.sh` (on macOS that is bash 3.2).
-4. `./apply.sh --dry-run`, then `./apply.sh`, then run it twice to prove idempotency.
+4. Add `PATCH_PROBE` when the target is a bundle chunk (a literal present in every form of the code you rewrite), then `./apply.sh --dry-run`, then `./apply.sh`, then run it twice to prove idempotency.
 5. Verify the effect in a fresh pi session, not just the syntax check.
 6. Delete the file (and its sidecars) once upstream ships the fix — the runner is a no-op for absent targets, so
    leaving a stale patch is only noise, but it is noise.

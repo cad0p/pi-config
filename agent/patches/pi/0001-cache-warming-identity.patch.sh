@@ -24,6 +24,11 @@ PATCH_REMOVE_WHEN="upstream cacheContextIsCurrent compares by entry id (with res
 # changes between releases, so match by directory rather than by filename.
 PATCH_FILES="dist/core/sdk.js dist/bundle/chunks/*.js"
 
+# PATCH_PROBE: fixed strings that must appear in EVERY form of the target code (upstream, our
+# patched, minified). One grep -F pass narrows the 89 bundle chunks to the 1-2 that can match, so
+# a rescan after an update stays cheap. Never narrow to something only the unpatched form has:
+# the probe decides which files the state scan even looks at.
+PATCH_PROBE="currentMessages"
 UNPATCHED_RE='currentMessages\[index\] === message\)|currentMessages\[[a-z0-9]+\]===message\)|current\.timestamp === message\.timestamp; \}\)|current\.timestamp===message\.timestamp\}\)|entryId === session\._entryIdsByMessage\.get\(current\)|entryId===session\._entryIdsByMessage\.get\(current\)'
 PATCHED_RE='currentEntryId = ids\?\.get\(current\)|currentEntryId=ids\?\.get\(current\)'
 

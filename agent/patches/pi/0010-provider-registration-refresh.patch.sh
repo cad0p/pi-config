@@ -25,6 +25,8 @@ PATCH_REMOVE_WHEN="upstream stops running a full rebuildProviders()+refresh per 
 
 PATCH_FILES="dist/core/model-runtime.js dist/bundle/chunks/*.js"
 
+# PATCH_PROBE: present in the unpatched call sites and in the method we insert, minified too.
+PATCH_PROBE="allowNetwork"
 UNPATCHED_RE='void this\.refresh\(\{ allowNetwork: false \}\);|this\.refresh\(\{allowNetwork:!1\}\)'
 PATCHED_RE='coalescedRefreshError'
 

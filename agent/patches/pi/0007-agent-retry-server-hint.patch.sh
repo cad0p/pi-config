@@ -22,6 +22,9 @@ PATCH_REMOVE_WHEN="upstream agent-level retry honors the server-requested delay 
 
 PATCH_FILES="dist/core/agent-session.js dist/bundle/chunks/*.js"
 
+# PATCH_PROBE: probe + the upstream-fix marker, so a release that rewrites the backoff call
+# away AND grows the fix is still reported as "upstream fixed" instead of vanishing.
+PATCH_PROBE="retryDelayMs auto_retry_decision"
 UNPATCHED_RE='let delayMs=retryDelayMs\(settings,this\._retryAttempt\);|const delayMs = retryDelayMs\(settings, this\._retryAttempt\);'
 PATCHED_RE='_serverRetryHintMs\(message\)\{|_serverRetryHintMs\(message\) \{'
 # If pi ever fires a retry decision an extension can answer (earendil-works/pi#11932), this
