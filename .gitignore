@@ -40,3 +40,5 @@ agent/cache/deepinfra-models.json
 /sandbox-agent/
 agent/pi-devin/account-usage.json
 agent/pi-devin/route-trace.jsonl
+agent/pi-devin/route-miss.jsonl
+agent/pi-devin/route-miss.jsonl.1
