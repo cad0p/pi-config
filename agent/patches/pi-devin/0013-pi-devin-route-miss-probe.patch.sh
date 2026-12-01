@@ -35,10 +35,11 @@ PATCHED_RE='local patch 0013'
 # the "require" shim from createRequire at the top, so node:fs needs no import).
 PATCH_PERL='
 s#let n=u\.filter\(o=>o\.isAuxiliary\(\)\);return n\.length===1\?n\[0\]:s\(\)#let n=u.filter(o=>o.isAuxiliary());if(n.length===1)return n[0];let _m=s();a!==void 0&&globalThis.__piDevinRouteMiss?.(a,u,_m);return _m \/* local patch 0013 *\/#;
-s#\z#/* local patch 0013: probe, not a fix. Logs a request routed to the owner because its
-   session had no attached route - the antecedent of the 2026-11-26 cross-session
-   cancellation. Delete once answered. PI_DEVIN_ROUTE_TRACE=0 turns it off. */
-globalThis.__piDevinRouteMiss ??= (a, u, t) => {
+s#\z#/* local patch 0013: probe, not a fix. Writes one line when the bundle is loaded (so a
+   quiet log cannot be mistaken for a probe that never ran) and one when a request carries a
+   session id that is not among the attached routes - the owner() fallback of 2026-11-26.
+   PI_DEVIN_ROUTE_TRACE=0 turns it off; the file rotates at 2 MB. */
+globalThis.__piDevinRouteLog ??= (rec) => {
   try {
     if (process.env.PI_DEVIN_ROUTE_TRACE === "0") return;
     const fs = require("node:fs");
@@ -46,13 +47,13 @@ globalThis.__piDevinRouteMiss ??= (a, u, t) => {
     const file = dir + "/route-miss.jsonl";
     fs.mkdirSync(dir, { recursive: true });
     try { if (fs.statSync(file).size > 2000000) fs.renameSync(file, file + ".1"); } catch {}
-    const sid = (o) => { try { return o.sessionId() ?? null; } catch { return "?"; } };
-    const aux = (o) => { try { return o.isAuxiliary(); } catch { return null; } };
-    fs.appendFileSync(file, JSON.stringify({
-      t: new Date().toISOString(), pid: process.pid, event: "route.owner",
-      patch: "0013", requested: a ?? null, chosen: sid(t),
-      routes: u.map((o) => ({ sid: sid(o), aux: aux(o), order: o.attachOrder ?? null, shut: o.isShutDown ?? null })),
-    }) + "\\n");
+    fs.appendFileSync(file, JSON.stringify({ t: new Date().toISOString(), pid: process.pid, patch: "0013", ...rec }) + "\\n");
   } catch {}
-};#;
+};
+globalThis.__piDevinRouteMiss ??= (a, u, t) => {
+  const sid = (o) => { try { return o.sessionId() ?? null; } catch { return "?"; } };
+  const aux = (o) => { try { return o.isAuxiliary(); } catch { return null; } };
+  globalThis.__piDevinRouteLog?.({ event: "route.owner", requested: a ?? null, chosen: sid(t), routes: u.map((o) => ({ sid: sid(o), aux: aux(o), order: o.attachOrder ?? null, shut: o.isShutDown ?? null })) });
+};
+globalThis.__piDevinRouteLog({ event: "probe.active", node: process.version });\n#;
 '
