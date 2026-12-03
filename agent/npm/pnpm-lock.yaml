@@ -21,8 +21,8 @@ importers:
         specifier: 0.1.5-20261020.7
         version: 0.1.5-20261020.7
       '@cad0p/pi-fallback-provider':
-        specifier: 0.2.0-20261203.0
-        version: 0.2.0-20261203.0
+        specifier: 0.2.0-20261203.1
+        version: 0.2.0-20261203.1
       '@cad0p/pi-heartbeat':
         specifier: 0.0.1-20261113.1
         version: 0.0.1-20261113.1
@@ -39,8 +39,8 @@ importers:
         specifier: 0.2.0-20261121.0
         version: 0.2.0-20261121.0
       '@cad0p/pi-subagents-tintinweb':
-        specifier: 0.22.0-20261203.1
-        version: 0.22.0-20261203.1(@sinclair/typebox@0.34.52)
+        specifier: 0.22.0-20261203.2
+        version: 0.22.0-20261203.2(@sinclair/typebox@0.34.52)
       '@cad0p/pi-timestamps':
         specifier: 0.2.0-20261102.0
         version: 0.2.0-20261102.0
@@ -196,8 +196,8 @@ packages:
       '@earendil-works/pi-ai': '*'
       '@earendil-works/pi-coding-agent': '*'
 
-  '@cad0p/pi-fallback-provider@0.2.0-20261203.0':
-    resolution: {integrity: sha512-owIafydXRWqp6oNWrPr6YYEq7KWxF7ZpRylli/nTxun/NKJ/TYWZR1S0LqIi5ae+nQ8RjwtGDkZR3EmiHyexxg==}
+  '@cad0p/pi-fallback-provider@0.2.0-20261203.1':
+    resolution: {integrity: sha512-T2sxZ9CLBxhrDuIeLwU19CJZ318N3NN8VAzSt11vG38j7UXCGWECtKsfumESlVsoh3fJdDOIln0TY2AbkvF+bA==}
     engines: {node: '>=22.19.0'}
 
   '@cad0p/pi-heartbeat@0.0.1-20261113.1':
@@ -230,8 +230,8 @@ packages:
     peerDependencies:
       '@earendil-works/pi-coding-agent': '>=0.79.1'
 
-  '@cad0p/pi-subagents-tintinweb@0.22.0-20261203.1':
-    resolution: {integrity: sha512-ndl0icVeVm6sqJq/Nw4lCM4p9YEydaSAiaY9AJusS1LMNk1fTrQSSxts3yz0iOwa1cBP5Sk+B26K3JDaDNAfqA==}
+  '@cad0p/pi-subagents-tintinweb@0.22.0-20261203.2':
+    resolution: {integrity: sha512-0ztV9e3C4MDwrX/SDteTnvRxOh5ojz7h19sBrX8fiQLbNe9WQt38pda59melXWLDNj1x1AriDR/Pc5X3EKYagw==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
       '@earendil-works/pi-ai': '>=1.8.0'
@@ -1254,7 +1254,7 @@ snapshots:
 
   '@cad0p/pi-deepinfra-provider@0.1.5-20261020.7': {}
 
-  '@cad0p/pi-fallback-provider@0.2.0-20261203.0': {}
+  '@cad0p/pi-fallback-provider@0.2.0-20261203.1': {}
 
   '@cad0p/pi-heartbeat@0.0.1-20261113.1':
     dependencies:
@@ -1275,7 +1275,7 @@ snapshots:
       jiti: 2.7.0
       unbash: 3.0.0
 
-  '@cad0p/pi-subagents-tintinweb@0.22.0-20261203.1(@sinclair/typebox@0.34.52)':
+  '@cad0p/pi-subagents-tintinweb@0.22.0-20261203.2(@sinclair/typebox@0.34.52)':
     dependencies:
       '@cad0p/pi-background-work': 0.0.2
       '@sinclair/typebox': 0.34.52
