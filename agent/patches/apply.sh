@@ -118,6 +118,16 @@ for patch in $PATCHES; do
   # patch-set half of the key; the candidate stats are the target half.
   KEYS="$KEYS$PATCH_ID $(stat_key "$patch")
 "
+  # Sidecars are patch content too: patch_asset loads <name>.pl/.js sitting next to the
+  # .patch.sh, so editing one must invalidate every stamp exactly like editing the patch itself
+  # (2026-12-03: an edit to 0011-lazy-cold-session-entries.pl left every stamp valid and the
+  # edit never reached the release).
+  for _sidecar in "${patch%.patch.sh}".*; do
+    [ -f "$_sidecar" ] || continue
+    [ "$_sidecar" = "$patch" ] && continue
+    KEYS="$KEYS$PATCH_ID+${_sidecar##*/} $(stat_key "$_sidecar")
+"
+  done
 done
 
 if [ "$N" = 0 ]; then
