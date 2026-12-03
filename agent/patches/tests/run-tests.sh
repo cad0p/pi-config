@@ -43,7 +43,9 @@ build_fixture() {
   find "$_rel/dist" -name '*.orig' | while IFS= read -r _f; do
     mv "$_f" "${_f%.orig}"
   done
-  printf '%s' "$VER" > "$_fix/agent/install/current-version" 2>/dev/null || { mkdir -p "$_fix/agent/install"; printf '%s' "$VER" > "$_fix/agent/install/current-version"; }
+  # newline-terminated: active_version uses "read", which fails on a newline-less last line
+  mkdir -p "$_fix/agent/install"
+  printf '%s\n' "$VER" > "$_fix/agent/install/current-version"
   mkdir -p "$_fix/patches"
   cp -a "$PATCHES_DIR/apply.sh" "$PATCHES_DIR/lib.sh" "$PATCHES_DIR/scan.pl" "$PATCHES_DIR/pi" "$PATCHES_DIR/pi-devin" "$_fix/patches/"
 }
@@ -101,9 +103,105 @@ t_sidecar_in_key() {
   [ "${KEEP:-0}" = 1 ] || rm -rf "$_fix"
 }
 
+
+# --- .state/inputs covers what the fast stamp needs --------------------------------------------
+t_inputs_content() {
+  _fix=$WORK/fixture-inputs
+  build_fixture "$_fix"
+  run_apply "$_fix" >/dev/null 2>&1
+  _inputs="$_fix/patches/.state/inputs"
+  _missing=""
+  # sidecars, the patch scripts, the runner, the release pointer, glob parent dirs, package.json
+  for want in \
+    "patches/pi/0011-lazy-cold-session-entries.pl" \
+    "patches/pi/0014-collapse-errored-attempts.pl" \
+    "patches/pi/0001-cache-warming-identity.patch.sh" \
+    "patches/apply.sh" "patches/lib.sh" "patches/scan.pl" \
+    "agent/install/current-version" \
+    "$VER/node_modules/@earendil-works/pi-coding-agent/package.json" \
+    "$VER/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks" \
+    "$VER/node_modules/@earendil-works/pi-coding-agent/dist/core"; do
+    grep -qF "$want" "$_inputs" 2>/dev/null || _missing="$_missing ${want##*/}"
+  done
+  # the patch directories themselves must be listed (a patch added/removed moves their mtime)
+  grep -qx "$_fix/patches/pi" "$_inputs" || _missing="$_missing patchdir-pi"
+  # absolute paths only — the session-start extension stats them from an unrelated cwd
+  grep -qv '^/' "$_inputs" && _missing="$_missing relative-paths"
+  # the mutable state directory must never be an input
+  grep -q '/.state/' "$_inputs" && _missing="$_missing state-listed"
+  [ -z "$_missing" ]
+  ok ".state/inputs lists sidecars, patch dirs, glob dirs, current-version" $? "missing:$_missing"
+  [ "${KEEP:-0}" = 1 ] || rm -rf "$_fix"
+}
+
+# --- the lock: two concurrent runs serialize, the second hits the stamps ------------------------
+t_concurrent_runs() {
+  _fix=$WORK/fixture-lock
+  build_fixture "$_fix"
+  # both runs race on a pristine release: without the lock both would scan and patch at once,
+  # interleaving perl -i writes; with it the second waits, then finds everything reconciled.
+  run_apply "$_fix" > "$_fix/runA.out" 2>&1 &
+  _pidA=$!
+  run_apply "$_fix" > "$_fix/runB.out" 2>&1 &
+  _pidB=$!
+  wait $_pidA; _rcA=$?
+  wait $_pidB; _rcB=$?
+  cat "$_fix/runA.out" "$_fix/runB.out" > "$_fix/both.out"
+  # both succeed, exactly one run reports patching, the other reports the stamp hit / already applied
+  _patched=$(grep -c 'patched: dist/core/session-manager.js' "$_fix/both.out")
+  _clean=$(grep -c 'unchanged since the last reconcile\|already applied' "$_fix/both.out")
+  _sm="$_fix/agent/install/releases/$VER/node_modules/@earendil-works/pi-coding-agent/dist/core/session-manager.js"
+  node --check "$_sm" 2>/dev/null
+  _syntax=$?
+  _markers=$(grep -c 'local patch 0011' "$_sm")
+  [ "$_rcA" = 0 ] && [ "$_rcB" = 0 ] && [ "$_patched" = 1 ] && [ "$_clean" -ge 1 ] && [ "$_syntax" = 0 ] && [ "$_markers" -ge 1 ]
+  ok "two concurrent apply.sh: second waits for the lock and hits the stamps" $? \
+    "rcA=$_rcA rcB=$_rcB patched=$_patched clean=$_clean syntax=$_syntax markers=$_markers"
+  # and the quiet path both sessions actually take must be a no-op afterwards
+  _out=$(run_apply "$_fix" --quiet 2>&1)
+  [ -z "$_out" ]
+  ok "post-lock quiet run is a silent no-op" $? "out: $_out"
+  [ "${KEEP:-0}" = 1 ] || rm -rf "$_fix"
+}
+
+# --- a failed patch never gets vouched for ------------------------------------------------------
+t_failed_patch_no_stamp() {
+  _fix=$WORK/fixture-fail
+  build_fixture "$_fix"
+  # a patch whose substitution cannot produce the patched form: it matches everything and writes nothing
+  cat > "$_fix/patches/pi/9990-test-broken.patch.sh" <<'EOF'
+PATCH_ID="9990-test-broken"
+PATCH_TITLE="test: a substitution that never lands"
+PATCH_UPSTREAM="none"
+PATCH_REMOVE_WHEN="never"
+PATCH_FILES="dist/core/sdk.js"
+UNPATCHED_RE='export'
+PATCHED_RE='this-string-can-never-appear-anywhere'
+PATCH_PERL='s/export/export/;'
+EOF
+  run_apply "$_fix" > "$_fix/run.out" 2>&1
+  _rc=$?
+  [ "$_rc" = 1 ]
+  _failed=$?
+  grep -q '9990' "$_fix/patches/.state/pi_$VER.stamp" 2>/dev/null
+  # the per-package stamp must not exist at all: one unreadable/failed patch forbids it
+  [ ! -f "$_fix/patches/.state/pi_$VER.stamp" ]
+  _nostamp=$?
+  # inputs is still written — it describes the inputs, not the outcome
+  [ -f "$_fix/patches/.state/inputs" ]
+  _inputs=$?
+  [ "$_failed" = 0 ] && [ "$_nostamp" = 0 ] && [ "$_inputs" = 0 ]
+  ok "failed patch: exit 1, no package stamp, inputs still written" $? \
+    "rc=$_rc nostamp=$_nostamp inputs=$_inputs"
+  [ "${KEEP:-0}" = 1 ] || rm -rf "$_fix"
+}
+
 mkdir -p "$WORK"
 t_fixture_is_pristine
 t_sidecar_in_key
+t_inputs_content
+t_concurrent_runs
+t_failed_patch_no_stamp
 
 printf '%d passed, %d failed\n' "$pass_count" "$fail_count"
 [ "$fail_count" = 0 ]

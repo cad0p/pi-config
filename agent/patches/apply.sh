@@ -27,6 +27,27 @@ case "$0" in
   */*) HERE=${0%/*} ;;
   *)   HERE=. ;;
 esac
+# Absolute: .state/inputs is written for the session-start extension, which stats those paths
+# from an unrelated cwd.
+HERE=$(cd "$HERE" 2>/dev/null && pwd) || { printf 'pi-patches: cannot enter the patches directory\n' >&2; exit 1; }
+
+# One reconcile at a time across every pi process on this machine: sessions starting together
+# used to overlap (.runs.log 2026-12-03: three runs within 125 ms) and each paid the full scan.
+# flock(1) is not portable to macOS, so the lock is perl flock(2) — perl is already a hard
+# dependency. The lock fd must survive the re-exec, hence the F_SETFD: since perl 5.22 new
+# filehandles are close-on-exec by default, which drops the lock at exec (measured). The env
+# guard keeps the re-exec'd copy from locking again; the inherited fd holds the lock for the
+# whole run, and a second runner waits, then hits the stamps the first one wrote.
+if [ -z "${PI_PATCHES_LOCKED:-}" ]; then
+  mkdir -p "$HERE/.state" 2>/dev/null
+  exec perl -MFcntl=F_SETFD,LOCK_EX -e '
+    open(my $f, ">>", shift) or die "pi-patches: cannot open the lock file: $!\n";
+    flock($f, LOCK_EX) or die "pi-patches: cannot take the patches lock: $!\n";
+    fcntl($f, F_SETFD, 0) or die "pi-patches: cannot clear close-on-exec on the lock: $!\n";
+    $ENV{PI_PATCHES_LOCKED} = 1;
+    exec @ARGV;
+  ' "$HERE/.state/.lock" sh "$0" "$@"
+fi
 . "$HERE/lib.sh"
 
 MODE=apply
@@ -138,6 +159,20 @@ fi
 
 PATCHSET_KEY=$(printf '%s' "$KEYS" | cksum | awk '{ print $1 ":" $2 }')
 
+# .state/inputs — the list the session-start fast stamp stats (~1 ms) instead of running this
+# script: the runner itself, every directory that holds patches (a patch or sidecar added or
+# removed changes its mtime) with every file in it, and the release pointer. The per-package
+# half (package.json, candidate files, glob parent directories) is appended in the loop below.
+INPUTS_TMP="$TMPD/inputs"
+{
+  printf '%s\n' "$HERE/apply.sh" "$HERE/lib.sh" "$HERE/scan.pl" "${PI_AGENT_DIR}/install/current-version"
+  for patch in $PATCHES; do printf '%s\n' "${patch%/*}"; done
+} | sort -u > "$INPUTS_TMP"
+for patch in $PATCHES; do printf '%s\n' "${patch%/*}"; done | sort -u > "$TMPD/patchdirs"
+while IFS= read -r _pdir; do
+  for _pf in "$_pdir"/*; do [ -f "$_pf" ] && printf '%s\n' "$_pf"; done
+done < "$TMPD/patchdirs" >> "$INPUTS_TMP"
+
 ACTIVE=$(active_version)
 # Default scope: the release the launcher will actually run. Patching old releases only mutates
 # code that cannot execute; if you ever roll back, that release becomes active and the next session
@@ -197,6 +232,20 @@ while IFS= read -r pkg; do
   done
   [ -s "$TMPD/applicable" ] || continue
   sort -u "$TMPD/cands" -o "$TMPD/cands"
+
+  # Fast-stamp inputs, per package: its identity, every candidate file, and the parent
+  # directory of every PATCH_FILES glob, so a target file appearing or vanishing moves a
+  # directory mtime even when the glob change itself is not yet in the list.
+  {
+    printf '%s\n' "$pkg/package.json"
+    cat "$TMPD/cands"
+    while IFS= read -r i; do
+      for _glob in $(getv "P_FILES_$i"); do
+        case "$_glob" in */*) _gdir=${_glob%/*} ;; *) _gdir=. ;; esac
+        printf '%s\n' "$pkg/$_gdir"
+      done
+    done < "$TMPD/applicable"
+  } >> "$INPUTS_TMP"
 
   stamp=$(stamp_path "$stamp_name" "$version")
   stamp_key="$PATCHSET_KEY:$pkg:$version"
@@ -325,6 +374,19 @@ while IFS= read -r pkg; do
     perl "$SCAN" stamp-write "$stamp" "$stamp_key" "$TMPD/cands" "$TMPD/adv" 2>/dev/null || true
   fi
 done < "$TMPD/pkgs"
+
+# Write the fast-stamp input list on every apply-mode run of the default (active-release)
+# scope, even a failed one: the list describes what the reconcile depends on, not the outcome —
+# whether a no-op run was clean is the session stamp's problem, never this file's. --all
+# widens the scope beyond what a session start reconciles, and --status/--dry-run are audits:
+# none of them write the session scope's list. Atomic rename, because the reader is another
+# process with no lock of its own.
+if [ "$MODE" = apply ] && [ "$ALL" = 0 ]; then
+  mkdir -p "$STATE_DIR" 2>/dev/null || true
+  if sort -u "$INPUTS_TMP" > "$STATE_DIR/.inputs.tmp.$$" 2>/dev/null; then
+    mv "$STATE_DIR/.inputs.tmp.$$" "$STATE_DIR/inputs" 2>/dev/null || rm -f "$STATE_DIR/.inputs.tmp.$$"
+  fi
+fi
 
 if [ "$MODE" = apply ]; then
   if [ "$failures" -gt 0 ]; then
