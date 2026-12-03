@@ -18,6 +18,9 @@ agent/patches/.state/
 agent/claude-bridge-sessions.json
 # pi-usage token history (per-day token counts by provider/model)
 agent/pi-usage/
+# memtrace memory-tracing log (rotated one generation, see agent/extensions/memtrace.ts)
+agent/memtrace.jsonl
+agent/memtrace.1.jsonl
 /in-flight.txt
 
 # --- Session history (contains private conversations) ---
