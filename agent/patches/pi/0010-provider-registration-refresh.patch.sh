@@ -20,7 +20,7 @@
 # last of N overlapping passes would have composed — identical end state.
 PATCH_ID="0010-provider-registration-refresh"
 PATCH_TITLE="Coalesce the fire-and-forget full refresh triggered by each provider registration"
-PATCH_UPSTREAM="none yet (to file on earendil-works/pi)"
+PATCH_UPSTREAM="https://github.com/earendil-works/pi/issues/12807"
 PATCH_REMOVE_WHEN="upstream stops running a full rebuildProviders()+refresh per registerProvider/registerNativeProvider/unregisterProvider/registerVirtualModel/unregisterVirtualModel call (e.g. batches registrations or coalesces the refresh); then delete this file"
 
 PATCH_FILES="dist/core/model-runtime.js dist/bundle/chunks/*.js"
