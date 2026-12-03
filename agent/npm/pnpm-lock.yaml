@@ -21,8 +21,8 @@ importers:
         specifier: 0.1.5-20261020.7
         version: 0.1.5-20261020.7(@earendil-works/pi-ai@1.4.0(@aws-sdk/credential-provider-node@3.972.86)(@modelcontextprotocol/sdk@1.32.1(supports-color@7.2.0)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@7.2.0)(undici@8.10.2)(ws@8.22.0)(zod@4.6.7))(@earendil-works/pi-coding-agent@1.4.0(@aws-sdk/credential-provider-node@3.972.86)(@modelcontextprotocol/sdk@1.32.1(supports-color@7.2.0)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@7.2.0)(ws@8.22.0)(zod@4.6.7))
       '@cad0p/pi-fallback-provider':
-        specifier: 0.2.0-20261128.1
-        version: 0.2.0-20261128.1
+        specifier: 0.2.0-20261203.0
+        version: 0.2.0-20261203.0
       '@cad0p/pi-heartbeat':
         specifier: 0.0.1-20261113.1
         version: 0.0.1-20261113.1(@earendil-works/pi-coding-agent@1.4.0(@aws-sdk/credential-provider-node@3.972.86)(@modelcontextprotocol/sdk@1.32.1(supports-color@7.2.0)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@7.2.0)(ws@8.22.0)(zod@4.6.7))
@@ -196,8 +196,8 @@ packages:
       '@earendil-works/pi-ai': '*'
       '@earendil-works/pi-coding-agent': '*'
 
-  '@cad0p/pi-fallback-provider@0.2.0-20261128.1':
-    resolution: {integrity: sha512-cGlVg5zwzIcwb2W15oPJSDOs0H1BTwN7BqO6/0P53WzQ8jczo+RhVXXrSMUZrbnWJiYcI8SL/OfY8+g+XQR7Jg==}
+  '@cad0p/pi-fallback-provider@0.2.0-20261203.0':
+    resolution: {integrity: sha512-owIafydXRWqp6oNWrPr6YYEq7KWxF7ZpRylli/nTxun/NKJ/TYWZR1S0LqIi5ae+nQ8RjwtGDkZR3EmiHyexxg==}
     engines: {node: '>=22.19.0'}
 
   '@cad0p/pi-heartbeat@0.0.1-20261113.1':
@@ -406,6 +406,11 @@ packages:
 
   ajv-formats@3.0.1:
     resolution: {integrity: sha512-8iUql50EUR+uUcdRQ3HDqa6EVyo3docL8g5WJ3FNcWmu62IbkGUue/pEyLBW8VGKKucTPgqeks4fIU1DA4yowQ==}
+    peerDependencies:
+      ajv: ^8.0.0
+    peerDependenciesMeta:
+      ajv:
+        optional: true
 
   ajv@8.20.0:
     resolution: {integrity: sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA==}
@@ -1353,7 +1358,7 @@ snapshots:
       '@earendil-works/pi-ai': 1.4.0(@aws-sdk/credential-provider-node@3.972.86)(@modelcontextprotocol/sdk@1.32.1(supports-color@7.2.0)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@7.2.0)(undici@8.10.2)(ws@8.22.0)(zod@4.6.7)
       '@earendil-works/pi-coding-agent': 1.4.0(@aws-sdk/credential-provider-node@3.972.86)(@modelcontextprotocol/sdk@1.32.1(supports-color@7.2.0)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@7.2.0)(ws@8.22.0)(zod@4.6.7)
 
-  '@cad0p/pi-fallback-provider@0.2.0-20261128.1': {}
+  '@cad0p/pi-fallback-provider@0.2.0-20261203.0': {}
 
   '@cad0p/pi-heartbeat@0.0.1-20261113.1(@earendil-works/pi-coding-agent@1.4.0(@aws-sdk/credential-provider-node@3.972.86)(@modelcontextprotocol/sdk@1.32.1(supports-color@7.2.0)(zod@4.6.7))(@smithy/signature-v4@5.7.4)(supports-color@7.2.0)(ws@8.22.0)(zod@4.6.7))':
     dependencies:
