@@ -1,7 +1,7 @@
 // memtrace.test.ts — node --test --experimental-strip-types memtrace.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createTracer, parseProcStatus, type MemtraceWriter } from "./memtrace.ts";
+import { createTracer, parseProcStatus, type MemtraceWriter } from "../extensions/memtrace.ts";
 
 function captureWriter() {
   const lines: string[] = [];
