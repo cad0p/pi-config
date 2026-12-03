@@ -9,7 +9,6 @@
  *
  * Also adds /patches: show state, apply now, or dry-run.
  */
-import "./malloc-env.ts";
 import { execFile } from "node:child_process";
 import { appendFileSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";

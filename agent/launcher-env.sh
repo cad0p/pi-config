@@ -7,7 +7,7 @@
 # Vault: open-source/debugging/2026-12-03-pi-long-session-memory-is-abandoned-branches.md
 #
 # A value the caller already set wins. PI_MALLOC_TUNED lists what this file set, and
-# patches/local-patches/extensions/malloc-env.ts removes exactly those from process.env at load,
+# extensions/malloc-env.ts removes exactly those from process.env at load,
 # so commands pi runs (bash tool, builds, tests) keep the stock allocator. glibc reads these at
 # process start, so removing them later does not undo the tuning for pi itself.
 PI_MALLOC_TUNED=

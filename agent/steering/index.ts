@@ -461,7 +461,7 @@ export default defineConfig({
 			field: "path",
 			pattern: /\.pi\/agent\/(agents\/|settings\.json)/,
 			reason:
-				"Do not edit agent definitions or settings.json — they control model selection and guardrails. Make the change manually or ask the user.",
+				"Do not edit agent definitions or settings.json — they control model selection and guardrails. Stop and ask the user: show the exact change to settings.json or the agent file and why, then wait. Do not get the same effect another way (importing new code from an extension that is already enabled, wrappers, env). A new global extension needs no settings change: put it in ~/.pi/agent/extensions/, which pi loads on its own.",
 		},
 		{
 			name: "no-agent-config-write",
@@ -469,7 +469,7 @@ export default defineConfig({
 			field: "path",
 			pattern: /\.pi\/agent\/(agents\/|settings\.json)/,
 			reason:
-				"Do not overwrite agent definitions or settings.json — they control model selection and guardrails. Make the change manually or ask the user.",
+				"Do not overwrite agent definitions or settings.json — they control model selection and guardrails. Stop and ask the user: show the exact change to settings.json or the agent file and why, then wait. Do not get the same effect another way (importing new code from an extension that is already enabled, wrappers, env). A new global extension needs no settings change: put it in ~/.pi/agent/extensions/, which pi loads on its own.",
 		},
 		{
 			name: "no-agent-config-bash-mutation",
@@ -491,7 +491,7 @@ export default defineConfig({
 			],
 			when: { touchesAgentConfig: true },
 			reason:
-				"Do not mutate agent definitions or settings.json via shell — they control model selection and guardrails. Make the change manually or ask the user.",
+				"Do not mutate agent definitions or settings.json via shell — they control model selection and guardrails. Stop and ask the user: show the exact change to settings.json or the agent file and why, then wait. Do not get the same effect another way (importing new code from an extension that is already enabled, wrappers, env). A new global extension needs no settings change: put it in ~/.pi/agent/extensions/, which pi loads on its own.",
 		},
 		...devShmRules,
 		...sharedTmpRules,
