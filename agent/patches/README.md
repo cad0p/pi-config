@@ -57,6 +57,8 @@ This runs at every session start, so it must not read the release. A pi release 
 
 Measured on pi 1.7.0 (3 pi patches, 89 chunks): ~1.1 s before, ~0.7 s on the full path, ~0.13 s when the stamp hits.
 
+**Session fast stamp** (2026-12-03): even a stamp hit costs 100-650 ms of session-start wall, because apply.sh still forks ~30 processes and pi runs the handlers serially. So the extension keeps a second layer: apply.sh writes `.state/inputs` (every path the reconcile depends on: runner, patch dirs and their files, `current-version`, per-package package.json + candidates + glob parent dirs) and takes a machine-wide perl flock for the whole run; autopatch stats that list against `.state/session.json` (~1 ms, in-process) and spawns nothing when nothing changed. The session stamp is written only after a no-op run whose inputs were byte-identical before and after, so a stale writer can cause an extra run, never a false skip. Measured on pi 1.8.0: hit 115.8 ms → 2.4 ms median; miss unchanged (~290 ms, that path IS apply.sh). `sh tests/run-tests.sh` and `node --test tests/autopatch.test.ts` cover both layers against pristine-.orig fixtures.
+
 `--status` and `--dry-run` never trust a stamp (they are what you run when you suspect one), so they always take the full path with the prefilter.
 
 ## Why the auto-apply runs at session_start
