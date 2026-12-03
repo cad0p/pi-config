@@ -14,8 +14,15 @@
  */
 const piLazyFs = process.getBuiltinModule("node:fs");
 const piLazyPath = process.getBuiltinModule("node:path");
-const PI_LAZY_FIELD_MIN_CHARS = 1024;
-const PI_LAZY_RESIDENT_KEYS = new Set(["type", "id", "parentId", "timestamp"]);
+const PI_LAZY_ENTRY_MIN_BYTES = 1024;
+// Keys hot paths read on entries that may be cold: tree building (id, parentId, timestamp), the
+// compaction-aware context walk (type, firstKeptEntryId, message.role), usage totals (usage) and
+// the label index (label, targetId) must never trigger a disk re-read, so they stay resident at
+// any size. customType/fromId/tokensBefore ride along: they are small by construction.
+const PI_LAZY_RESIDENT_KEYS = new Set(["type", "id", "parentId", "timestamp", "usage", "firstKeptEntryId", "tokensBefore", "customType", "label", "targetId", "fromId"]);
+// Message keys hot paths read on cold entries: usage totals scan role/provider/model/usage of
+// every assistant message without materializing it.
+const PI_LAZY_RESIDENT_MESSAGE_KEYS = new Set(["role", "usage", "model", "responseModel", "provider", "api", "stopReason", "timestamp"]);
 const PI_LAZY_RECENT_RESIDENT_ENTRIES = 100;
 const piLazyLocations = new WeakMap();
 const piLazyColdEntries = new WeakSet();
@@ -50,6 +57,13 @@ function piLazyWarnOnce(location) {
 }
 
 function piLazySetLocation(entry, location) {
+    // The id lets a shared getter validate the line it re-reads even when the object it is
+    // attached to (a nested message) has no id of its own.
+    if (location.id === undefined) {
+        const id = entry.id;
+        if (typeof id === "string")
+            location.id = id;
+    }
     piLazyLocations.set(entry, location);
 }
 
@@ -97,38 +111,63 @@ function piLazyReadEntryLine(location, id) {
     return value;
 }
 
-function piLazyIsLarge(value) {
+/** Strings and objects release memory when they are re-read on demand; scalars never do. */
+function piLazyIsReleasable(value) {
     if (value === null || value === undefined)
         return false;
-    if (typeof value === "string")
-        return value.length >= PI_LAZY_FIELD_MIN_CHARS;
-    if (typeof value !== "object")
-        return false;
-    return (JSON.stringify(value)?.length ?? 0) >= PI_LAZY_FIELD_MIN_CHARS;
+    return typeof value === "string" || typeof value === "object";
 }
 
-function piLazyDefineLazy(target, key, read) {
+/**
+ * Shared accessor pairs, one per (parent, key) name pair. A per-entry closure pair is a unique
+ * accessor object on every cold copy: each object then needs its own V8 shape, the shape count
+ * explodes and the backing stores fall into dictionary mode (measured at ~622 bytes per cold
+ * entry, plus two closures per lazy field). Shared pairs let entries with the same key pattern
+ * share one hidden class, so a lazy field costs nothing per entry beyond the resident small
+ * fields. The getter finds everything it needs on the object itself: its location in the
+ * piLazyLocations WeakMap and the entry id inside that location.
+ */
+const piLazyPairs = new Map();
+function piLazyPair(parent, key) {
+    const cacheKey = JSON.stringify([parent ?? null, key]);
+    let pair = piLazyPairs.get(cacheKey);
+    if (!pair) {
+        pair = {
+            get() {
+                const location = piLazyLocations.get(this);
+                if (!location) {
+                    throw new piLazyColdEntryReadError("Session entry is not bound to a session file: cannot re-read " + (parent ?? "entry") + "." + key);
+                }
+                const line = piLazyReadEntryLine(location, location.id ?? this.id);
+                return parent === undefined ? line[key] : line[parent]?.[key];
+            },
+            set(value) {
+                Object.defineProperty(this, key, { value, writable: true, enumerable: true, configurable: true });
+            },
+        };
+        piLazyPairs.set(cacheKey, pair);
+    }
+    return pair;
+}
+function piLazyDefineLazy(target, key, parent) {
+    const pair = piLazyPair(parent, key);
     Object.defineProperty(target, key, {
         enumerable: true,
         configurable: true,
-        get: read,
-        set(value) {
-            Object.defineProperty(this, key, { value, writable: true, enumerable: true, configurable: true });
-        },
+        get: pair.get,
+        set: pair.set,
     });
-}
-
-/** Build a field reader in its own scope: a closure made in the caller would keep the large original alive. */
-function piLazyReader(location, id, parent, key) {
-    return () => {
-        const line = piLazyReadEntryLine(location, id);
-        return parent === undefined ? line[key] : (line[parent]?.[key]);
-    };
 }
 
 /** Return a cold copy of entry whose large fields read from location, or entry itself when it has none. */
 function piLazyToColdEntry(entry, location) {
     if (piLazySmallEntries.has(entry)) {
+        piLazySetLocation(entry, location);
+        return entry;
+    }
+    // Small entries stay as they are: a cold copy costs more than their fields would release.
+    if (location.length < PI_LAZY_ENTRY_MIN_BYTES) {
+        piLazySmallEntries.add(entry);
         piLazySetLocation(entry, location);
         return entry;
     }
@@ -143,19 +182,24 @@ function piLazyToColdEntry(entry, location) {
         }
         else if (key === "message" && value && typeof value === "object" && !Array.isArray(value)) {
             const coldMessage = {};
+            let messageCold = false;
             for (const messageKey of Object.keys(value)) {
-                if (piLazyIsLarge(value[messageKey])) {
-                    piLazyDefineLazy(coldMessage, messageKey, piLazyReader(location, id, "message", messageKey));
+                if (!PI_LAZY_RESIDENT_MESSAGE_KEYS.has(messageKey) && piLazyIsReleasable(value[messageKey])) {
+                    piLazyDefineLazy(coldMessage, messageKey, "message");
                     cold = true;
+                    messageCold = true;
                 }
                 else {
                     coldMessage[messageKey] = value[messageKey];
                 }
             }
+            // The nested object reads through the same shared getters, so it needs the location too.
+            if (messageCold)
+                piLazySetLocation(coldMessage, location);
             copy[key] = coldMessage;
         }
-        else if (piLazyIsLarge(value)) {
-            piLazyDefineLazy(copy, key, piLazyReader(location, id, undefined, key));
+        else if (piLazyIsReleasable(value)) {
+            piLazyDefineLazy(copy, key, undefined);
             cold = true;
         }
         else {
