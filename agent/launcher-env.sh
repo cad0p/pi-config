@@ -31,9 +31,18 @@ export PI_MALLOC_TUNED
 # Vault: personal/guides/2026-12-04-ci-is-disposable-the-harness-stays-durable.md
 if [ -z "${PI_NO_CPU_WEIGHT:-}" ] && [ -r /proc/self/cgroup ] && command -v systemctl >/dev/null 2>&1; then
   pi_cg_unit=$(sed -n 's|^0::.*/\([^/]*\)$|\1|p' /proc/self/cgroup)
+  pi_cg_parent=$(sed -n 's|^0::.*/\([^/]*\)/[^/]*$|\1|p' /proc/self/cgroup)
   case "$pi_cg_unit" in
     app-*.scope)
-      (timeout 3 systemctl --user set-property --runtime "$pi_cg_unit" CPUWeight=1000 >/dev/null 2>&1 &) ;;
+      # The scope's weight only counts inside its parent. Under uwsm/Hyprland (Omarchy) terminals
+      # sit in app-graphical.slice, which competes with each CI unit as ONE group, so raise that
+      # slice too when it is a per-session app-*.slice (never app.slice itself). GNOME/KDE put
+      # app-*.scope directly in app.slice, where the scope weight alone does the job.
+      (timeout 3 systemctl --user set-property --runtime "$pi_cg_unit" CPUWeight=1000 >/dev/null 2>&1
+       case "$pi_cg_parent" in
+         app-*.slice) timeout 3 systemctl --user set-property --runtime "$pi_cg_parent" CPUWeight=1000 >/dev/null 2>&1 ;;
+       esac) >/dev/null 2>&1 &
+      ;;
   esac
-  unset pi_cg_unit
+  unset pi_cg_unit pi_cg_parent
 fi
