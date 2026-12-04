@@ -39,8 +39,8 @@ importers:
         specifier: 0.2.0-20261121.0
         version: 0.2.0-20261121.0
       '@cad0p/pi-subagents-tintinweb':
-        specifier: 0.22.0-20261204.6
-        version: 0.22.0-20261204.6(@sinclair/typebox@0.34.52)
+        specifier: 0.22.0-20261204.7
+        version: 0.22.0-20261204.7(@sinclair/typebox@0.34.52)
       '@cad0p/pi-timestamps':
         specifier: 0.2.0-20261102.0
         version: 0.2.0-20261102.0
@@ -230,8 +230,8 @@ packages:
     peerDependencies:
       '@earendil-works/pi-coding-agent': '>=0.79.1'
 
-  '@cad0p/pi-subagents-tintinweb@0.22.0-20261204.6':
-    resolution: {integrity: sha512-J7DPbwPfvhdM5sHlHLu5j0Gjz9XS4RT1OSar1/K9j/eAq8/ac4k+LwPW2e+8/B4ziuj++d4dkhCXREQ/uS0HIQ==}
+  '@cad0p/pi-subagents-tintinweb@0.22.0-20261204.7':
+    resolution: {integrity: sha512-BJh7ntcwSl19CgYIFqCmq5N/BDutwV57moFrOLTdZeymUGmqDf4wv5VrXZgtxN90G0p6ZRb3qKzJFTMsnBp8uQ==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
       '@earendil-works/pi-ai': '>=1.8.0'
@@ -1275,7 +1275,7 @@ snapshots:
       jiti: 2.7.0
       unbash: 3.0.0
 
-  '@cad0p/pi-subagents-tintinweb@0.22.0-20261204.6(@sinclair/typebox@0.34.52)':
+  '@cad0p/pi-subagents-tintinweb@0.22.0-20261204.7(@sinclair/typebox@0.34.52)':
     dependencies:
       '@cad0p/pi-background-work': 0.0.2
       '@sinclair/typebox': 0.34.52
