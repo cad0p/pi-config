@@ -1363,6 +1363,23 @@ describe("base-rules — S1, a bound MeluXina builder run is lens evidence", () 
 		await blocksBuilder(path, /candidate-image builder run names no manifest digest yet/);
 	});
 
+	it("R1c: keeps refusing the candidate package under the builder marker", async () => {
+		// The new arm widens the MARKER the release channel may carry, not the
+		// package: a -ci-candidate@ line names no manifest digest yet (P1), so it
+		// is refused by name, never counted.
+		const path = mluxRemoteSummary(state, {
+			name: "mlux-builder-candidate-summary.txt",
+			runOn: [
+				`run on:    mlux job 5505402 mel0021 x86_64 snapshot commit ${LENS_HEAD} tree ${TREE} sif ${CANDIDATE} sha ${MLUX_SIF_SHA} (builder run, never a gate record)`,
+			],
+		});
+		await blocksBuilder(
+			path,
+			/candidate-image builder run names no manifest digest yet/,
+			"p1-mlux-builder-candidate.md",
+		);
+	});
+
 	it("R2: refuses a builder summary whose tree: line is not the run-on tree", async () => {
 		const path = mluxRemoteSummary(state, {
 			headerTree: OTHER_TREE,
