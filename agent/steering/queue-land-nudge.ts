@@ -9,8 +9,10 @@
  * The gate binds to the pushed head, and --mode local refuses a head that
  * does not contain current origin/main ("stale main"), so every move of
  * main costs a re-absorb, a re-gate, and often a trio. The merge queue's
- * turn — tools/merge-pr.sh queue land <owner/repo> — gates the REBUILT
- * main+PR candidate instead and lands THAT, so a main move costs nothing.
+ * turn — tools/merge-pr.sh queue turn <owner/repo>, which since pc-host#2264
+ * the one landing verb (queue land <owner/repo> <pr> <head>) runs for it —
+ * gates the REBUILT main+PR candidate instead and lands THAT, so a main move
+ * costs nothing.
  * It has been live since pc-host#836 (2026-11-10) and nobody uses it,
  * largely because a stale refusal message told sessions it did not exist.
  * This rail makes the pair's cost visible at the moment the pair is typed.
