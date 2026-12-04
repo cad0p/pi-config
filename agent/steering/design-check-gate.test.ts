@@ -47,9 +47,11 @@ import {
 	visionFor,
 	lensHeaderLines,
 	OTHER_HEAD,
+	installRoundsHelper,
 	passingSummary,
 	postLensVerdicts,
 	postedHeads,
+	setPrCommits,
 } from "./lens-test-stubs.ts";
 
 /** The VISION REVIEW section every lens brief carries (pc-host #983). */
@@ -883,6 +885,113 @@ describe("design-check-gate — a fold needs its verdicts posted", () => {
 			},
 			{ rule: "design-check-gate", reason: READ_FAILED },
 		);
+	});
+});
+
+describe("design-check-gate — a lens verdict posted at a short head", () => {
+	// pc-tenant #787's posted round-1 comments start
+	// 'Lens: <name>: FINDINGS(n) @ 536eb732' - an 8-hex head. pc-host's
+	// lens_bucket_json (tools/merge-pr.sh) recognises a head only as 40
+	// lowercase hex, so ONE such row made the helper's `rounds` refuse the
+	// whole PR (rc 5, 'a lens bucket row names no head') and the gate refused
+	// every brief with those words. The posted comments are never edited, so
+	// steering resolves a short head (>= 7 hex) that is the unique prefix of
+	// one of the PR's commits; a full head is taken verbatim as before.
+	const FULL = "536eb732" + "b".repeat(32);
+	const AMBIGUOUS = "d00dfeed";
+
+	/** The stub helper refusing as pc-host does over a row with no 40-hex head. */
+	function helperRefusesHeadlessRow(): void {
+		installRoundsHelper(state);
+		const path = join(state, "stubs", "helper.json");
+		const cfg = JSON.parse(readFileSync(path, "utf8")) as {
+			fail?: Record<string, boolean>;
+		};
+		cfg.fail = { ...(cfg.fail ?? {}), "650": true };
+		writeFileSync(path, JSON.stringify(cfg));
+	}
+
+	it("resolves a short head to the one PR commit it prefixes", async () => {
+		setPrCommits(state, "650", [FULL]);
+		postLensVerdicts(state, [FULL.slice(0, 8)]);
+		await expectAllows(harness, {
+			write: { path: briefPath("p1-r2-fold.md"), content: foldHeader(2, FULL) },
+			cwd: "/tmp",
+		});
+	});
+
+	it("recovers the count when the helper refused the short-head row (rc 5)", async () => {
+		helperRefusesHeadlessRow();
+		setPrCommits(state, "650", [FULL]);
+		postLensVerdicts(state, [FULL.slice(0, 7)]);
+		await expectAllows(harness, {
+			write: { path: briefPath("p1-r2-fold.md"), content: foldHeader(2, FULL) },
+			cwd: "/tmp",
+		});
+	});
+
+	it("counts short-head rounds for the cap (the #787 surface)", async () => {
+		helperRefusesHeadlessRow();
+		const heads = postedHeads(5);
+		setPrCommits(state, "650", heads);
+		postLensVerdicts(
+			state,
+			heads.map((head) => head.slice(0, 8)),
+		);
+		await expectBlocks(
+			harness,
+			{
+				write: { path: briefPath("p1-r6-lens.md"), content: header(PR, 6) },
+				cwd: "/tmp",
+			},
+			{ rule: "design-check-gate", reason: /round 6 on cad0p\/pc-host#650: split the PR/ },
+		);
+	});
+
+	it("refuses an ambiguous short head, naming the comment id", async () => {
+		setPrCommits(state, "650", [
+			AMBIGUOUS + "a".repeat(32),
+			AMBIGUOUS + "b".repeat(32),
+		]);
+		postLensVerdicts(state, [AMBIGUOUS]);
+		await expectBlocks(
+			harness,
+			{
+				write: { path: briefPath("p1-r2-fold.md"), content: foldHeader(2, FULL) },
+				cwd: "/tmp",
+			},
+			{
+				rule: "design-check-gate",
+				reason:
+					/comment 1 names the ambiguous short head d00dfeed: 2 commits of cad0p\/pc-host#650 start with it/,
+			},
+		);
+	});
+
+	it("refuses an unresolvable short head, naming the comment id", async () => {
+		helperRefusesHeadlessRow();
+		setPrCommits(state, "650", [FULL]);
+		postLensVerdicts(state, ["1234abc"]);
+		await expectBlocks(
+			harness,
+			{
+				write: { path: briefPath("p1-r2-lens.md"), content: header(PR, 2) },
+				cwd: "/tmp",
+			},
+			{
+				rule: "design-check-gate",
+				reason:
+					/comment 1 names the short head 1234abc, which is no commit of cad0p\/pc-host#650/,
+			},
+		);
+	});
+
+	it("takes a full 40-hex head verbatim (no commits read)", async () => {
+		postLensVerdicts(state, [FULL]);
+		await expectAllows(harness, {
+			write: { path: briefPath("p1-r2-fold.md"), content: foldHeader(2, FULL) },
+			cwd: "/tmp",
+		});
 	});
 });
 

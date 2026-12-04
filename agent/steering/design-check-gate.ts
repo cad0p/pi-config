@@ -169,12 +169,12 @@ import {
 	absorbBindingRefusal,
 	builderRunOnSha,
 	commitParents,
-	ghBin,
 	helperHasRounds,
 	helperHasRoundsHave,
 	lensHeadRefusal,
 	mergeHelper,
 	operatorClone,
+	postedLensHeads,
 	postedLensRounds,
 	prHead,
 	repoClone,
@@ -349,24 +349,15 @@ function greenRunValues(content: string): string[] {
 }
 
 /**
- * The first non-blank line of every PR comment, extracted by jq exactly as
- * base-rules.ts does it for its comment fallback (lens_bucket_json's own
- * split, drop CR, skip blank, trim). Kept here because an `absorb-of:` fold
- * reads the PR's comments even when the helper carries the `rounds`
- * subcommand: the helper's counted list drops the absorb-only round this
- * fold must see, so its list is the wrong answer for that check.
+ * The heads carrying a posted `Lens: ... @ <head>` comment on the PR: the
+ * comment count postedLensRounds falls back to, read here because an
+ * `absorb-of:` fold reads the PR's comments even when the helper carries the
+ * `rounds` subcommand (the helper's counted list drops the absorb-only round
+ * this fold must see). One reader with base-rules: a short posted head (>= 7
+ * hex) is resolved against the PR's commits there, and an unresolvable or
+ * ambiguous one refuses naming the comment id. A read that fails is an error
+ * (fail closed).
  */
-const FIRST_LINE_JQ =
-	'.[] | [.body // "" | split("\\n")[] | gsub("\\r"; "") | select(test("\\\\S")) | gsub("^\\\\s+|\\\\s+$"; "")][0] // ""';
-
-/**
- * A posted lens verdict's first line: merge-pr.sh's lens_bucket_json shape
- * (`(CLEAN|FINDINGS(n)) @ <40-hex>`, case-insensitive, whitespace around
- * the @), anchored on the line - the same shape base-rules.ts counts.
- */
-const LENS_VERDICT_LINE =
-	/^Lens:.*?(?:CLEAN|FINDINGS\([0-9]+\))\s*@\s*([0-9a-f]{40})$/i;
-
 /** The first line of a command's output, trimmed; "" when it printed none. */
 function firstOutputLine(stdout: string | null, stderr: string | null): string {
 	const err = (stderr ?? "").trim();
@@ -374,49 +365,14 @@ function firstOutputLine(stdout: string | null, stderr: string | null): string {
 	return ((err !== "" ? err : out).split("\n")[0] ?? "").trim();
 }
 
-/**
- * The heads carrying a posted `Lens: ... @ <head>` comment on the PR: the
- * comment count postedLensRounds falls back to, read here directly (a
- * `Maintainer:` first line is skipped, as the helper's bucket skips the
- * maintainer's own passes). A read that fails is an error (fail closed).
- */
 function postedLensCommentHeads(
 	header: BriefHeader,
 ): { ok: true; heads: string[] } | { ok: false; err: string } {
 	if (header.owner === null || header.repo === null || header.number === null) {
 		return { ok: false, err: `not a PR ref: ${header.pr ?? "<none>"}` };
 	}
-	const result = spawnSync(
-		ghBin(),
-		[
-			"api",
-			"--paginate",
-			`repos/${header.owner}/${header.repo}/issues/${header.number}/comments`,
-			"--jq",
-			FIRST_LINE_JQ,
-		],
-		{ encoding: "utf8", timeout: 60_000 },
-	);
-	if (result.error !== undefined) {
-		return { ok: false, err: result.error.message || "gh api could not run" };
-	}
-	if (result.status !== 0) {
-		return {
-			ok: false,
-			err:
-				firstOutputLine(result.stdout, result.stderr) ||
-				`gh api returned ${result.status ?? -1}`,
-		};
-	}
-	const heads: string[] = [];
-	for (const line of (result.stdout ?? "").split("\n")) {
-		const first = line.trim();
-		if (first === "" || /^Maintainer:/i.test(first)) continue;
-		const match = LENS_VERDICT_LINE.exec(first);
-		const head = match?.[1]?.toLowerCase() ?? "";
-		if (head !== "" && !heads.includes(head)) heads.push(head);
-	}
-	return { ok: true, heads };
+	const posted = postedLensHeads(header.pr ?? "");
+	return posted.ok ? { ok: true, heads: posted.heads } : posted;
 }
 
 /**
@@ -432,7 +388,11 @@ function postedLensCommentHeads(
  * line that is not `<round> <40-hex>`, a `--absorb-only` line that is not a
  * bare head, or a head that cannot be read in the repo's clone is an error:
  * `absorb-of:` narrows the round rule, so a read it cannot make leaves the
- * fold refused (fail closed).
+ * fold refused (fail closed). The one exception is a bucket the helper refuses
+ * because a lens verdict names a SHORT head (pc-tenant #787): the counted list
+ * is recovered by resolving that head, and the dropped-head classification is
+ * read from the same refused bucket as empty, so a fold is judged by the posted
+ * set alone (no other failure takes that arm).
  */
 function helperRoundsAndAbsorbOnly(header: BriefHeader):
 	| { ok: true; heads: string[]; absorbOnly: string[]; freeFixes: string[] }
@@ -440,37 +400,12 @@ function helperRoundsAndAbsorbOnly(header: BriefHeader):
 	if (header.owner === null || header.repo === null || header.number === null) {
 		return { ok: false, err: `not a PR ref: ${header.pr ?? "<none>"}` };
 	}
-	const result = spawnSync(
-		mergeHelper(),
-		["rounds", `${header.owner}/${header.repo}`, String(header.number)],
-		{ encoding: "utf8", timeout: 60_000 },
-	);
-	if (result.error !== undefined) {
-		return {
-			ok: false,
-			err: result.error.message || `${mergeHelper()} rounds could not run`,
-		};
-	}
-	if (result.status !== 0) {
-		return {
-			ok: false,
-			err:
-				firstOutputLine(result.stdout, result.stderr) ||
-				`${mergeHelper()} rounds failed`,
-		};
-	}
-	const heads: string[] = [];
-	for (const line of (result.stdout ?? "").split("\n")) {
-		if (line.trim() === "") continue;
-		const match = /^[1-9][0-9]* ([0-9a-f]{40})$/.exec(line.trim());
-		if (match === null) {
-			return {
-				ok: false,
-				err: `the round count is not a '<round> <40-hex>' list: ${line.trim()}`,
-			};
-		}
-		heads.push(match[1] ?? "");
-	}
+	// One round reader with base-rules (roundsList): it asks the helper, and it
+	// recovers the list by resolving a short posted head when the helper's
+	// bucket refuses one (pc-host's lens_bucket_json names only 40-hex heads).
+	const counted = roundsList(header.pr ?? "");
+	if (!counted.ok) return counted;
+	const heads = counted.heads;
 	const parts = splitPr(header.pr ?? "");
 	if (parts === null) {
 		return { ok: false, err: "not a PR ref: " + (header.pr ?? "<none>") };
@@ -496,12 +431,24 @@ function helperRoundsAndAbsorbOnly(header: BriefHeader):
 		};
 	}
 	if (drops.status !== 0) {
-		return {
-			ok: false,
-			err:
-				firstOutputLine(drops.stdout, drops.stderr) ||
-				mergeHelper() + " rounds --absorb-only failed",
-		};
+		const said =
+			firstOutputLine(drops.stdout, drops.stderr) ||
+			mergeHelper() + " rounds --absorb-only failed";
+		// A PR with a lens verdict posted at a SHORT head makes every helper
+		// read that parses the bucket refuse (rc 5, 'a lens bucket row names no
+		// head'). The counted list above is recovered by resolving that head;
+		// the dropped-head classification is not readable from the same refused
+		// bucket, so nothing is read as dropped and a fold of a posted head is
+		// judged by the posted set alone (fail closed on every other failure).
+		const posted = postedLensHeads(header.pr ?? "");
+		if (
+			/lens bucket row names no head/i.test(said) &&
+			posted.ok &&
+			posted.short
+		) {
+			return { ok: true, heads, absorbOnly: [], freeFixes: [] };
+		}
+		return { ok: false, err: said };
 	}
 	const absorbOnly: string[] = [];
 	const freeFixes: string[] = [];

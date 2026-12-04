@@ -414,6 +414,25 @@ export function roundsList(
 		const said =
 			oneLine(result) ||
 			(result.err.split("\n").find((line) => line.trim() !== "") ?? "").trim();
+		// pc-host's lens_bucket_json recognises a head only as 40 lowercase hex,
+		// so ONE lens verdict posted at a short head makes its `rounds` refuse
+		// (rc 5, 'a lens bucket row names no head') and every round on the PR
+		// unreadable - the state pc-tenant #787 was in (round 1 posted
+		// '@ 536eb732' and the lander refused every brief with the helper's
+		// words). Steering resolves those rows itself: a short head that is the
+		// unique prefix of one of the PR's commits is that commit. The fallback
+		// is taken ONLY when the PR really carries such a row - any other helper
+		// failure stays a refusal naming the helper's words - and it counts the
+		// heads the comments name, because the helper's absorb-only
+		// classification is not available from a refused read. `--have` is not
+		// retried: the helper refused before answering, so a builder run on the
+		// same PR still refuses at its tree read (the source fix is pc-host's
+		// lens_bucket_json).
+		if (/lens bucket row names no head/i.test(said)) {
+			const posted = postedLensHeads(ref);
+			if (!posted.ok) return posted;
+			if (posted.short) return { ok: true, heads: posted.heads };
+		}
 		return { ok: false, err: said || `${mergeHelper()} rounds failed` };
 	}
 	const heads: string[] = [];
@@ -512,18 +531,123 @@ export function builderRunOnSha(
 
 /**
  * A posted lens verdict's first line: merge-pr.sh's lens_bucket_json shape
- * (`(CLEAN|FINDINGS(n)) @ <40-hex>`, case-insensitive, whitespace around
- * the @), anchored on the line and naming the lens it came from.
+ * (`(CLEAN|FINDINGS(n)) @ <head>`, case-insensitive, whitespace around the
+ * @), anchored on the line and naming the lens it came from. The head may be
+ * a SHORT head (>= 7 hex): pc-tenant #787's round-1 verdicts were posted
+ * `@ 536eb732`, and a reader that only knows 40 hex counted none of them.
+ * resolvePostedHead turns a short head into the one commit it prefixes; a
+ * full head is taken verbatim, exactly as before.
  */
-const LENS_VERDICT_LINE = /^Lens:.*?(?:CLEAN|FINDINGS\([0-9]+\))\s*@\s*([0-9a-f]{40})$/i;
+const LENS_VERDICT_LINE =
+	/^Lens:.*?(?:CLEAN|FINDINGS\([0-9]+\))\s*@\s*([0-9a-f]{7,40})$/i;
 
 /**
- * The first non-blank line of every comment, extracted by jq exactly as
- * lens_bucket_json does it (split, drop CR, skip blank, trim). One line per
- * comment, so the caller greps lines and nothing here parses JSON.
+ * Every comment's id and its first non-blank line, extracted by jq exactly as
+ * lens_bucket_json does it (split, drop CR, skip blank, trim) and as one
+ * `<id>\t<first line>` row, so the caller greps lines and nothing here parses
+ * JSON. The id is carried because a head this reader cannot resolve must be
+ * refused BY COMMENT, the way pc-host's design_check_rounds names it.
  */
-const FIRST_LINE_JQ =
-	'.[] | [.body // "" | split("\\n")[] | gsub("\\r"; "") | select(test("\\\\S")) | gsub("^\\\\s+|\\\\s+$"; "")][0] // ""';
+const LENS_ROWS_JQ =
+	'.[] | [(.id // 0 | tostring), ([.body // "" | split("\\n")[] | gsub("\\r"; "") | select(test("\\\\S")) | gsub("^\\\\s+|\\\\s+$"; "")][0] // "")] | @tsv';
+
+/**
+ * The PR's commits, oldest first, as GitHub lists them for the pull request:
+ * the set a posted verdict's SHORT head is resolved against. Read where the
+ * helper reads (`gh api --paginate`), a failed read naming itself (fail
+ * closed) - never a row silently dropped.
+ */
+function prCommitShas(
+	ref: string,
+): { ok: true; shas: string[] } | { ok: false; err: string } {
+	const parts = splitPr(ref);
+	if (parts === null) return { ok: false, err: `not a PR ref: ${ref}` };
+	const result = run(ghBin(), [
+		"api",
+		"--paginate",
+		`repos/${parts.repo}/pulls/${parts.number}/commits`,
+		"--jq",
+		".[].sha",
+	]);
+	if (!result.ok) return { ok: false, err: oneLine(result) || "gh api failed" };
+	const shas: string[] = [];
+	for (const line of result.out.split("\n")) {
+		const sha = line.trim().toLowerCase();
+		if (/^[0-9a-f]{40}$/.test(sha) && !shas.includes(sha)) shas.push(sha);
+	}
+	return { ok: true, shas };
+}
+
+/**
+ * The full head a posted verdict names: a 40-hex head is that head, and a
+ * short one (>= 7 hex) is the ONE commit of the PR whose sha starts with it.
+ * No match and more than one match are refusals that name the comment id, so
+ * a poster reads which row to fix; a failed commits read refuses too.
+ * Ambiguity is a real state (a 7-hex prefix over a long-lived branch), so it
+ * is never resolved by guessing the newest.
+ */
+function resolvePostedHead(
+	ref: string,
+	prefix: string,
+	commentId: string,
+): { ok: true; head: string; short: boolean } | { ok: false; err: string } {
+	const hex = prefix.toLowerCase();
+	if (hex.length === 40) return { ok: true, head: hex, short: false };
+	const commits = prCommitShas(ref);
+	if (!commits.ok) {
+		return {
+			ok: false,
+			err: `comment ${commentId} names the short head ${hex} and the PR's commits cannot be read to resolve it (${commits.err})`,
+		};
+	}
+	const matches = commits.shas.filter((sha) => sha.startsWith(hex));
+	if (matches.length === 1) {
+		return { ok: true, head: matches[0] ?? hex, short: true };
+	}
+	if (matches.length === 0) {
+		return {
+			ok: false,
+			err: `comment ${commentId} names the short head ${hex}, which is no commit of ${ref}: a round's head must be one of the PR's commits, so post the verdict at the full 40-hex head`,
+		};
+	}
+	return {
+		ok: false,
+		err: `comment ${commentId} names the ambiguous short head ${hex}: ${matches.length} commits of ${ref} start with it (${matches.slice(0, 3).join(", ")}${matches.length > 3 ? ", ..." : ""}); post the verdict at the full 40-hex head`,
+	};
+}
+
+/**
+ * The distinct heads a PR's posted lens verdicts name, oldest first - the
+ * comment-side count merge-pr.sh's design_check_rounds takes, with a short
+ * head resolved against the PR's commits. `short` says a short head was
+ * normalised, which is what tells roundsList that a helper refusal
+ * ("a lens bucket row names no head") is this defect and not something else.
+ */
+export function postedLensHeads(
+	ref: string,
+):
+	| { ok: true; heads: string[]; short: boolean }
+	| { ok: false; err: string } {
+	const comments = prComments(ref, LENS_ROWS_JQ);
+	if (!comments.ok) return comments;
+	const heads: string[] = [];
+	let short = false;
+	for (const line of comments.out.split("\n")) {
+		if (line.trim() === "") continue;
+		const [idRaw = "", firstRaw = ""] = line.split("\t");
+		const first = firstRaw.trim();
+		// The helper's bucket skips the maintainer's own passes.
+		if (first === "" || /^Maintainer:/i.test(first)) continue;
+		const match = LENS_VERDICT_LINE.exec(first);
+		if (match === null) continue;
+		const id = idRaw.trim() === "" ? "(no id)" : idRaw.trim();
+		const head = resolvePostedHead(ref, match[1] ?? "", id);
+		if (!head.ok) return head;
+		if (head.short) short = true;
+		if (!heads.includes(head.head)) heads.push(head.head);
+	}
+	return { ok: true, heads, short };
+}
 
 /**
  * The rounds posted on a PR, oldest first: the distinct heads a posted lens
@@ -537,18 +661,8 @@ export function postedLensRounds(
 	ref: string,
 ): { ok: true; heads: string[] } | { ok: false; err: string } {
 	if (helperHasRounds()) return roundsList(ref);
-	const comments = prComments(ref, FIRST_LINE_JQ);
-	if (!comments.ok) return comments;
-	const heads: string[] = [];
-	for (const line of comments.out.split("\n")) {
-		const first = line.trim();
-		// The helper's bucket skips the maintainer's own passes.
-		if (first === "" || /^Maintainer:/i.test(first)) continue;
-		const match = LENS_VERDICT_LINE.exec(first);
-		const head = match?.[1]?.toLowerCase() ?? "";
-		if (head !== "" && !heads.includes(head)) heads.push(head);
-	}
-	return { ok: true, heads };
+	const posted = postedLensHeads(ref);
+	return posted.ok ? { ok: true, heads: posted.heads } : posted;
 }
 
 interface ChangedDiff {

@@ -57,6 +57,7 @@ pr=""
 for a in "\$@"; do
   case "\$a" in
     */pulls/*/files*) pr="\$(sed -E 's#.*/pulls/([0-9]+)/files.*#\\1#' <<<"\$a")" ;;
+    */pulls/*/commits*) pr="\$(sed -E 's#.*/pulls/([0-9]+)/commits.*#\\1#' <<<"\$a")" ;;
     *) [[ "\$a" =~ ^[0-9]+\$ ]] && pr="\$a" ;;
   esac
   [[ -z "\$pr" ]] || break
@@ -83,6 +84,14 @@ case "\$sub" in
       *"/pulls/"*"/files"*)
         [[ "\$(jq -r --arg p "\$pr" '.prs[\$p].diff_fail // false' "\$cfg")" != true ]] || { echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; }
         jq -r --arg p "\$pr" '.prs[\$p].lines // .default_lines // 0' "\$cfg" ;;
+      *"/pulls/"*"/commits"*)
+        # The PR's commits: the set a short posted head resolves against, as
+        # {'sha': <40-hex>} rows so '--jq .[].sha' answers as the API does.
+        if [[ -n "\$jqfilter" ]]; then
+          jq -r "\$jqfilter" <<<"\$(jq -c --arg p "\$pr" '[ (.commits[\$p] // [])[] | {sha: .} ]' "\$cfg")"
+        else
+          jq -c --arg p "\$pr" '[ (.commits[\$p] // [])[] | {sha: .} ]' "\$cfg"
+        fi ;;
       *"/issues/"*"/comments"*)
         [[ "\$(jq -r '.comments_fail // false' "\$cfg")" != true ]] || { echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; }
         if [[ -n "\$jqfilter" ]]; then
@@ -493,16 +502,41 @@ export function postLensVerdicts(
 ): void {
 	const path = join(root, "stubs", "gh.json");
 	const cfg = JSON.parse(readFileSync(path, "utf8")) as {
-		comments?: Array<{ body: string }>;
+		comments?: Array<{ body: string; id?: number }>;
 	};
 	const verdict =
 		opts.findings === undefined ? "CLEAN" : `FINDINGS(${opts.findings})`;
+	// Comment ids, as gh reports them: a refusal that cannot resolve a posted
+	// head names the row by its id, so the stub must carry one.
+	const existing = cfg.comments ?? [];
+	let nextId = existing.reduce(
+		(max, comment) => Math.max(max, comment.id ?? 0),
+		0,
+	);
 	cfg.comments = [
-		...(cfg.comments ?? []),
+		...existing,
 		...heads.map((head) => ({
+			id: ++nextId,
 			body: `Lens: ${opts.lens ?? "red-team"}: ${verdict} @ ${head}\n\nreview body\n`,
 		})),
 	];
+	writeFileSync(path, JSON.stringify(cfg));
+}
+
+/**
+ * The commits the stub PR is made of (oldest first), the set a posted verdict's
+ * short head is resolved against: `gh api repos/<repo>/pulls/<n>/commits`.
+ */
+export function setPrCommits(
+	root: string,
+	number: string,
+	shas: string[],
+): void {
+	const path = join(root, "stubs", "gh.json");
+	const cfg = JSON.parse(readFileSync(path, "utf8")) as {
+		commits?: Record<string, string[]>;
+	};
+	cfg.commits = { ...(cfg.commits ?? {}), [number]: shas };
 	writeFileSync(path, JSON.stringify(cfg));
 }
 
