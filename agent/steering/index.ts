@@ -281,6 +281,13 @@ import {
 	unitNameGuardPlugin,
 	unitNameGuardRules,
 } from "./unit-name-guard.ts";
+// Owner rule 2026-12-04 ("ci is disposable, the harness must stay durable"): a
+// transient `systemd-run --user` service is named pc-* (or names no unit at
+// all) so the pc-.service.d / run-.service.d drop-ins demote it.
+import {
+	unitDisposableGuardPlugin,
+	unitDisposableGuardRules,
+} from "./unit-disposable-guard.ts";
 import {
 	visionReviewPlugin,
 	visionReviewRules,
@@ -436,6 +443,7 @@ export default defineConfig({
 		// (2026-11-23: pc-gate-xbx1 held every lane's CI queue; a2-four.sh
 		// hid a worktree add from the guards).
 		unitNameGuardPlugin,
+		unitDisposableGuardPlugin,
 		syntheticLoadGuardPlugin,
 		queueLandNudgePlugin,
 		visionReviewPlugin,
@@ -512,6 +520,9 @@ export default defineConfig({
 		// (owner rule r), and a systemd-run ExecStart may not hide its work
 		// in a /data/tmp or state-dir script (2026-11-23).
 		...unitNameGuardRules,
+		// Owner 2026-12-04: a transient --user service is named pc-* so the
+		// disposable drop-ins (CPUWeight=10, OOMScoreAdjust=800) apply.
+		...unitDisposableGuardRules,
 		// pc-host #1273: synthetic CPU load on the shared lane fails the
 		// gates; only a cgroup-capped systemd-run unit is allowed.
 		...syntheticLoadGuardRules,

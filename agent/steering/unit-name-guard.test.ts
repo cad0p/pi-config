@@ -237,7 +237,7 @@ describe("unit-name-guard — rule A (reserved gate/land/queue names)", () => {
 
 	it("allows any unit without a merge name", async () => {
 		await expectAllows(harness, {
-			command: "systemd-run --user --unit=nightly-reap " + BOUND + " -- pc-wt reap",
+			command: "systemd-run --user --unit=pc-nightly-reap " + BOUND + " -- pc-wt reap",
 		});
 	});
 
@@ -307,7 +307,7 @@ describe("unit-name-guard — rule B (no scratch/state script ExecStart)", () =>
 			harness,
 			{
 				command:
-					"systemd-run --user --unit=a2-four.service " +
+					"systemd-run --user --unit=pc-a2-four.service " +
 					BOUND +
 					" -- /usr/bin/bash " +
 					STATE +
@@ -319,32 +319,32 @@ describe("unit-name-guard — rule B (no scratch/state script ExecStart)", () =>
 
 	it("blocks bash + a /data/tmp script", async () => {
 		await expectBlocks(harness, {
-			command: "systemd-run --user --unit=lane-x " + BOUND + " -- bash /data/tmp/lane-x/run.sh",
+			command: "systemd-run --user --unit=pc-lane-x " + BOUND + " -- bash /data/tmp/lane-x/run.sh",
 		});
 	});
 
 	it("blocks sh + a ~/.cache script", async () => {
 		await expectBlocks(harness, {
-			command: "systemd-run --user --unit=lane-x " + BOUND + " -- sh ~/.cache/x/s.sh",
+			command: "systemd-run --user --unit=pc-lane-x " + BOUND + " -- sh ~/.cache/x/s.sh",
 		});
 	});
 
 	it("blocks $HOME/.cache script", async () => {
 		await expectBlocks(harness, {
 			command:
-				"systemd-run --user --unit=lane-x " + BOUND + " -- bash $HOME/.cache/x/s.sh",
+				"systemd-run --user --unit=pc-lane-x " + BOUND + " -- bash $HOME/.cache/x/s.sh",
 		});
 	});
 
 	it("blocks the path itself as the command", async () => {
 		await expectBlocks(harness, {
-			command: "systemd-run --user --unit=lane-x " + BOUND + " -- /data/tmp/x/run.sh",
+			command: "systemd-run --user --unit=pc-lane-x " + BOUND + " -- /data/tmp/x/run.sh",
 		});
 	});
 
 	it("blocks a relative script when the cwd is a scratch root", async () => {
 		await expectBlocks(harness, {
-			command: "systemd-run --user --unit=lane-x " + BOUND + " -- bash a2-four.sh",
+			command: "systemd-run --user --unit=pc-lane-x " + BOUND + " -- bash a2-four.sh",
 			cwd: "/data/tmp/lane-x",
 		});
 	});
@@ -406,20 +406,20 @@ describe("unit-name-guard — rule B (no scratch/state script ExecStart)", () =>
 
 	it("allows a dynamically built script path (pinned gap)", async () => {
 		await expectAllows(harness, {
-			command: "systemd-run --user --unit=lane-x " + BOUND + " -- bash $S",
+			command: "systemd-run --user --unit=pc-lane-x " + BOUND + " -- bash $S",
 		});
 	});
 
 	it("does not route a non-shell script (python3) — pinned gap", async () => {
 		await expectAllows(harness, {
-			command: "systemd-run --user --unit=lane-x " + BOUND + " -- python3 /data/tmp/x/a.py",
+			command: "systemd-run --user --unit=pc-lane-x " + BOUND + " -- python3 /data/tmp/x/a.py",
 		});
 	});
 
 	it("leaves a command-less unit alone", async () => {
 		await expectAllows(harness, {
 			command:
-				"systemd-run --user --unit=reap-daily --on-active=60 -p RuntimeMaxSec=600",
+				"systemd-run --user --unit=pc-reap-daily --on-active=60 -p RuntimeMaxSec=600",
 		});
 	});
 });
