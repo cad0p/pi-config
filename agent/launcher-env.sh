@@ -20,3 +20,20 @@ if [ -z "${MALLOC_MMAP_THRESHOLD_+x}" ]; then
   PI_MALLOC_TUNED="${PI_MALLOC_TUNED:+$PI_MALLOC_TUNED,}MALLOC_MMAP_THRESHOLD_"
 fi
 export PI_MALLOC_TUNED
+
+# CPU priority for interactive pi windows (owner 2026-12-04: "ci is disposable, the harness must
+# stay durable"). Every systemd-run --user CI unit is its own cgroup next to the terminal's scope at
+# CPUWeight 100, and nice does not cross cgroups, so at load 100 a pi window got ~1/9 of the CPU.
+# Raise only an interactive terminal scope (app-*.scope); a pi started inside a CI unit, a
+# distill wrapper unit or any other service keeps that unit's weight. The terminal and pi share
+# the scope; commands from pi's bash tool are reniced by settings.json shellCommandPrefix.
+# Async and bounded so startup never waits on the user manager.
+# Vault: personal/guides/2026-12-04-ci-is-disposable-the-harness-stays-durable.md
+if [ -z "${PI_NO_CPU_WEIGHT:-}" ] && [ -r /proc/self/cgroup ] && command -v systemctl >/dev/null 2>&1; then
+  pi_cg_unit=$(sed -n 's|^0::.*/\([^/]*\)$|\1|p' /proc/self/cgroup)
+  case "$pi_cg_unit" in
+    app-*.scope)
+      (timeout 3 systemctl --user set-property --runtime "$pi_cg_unit" CPUWeight=1000 >/dev/null 2>&1 &) ;;
+  esac
+  unset pi_cg_unit
+fi
