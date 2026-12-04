@@ -7,6 +7,7 @@ extensions: true
 skills: true
 allowed_subagents: all
 model: opencode-go/deepseek-v4.1-flash
+thinking: max
 scoped_models: 
   - devin*/swe-2-1-xhigh:xhigh
   - devin*/swe-2:high
