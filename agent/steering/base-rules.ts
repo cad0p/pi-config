@@ -1051,7 +1051,8 @@ function gateRecordForHead(ref: string, head: string): string | null {
  * read `sif <repo>/<name>-ci@<12 hex> sha <64 hex>` and marked itself
  * '(NON-EVIDENCE: an --executor mlux run, never a gate record)'; from
  * pc-host main 0bebdbc0 it reads `image <ref>@sha256:<64 hex> sif-sha
- * <64 hex>` and marks itself '(builder run, never a gate record)'
+ * <64 hex>` and marks itself '(builder run, never a gate record)'. A line
+ * that binds the older grammar to the builder marker counts too (#1908).
  * (tools/lib/ci-mlux.sh pc_ci_mlux_run_on, which validates the value before
  * printing it). Both name the release channel or the image by digest: a
  * `-ci-candidate@` package matches neither grammar (it names no manifest
@@ -1062,6 +1063,18 @@ const RUN_ON_LOCAL =
 	/^run on:\s+snapshot commit ([0-9a-f]{40}) tree ([0-9a-f]{40})\s*$/;
 const RUN_ON_MLUX_REMOTE =
 	/^run on: {4}mlux job [0-9]+ [A-Za-z0-9._-]+ [A-Za-z0-9._-]+ snapshot commit ([0-9a-f]{40}) tree ([0-9a-f]{40}) sif [A-Za-z0-9._-]+\/[A-Za-z0-9._-]+-ci@[0-9a-f]{12} sha [0-9a-f]{64} \(NON-EVIDENCE: an --executor mlux run, never a gate record\)$/;
+/**
+ * The same release-channel line under the BUILDER marker (pc-host #1908,
+ * owner ruling 2026-12-04 ~10:40Z, verbatim "yes ofc"; the #2233 lander's
+ * proposal): the printer that preceded 0bebdbc0 wrote `sif <pkg>-ci@<12 hex>
+ * sha <64 hex>`, and a builder run that carries '(builder run, never a gate
+ * record)' over that grammar is lens evidence exactly as the digest grammar
+ * is - bound by the one predicate, never by the marker alone. A line with the
+ * marker but no sif or no sha matches neither this shape nor any other, and
+ * a gate's line (a nonce, no builder marker) is never read as a builder run.
+ */
+const RUN_ON_MLUX_BUILDER =
+	/^run on: {4}mlux job [0-9]+ [A-Za-z0-9._-]+ [A-Za-z0-9._-]+ snapshot commit ([0-9a-f]{40}) tree ([0-9a-f]{40}) sif [A-Za-z0-9._-]+\/[A-Za-z0-9._-]+-ci@[0-9a-f]{12} sha [0-9a-f]{64} \(builder run, never a gate record\)$/;
 const RUN_ON_MLUX_LOCAL_LEG =
 	/^run on: {4}mlux local leg \(the jobs the split keeps on this host\), snapshot commit ([0-9a-f]{40}) tree ([0-9a-f]{40}) \(NON-EVIDENCE: an --executor mlux run, never a gate record\)$/;
 /** The builder line pc-host main prints from 0bebdbc0: image by manifest digest, sif-sha, 'builder run'. */
@@ -1089,6 +1102,7 @@ function runOnBinding(line: string): RunOnBinding | null {
 	const shapes: Array<[RunOnBinding["kind"], RegExp]> = [
 		["local", RUN_ON_LOCAL],
 		["mlux-remote", RUN_ON_MLUX_REMOTE],
+		["mlux-remote", RUN_ON_MLUX_BUILDER],
 		["mlux-remote", RUN_ON_MLUX_REMOTE_DIGEST],
 		["mlux-local-leg", RUN_ON_MLUX_LOCAL_LEG],
 		["mlux-local-leg", RUN_ON_MLUX_LOCAL_LEG_DIGEST],

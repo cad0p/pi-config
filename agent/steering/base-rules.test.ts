@@ -50,6 +50,8 @@ import {
 	visionFor,
 	LENS_MAIN,
 	LENS_TREE,
+	MLUX_IMAGE,
+	MLUX_SIF_SHA,
 	mluxHeader,
 	mluxLocalLegSummary,
 	mluxRemoteRunOn,
@@ -1272,10 +1274,46 @@ describe("base-rules — S1, a bound MeluXina builder run is lens evidence", () 
 		});
 	});
 
+	it("G1c: accepts the release-channel line under the builder marker (#1908 ruling)", async () => {
+		// pc-host #1908 (owner 2026-12-04 ~10:40Z, verbatim "yes ofc"): the
+		// pre-0bebdbc0 printer's 'sif <pkg>-ci@<12 hex> sha <64 hex>' grammar,
+		// marked '(builder run, never a gate record)', is author-side evidence -
+		// the slice the #2233 lander asked steering to accept.
+		const path = mluxRemoteSummary(state, {
+			runOn: [
+				`run on:    mlux job 5505402 mel0021 x86_64 snapshot commit ${LENS_HEAD} tree ${TREE} sif ${MLUX_IMAGE} sha ${MLUX_SIF_SHA} (builder run, never a gate record)`,
+			],
+		});
+		await expectAllows(harness, {
+			write: {
+				path: brief("p1-mlux-builder-lens.md"),
+				content: builderLens(path),
+			},
+			cwd: "/tmp",
+		});
+	});
+
 	it("G2: accepts a local-leg builder summary", async () => {
 		const path = mluxLocalLegSummary(state);
 		await expectAllows(harness, {
 			write: { path: brief("p1-mlux-lens.md"), content: builderLens(path) },
+			cwd: "/tmp",
+		});
+	});
+
+	it("G2b: accepts the local-leg twin under the builder marker", async () => {
+		// The pair #1908's ruling binds: the same local-leg grammar, marked
+		// '(builder run, never a gate record)' by pc_ci_mlux_gate_builder_run_on.
+		const path = mluxLocalLegSummary(state, {
+			runOn: [
+				`run on:    mlux local leg (the jobs the split keeps on this host), snapshot commit ${LENS_HEAD} tree ${TREE} (builder run, never a gate record)`,
+			],
+		});
+		await expectAllows(harness, {
+			write: {
+				path: brief("p1-mlux-local-leg-builder-lens.md"),
+				content: builderLens(path),
+			},
 			cwd: "/tmp",
 		});
 	});
@@ -1333,11 +1371,41 @@ describe("base-rules — S1, a bound MeluXina builder run is lens evidence", () 
 		await blocksBuilder(path, /is not the one tree its 'run on:' line names/);
 	});
 
+	it("R2b: refuses the builder-marked release-channel line whose tree is not the header's", async () => {
+		const path = mluxRemoteSummary(state, {
+			headerTree: OTHER_TREE,
+			runOn: [
+				`run on:    mlux job 5505402 mel0021 x86_64 snapshot commit ${LENS_HEAD} tree ${TREE} sif ${MLUX_IMAGE} sha ${MLUX_SIF_SHA} (builder run, never a gate record)`,
+			],
+		});
+		await blocksBuilder(
+			path,
+			/is not the one tree its 'run on:' line names/,
+			"p1-mlux-builder-tree.md",
+		);
+	});
+
 	it("R3: refuses a builder summary whose tree is not the head's tree in the clone", async () => {
 		// The header and the run-on line agree on OTHER_TREE; the clone reads
 		// the head's tree as TREE. The host-side binding is what refuses it.
 		const path = mluxRemoteSummary(state, { headerTree: OTHER_TREE });
 		await blocksBuilder(path, /the PR's clone reads [0-9a-f]{40} for /);
+	});
+
+	it("R3b: binds the builder-marked line's tree to the head's tree in the clone", async () => {
+		// Header and run-on agree on OTHER_TREE; the clone reads the head's tree
+		// as TREE. The new arm is held to the same host-side binding.
+		const path = mluxRemoteSummary(state, {
+			headerTree: OTHER_TREE,
+			runOn: [
+				`run on:    mlux job 5505402 mel0021 x86_64 snapshot commit ${LENS_HEAD} tree ${OTHER_TREE} sif ${MLUX_IMAGE} sha ${MLUX_SIF_SHA} (builder run, never a gate record)`,
+			],
+		});
+		await blocksBuilder(
+			path,
+			/the PR's clone reads [0-9a-f]{40} for /,
+			"p1-mlux-builder-clone-tree.md",
+		);
 	});
 
 	it("R4: fails closed when the clone cannot read the head's tree", async () => {
@@ -1400,6 +1468,38 @@ describe("base-rules — S1, a bound MeluXina builder run is lens evidence", () 
 			name: "mlux-extra-summary.txt",
 		});
 		await blocksBuilder(extra, DID_NOT_RUN, "p1-mlux-lens2.md");
+	});
+
+	it("R11b: refuses a builder-marked line with no sif or no sha", async () => {
+		// The marker alone is never evidence: a line missing either half of the
+		// grammar matches no shape and reads as another sha.
+		const noSif = mluxRemoteSummary(state, {
+			name: "mlux-builder-nosif-summary.txt",
+			runOn: [
+				`run on:    mlux job 5505402 mel0021 x86_64 snapshot commit ${LENS_HEAD} tree ${TREE} (builder run, never a gate record)`,
+			],
+		});
+		await blocksBuilder(noSif, DID_NOT_RUN, "p1-mlux-builder-nosif.md");
+		const noSha = mluxRemoteSummary(state, {
+			name: "mlux-builder-nosha-summary.txt",
+			runOn: [
+				`run on:    mlux job 5505402 mel0021 x86_64 snapshot commit ${LENS_HEAD} tree ${TREE} sif ${MLUX_IMAGE} (builder run, never a gate record)`,
+			],
+		});
+		await blocksBuilder(noSha, DID_NOT_RUN, "p1-mlux-builder-nosha.md");
+	});
+
+	it("R11c: never reads a gate record as a builder run", async () => {
+		// A gate's line names a nonce and never the builder marker; both halves
+		// of the split (a gate record is not builder evidence, a builder line is
+		// not a gate record) rest on the shapes being disjoint.
+		const path = mluxRemoteSummary(state, {
+			name: "mlux-gate-record-summary.txt",
+			runOn: [
+				`run on:    mlux gate job 5505402 mel0021 x86_64 snapshot commit ${LENS_HEAD} tree ${TREE} image ghcr.io/cad0p/pc-host-ci:54ab41bf9427@sha256:${"6".repeat(64)} sif-sha ${"9".repeat(64)} nonce ${"a".repeat(32)}`,
+			],
+		});
+		await blocksBuilder(path, DID_NOT_RUN, "p1-mlux-gate-record.md");
 	});
 
 	it("R11: refuses the unit aggregate (its run-on is the checkout shape)", async () => {
