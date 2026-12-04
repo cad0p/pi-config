@@ -42,9 +42,20 @@
 // forced fetch refspecs; reset --hard and force-push stay on the
 // shipped no-hard-reset / no-force-push rails), ./primary-checkout-guard.ts
 // (the primary checkout of a pc-* repo stays on main — no branch, no
-// commit, no edit there; work in a worktree), ./design-check-gate.ts
+// commit, no edit there; work in a worktree), ./brief-location-guard.ts
+// (owner ruling 2026-12-04, "more strict rule on briefs location": a
+// lens/fold/impl brief written outside the briefs dir is refused, since
+// every gate below reads only that dir — measured 2026-12-04, briefs had
+// moved to /data/tmp and pc-control #900 reached round 14 ungated; a
+// brief is recognised by its header ('kind:' plus 'pr:'/'round:') at any
+// path, or by its shape ('# Common brief', 'round-N lens review', 'bind
+// your verdict to') at a brief sink — a pr<n>-r<k> workspace or a
+// *-lens-*.md in a scratch root — while posted verdicts, vault notes,
+// PR/issue bodies and the authored templates are never refused),
+// ./design-check-gate.ts
 // (E1: a lens/fold brief at round >= 3 needs the latest design-check
-// file, round >= 6 is refused (owner rule: split at round 5), and a
+// file, round > MAX_ROUND (5) is refused (owner rule: split at round 5),
+// and a
 // check answering 'causing: yes' may not say 'verdict: continue'; every
 // brief write needs the pr/round/kind header; pc-host #704 adds the one
 // round definition, the split-piece shrink rule, the lens head binding,
@@ -226,6 +237,12 @@ import {
 	designCheckGatePlugin,
 	designCheckRules,
 } from "./design-check-gate.ts";
+// Owner ruling 2026-12-04 ("more strict rule on briefs location"): a brief
+// written outside the briefs dir is refused, wherever it is scribbled.
+import {
+	briefLocationPlugin,
+	briefLocationRules,
+} from "./brief-location-guard.ts";
 import {
 	criticalPathSlipPlugin,
 	criticalPathSlipRules,
@@ -424,6 +441,7 @@ export default defineConfig({
 		primaryCheckoutGuardPlugin,
 		worktreeGuardPlugin,
 		designCheckGatePlugin,
+		briefLocationPlugin,
 		criticalPathSlipPlugin,
 		openWorkGatePlugin,
 		threatModelRequiredPlugin,
@@ -505,6 +523,9 @@ export default defineConfig({
 		...sharedTmpRules,
 		...refWriteGuardRules,
 		...gitIdentityRules,
+		// Owner ruling 2026-12-04: briefs live in the orchestration briefs
+		// dir only — a brief anywhere else bypasses every gate below.
+		...briefLocationRules,
 		...designCheckRules,
 		// The consumers header and the pre-launch compatibility rule: a
 		// brief may not assume an obligation nobody has (pc-tenant #228).

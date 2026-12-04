@@ -410,12 +410,29 @@ describe("open-work-gate - D7 cases", () => {
 		});
 	});
 
-	it("14. allows a write outside briefs/", async () => {
+	it("14. allows a non-brief write outside briefs/ (this gate reads briefs/ only)", async () => {
 		writeLedger([entry("cad0p/pc-host#611")]);
 		await expectAllows(harness, {
-			write: { path: join(state, "notes.md"), content: brief("cad0p/pc-host#700") },
+			write: { path: join(state, "notes.md"), content: "no header needed here\n" },
 			cwd: "/tmp",
 		});
+	});
+
+	it("14b. a brief written outside briefs/ is refused by brief-location (owner 2026-12-04)", async () => {
+		// This case used to ALLOW a brief at <state>/notes.md: the open-work
+		// gate only reads briefs/, so nothing looked at it. The owner ruling
+		// of 2026-12-04 ("more strict rule on briefs location") makes that
+		// write a brief outside the only directory the gates read, so it is
+		// now refused - by the location gate, not by this one.
+		writeLedger([entry("cad0p/pc-host#611")]);
+		await expectBlocks(
+			harness,
+			{
+				write: { path: join(state, "notes.md"), content: brief("cad0p/pc-host#700") },
+				cwd: "/tmp",
+			},
+			{ rule: "brief-location-gate", reason: /only allowed in the orchestration briefs directory/ },
+		);
 	});
 
 	it("15. a brief with no header is refused by design-check-gate first", async () => {

@@ -5,8 +5,9 @@
 // carries a pr/round/kind header, and a lens or fold brief at round >= 3
 // is refused until the latest required design-check file exists
 // (r3 for rounds 3-4, r5 for 5-6, ...) with the three answers and a
-// verdict. A lens or fold brief at round >= 6 is refused outright
-// (owner rule: split at round 5; a split piece is a new PR with
+// verdict. A lens or fold brief past MAX_ROUND (5) is refused outright,
+// so round 6 is the first refused round (owner rule: split at round 5; a
+// split piece is a new PR with
 // `split-of: <pr>` in its header and starts again at round 1), and a
 // check that answers `causing: yes` may not carry `verdict: continue`.
 // The gate covers the write / edit tools, `tee`, and a
@@ -31,7 +32,11 @@ import { expectAllows, expectBlocks, loadHarness } from "@cad0p/pi-steering/test
 import config from "./index.ts";
 import { SOURCE_INVARIANT_ASK } from "./base-rules.ts";
 import { parseBriefHeader } from "./brief-gates.ts";
-import { SPLIT_TEMPLATE, splitAddendumPath } from "./design-check-gate.ts";
+import {
+	MAX_ROUND,
+	SPLIT_TEMPLATE,
+	splitAddendumPath,
+} from "./design-check-gate.ts";
 import {
 	BLOCKING_HUNKS_ASK,
 	clearLensStubs,
@@ -292,6 +297,13 @@ describe("design-check-gate — write tool", () => {
 });
 
 describe("design-check-gate — round cap (owner rule: split at round 5)", () => {
+	it("reads as the owner's rule: MAX_ROUND = 5, so round 6 is the first refused round", () => {
+		// The constant is the last ALLOWED round (it was ROUND_CAP = 6, the
+		// first refused one): the rule says split at round 5, so the check is
+		// 'round > MAX_ROUND' and the tests below keep the same behaviour.
+		assert.equal(MAX_ROUND, 5);
+	});
+
 	it("blocks a round-6 lens brief even when the r5 check is clean", async () => {
 		designCheck(PR, 5);
 		await expectBlocks(

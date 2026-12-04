@@ -391,7 +391,7 @@ describe("base-rules — R2, a re-cut must shrink", () => {
 	});
 
 	it("caps an inherited round of parent 3 + own 3 at round 7", async () => {
-		// 3 + 3 + 1 = 7 >= ROUND_CAP: the cap the max-of-two arithmetic evades
+		// 3 + 3 + 1 = 7 > MAX_ROUND (5): the cap the max-of-two arithmetic evades
 		// (it computes 4). The refusal names the round it counted. The frozen
 		// split-time diff was already non-shrinking.
 		setDiffAtHead(firstCountedHead(), [[40, 0, "tools/example.sh"]]);

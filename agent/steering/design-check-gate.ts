@@ -2,10 +2,13 @@
 /**
  * E1 design-check gate - a lens or fold brief at round >= 3 needs the
  * periodic design check on file first, and the round cap ends the
- * chain at round 6.
+ * chain after round MAX_ROUND (5).
  *
- * Round cap (owner rule: split at round 5). A lens or fold brief at
- * round >= 6 is refused: five rounds of findings on one PR is the
+ * Round cap (owner rule: split at round 5). A lens or fold brief whose
+ * round is greater than MAX_ROUND is refused: MAX_ROUND = 5 is the last
+ * allowed round, so round 6 is the FIRST refused round - the constant is
+ * named for the rule the owner stated, and the check reads
+ * 'round > MAX_ROUND'. Five rounds of findings on one PR is the
  * signal to split the PR into independent pieces, not to fold again.
  * The cap is per PR number in the `pr:` line and ignores any design
  * check on file - a check with `verdict: continue` is not a licence to
@@ -66,7 +69,8 @@
  * the absorb, not new work. A `kind: lens` brief whose header carries
  * `absorb-of: <40-hex merge commit>` is exempt from the cap; it still
  * needs the design check for its odd round, like any lens round. Folds
- * stay capped: code beyond the absorb at round >= 6 is a split piece.
+ * stay capped: code beyond the absorb past MAX_ROUND (5) is a split
+ * piece, so round 6 is the first refused round.
  * The exemption is bound (#719 trust-model F1): the sha must be a merge
  * commit on the PR branch with one parent reachable from origin/main,
  * read from the PR's own repo clone after a fetch (base-rules.ts
@@ -206,8 +210,14 @@ declare global {
 	}
 }
 
-/** Round 6+ on the same PR: split it (owner rule: split at round 5). */
-export const ROUND_CAP = 6;
+/**
+ * The last allowed round on one PR (owner rule: split at round 5).
+ * MAX_ROUND = 5, and the gate refuses a brief whose round is greater:
+ * round 6 is the FIRST refused round, round 5 the last allowed. Named
+ * MAX_ROUND rather than the old ROUND_CAP = 6 (the first refused round)
+ * so the code reads as the owner's rule with no behaviour change.
+ */
+export const MAX_ROUND = 5;
 
 /**
  * The canonical split-brief template, versioned next to this rule (owner
@@ -814,7 +824,7 @@ function writeBlockReason(write: BriefWrite): string | null {
 		if (!eff.ok) return eff.err;
 		effective = eff;
 	}
-	if (!absorbLens && effective !== null && effective.round >= ROUND_CAP) {
+	if (!absorbLens && effective !== null && effective.round > MAX_ROUND) {
 		return roundCapReason(
 			header.pr ?? "",
 			effective.round,
