@@ -116,14 +116,14 @@ describe("queue-land-nudge", () => {
 			command: `PC_MERGE_STATE_ROOT=${root} bash tools/ci.sh --mode local ${REPO} ${PR}`,
 		});
 	});
-	it("names the queue land turn, not a <repo> <pr> form", async () => {
+	it("names the landing verb's three-operand shape, not the deleted forms", async () => {
 		await expectBlocks(
 			harness,
 			{ command: local(`${REPO} ${PR} ${HEAD}`) },
 			{
 				rule: RULE,
 				reason: new RegExp(
-					`${REPO}#${PR} is this repo's merge queue entry[\\s\\S]*queue land ${REPO}\`[\\s\\S]*PC_MERGE_LOCAL_OK=1`,
+					`${REPO}#${PR} is this repo's merge queue entry[\\s\\S]*queue land ${REPO} ${PR} <head> --live n/a[\\s\\S]*PC_MERGE_LOCAL_OK=1`,
 				),
 			},
 		);
@@ -161,7 +161,7 @@ describe("queue-land-nudge", () => {
 	});
 	it("allows queue land on the queued PR", async () => {
 		await expectAllows(harness, {
-			command: ref(`queue land ${REPO}`),
+			command: ref(`queue land ${REPO} ${PR} ${HEAD} --live n/a --reason fixture`),
 		});
 	});
 	it("allows queue add, leave and status", async () => {

@@ -73,11 +73,13 @@
  *     allows the command.
  *   - a dynamic operand (--mode "$M", "$PR", a $(...) substitution) does
  *     not resolve to "local" / digits / owner-repo shape; allowed.
- *   - the message names queue land's one-operand shape (merge-pr.sh's
- *     run_queue_land takes exactly <repo> and lands its queue head, plus
- *     every follower once pc-host#898 lands), not a <repo> <pr> form the
- *     helper does not accept: a refusal that hands over a usage error
- *     would repeat the stale-message bug this rail exists to fix.
+ *   - the message names the LANDING verb's real shape: since pc-host#2264
+ *     `queue land <repo> <pr> <head> --live n/a --reason '<why>'` is the
+ *     one agent-facing verb (it adds, waits for the turn and runs it), and
+ *     the turn itself is `queue turn <repo>` — one operand, the queue's
+ *     step. Neither a <repo>-only land nor the deleted `queue go`: a
+ *     refusal that hands over a usage error would repeat the stale-message
+ *     bug this rail exists to fix.
  *   - the escape is read from the helper ref's own prefix (or a chain
  *     export), or the shell wrapper's when the helper is its script. An
  *     `env`/`sudo` wrapper is a separate ref whose assignments the engine
@@ -432,9 +434,9 @@ export function queueLandNudgeReason(ctx: PredicateContext): string {
 	const what = hit === null ? "this PR" : `${hit.repo}#${hit.pr}`;
 	const land =
 		hit === null
-			? "tools/merge-pr.sh queue land <owner/repo>"
-			: `tools/merge-pr.sh queue land ${hit.repo}`;
-	return `${what} is this repo's merge queue entry. Land it with \`${land}\` instead (same PR_NOTE and DECISION_NOTE): the turn gates the rebuilt main+PR candidate and lands it, so a main move no longer costs an absorb and a re-gate, while a --mode local gate binds to the pushed head and refuses a head that does not contain current origin/main. If this PR is live-surface (a live proof the turn cannot perform), or the queue is wedged, prefix PC_MERGE_LOCAL_OK=1 and say why in the merge note.`;
+			? "tools/merge-pr.sh queue land <owner/repo> <pr> <head> --live n/a --reason '<why>'"
+			: `tools/merge-pr.sh queue land ${hit.repo} ${hit.pr} <head> --live n/a --reason '<why>'`;
+	return `${what} is this repo's merge queue entry. Land it with \`${land}\` instead (same PR_NOTE and DECISION_NOTE): the one verb adds the PR, waits for the turn and runs it, and the turn gates the rebuilt main+PR candidate and lands it, so a main move no longer costs an absorb and a re-gate, while a --mode local gate binds to the pushed head and refuses a head that does not contain current origin/main. If this PR is live-surface (a live proof the turn cannot perform), or the queue is wedged, prefix PC_MERGE_LOCAL_OK=1 and say why in the merge note.`;
 }
 
 export const queueLandNudgeRules = [
