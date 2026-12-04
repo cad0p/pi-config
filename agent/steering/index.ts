@@ -41,8 +41,10 @@
 // main/master — update-ref, branch -f, checkout -B, switch -C,
 // forced fetch refspecs; reset --hard and force-push stay on the
 // shipped no-hard-reset / no-force-push rails), ./primary-checkout-guard.ts
-// (the primary checkout of a pc-* repo stays on main — no branch, no
-// commit, no edit there; work in a worktree), ./brief-location-guard.ts
+// (a primary checkout stays on main — no branch, no commit, no edit
+// there, in pc-* AND in every public repo under open-source/github; work
+// in a worktree, the ff-only bump to origin/main stays allowed),
+// ./brief-location-guard.ts
 // (owner ruling 2026-12-04, "more strict rule on briefs location": a
 // lens/fold/impl brief written outside the briefs dir is refused, since
 // every gate below reads only that dir — measured 2026-12-04, briefs had

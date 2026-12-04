@@ -2,10 +2,12 @@
 /**
  * Primary-checkout guard - the primary checkout stays on main.
  *
- * Owner rule: every pc-* repo has ONE primary checkout at
- * /home/pier/personal/github/pc-<name>. The primary is never used for
- * editing: all work happens in a worktree (git worktree add), and the
- * primary only ever fast-forwards to origin/main after a merge.
+ * Owner rule: every repo has ONE primary checkout - the private
+ * pc-* repos at /home/pier/personal/github/pc-<name>, and every public
+ * repo at /home/pier/open-source/github/<name> (the owner's 2026-12-04
+ * call: the rule "applies also here", not only to pc-*). The primary is
+ * never used for editing: all work happens in a sibling worktree, and
+ * the primary only ever fast-forwards to origin/main after a merge.
  *
  * Incident 2026-11-06: pc-website's primary sat on
  * docs/privacy-category-level-review for three days - a branch whose
@@ -28,6 +30,12 @@
  * show, diff, worktree add/list/remove/prune, branch --show-current,
  * switch/checkout main, merge --ff-only origin/main, pull --ff-only,
  * and everything else git does that does not move HEAD or the index.
+ *
+ * The allowed sync is unchanged for the public area too: agents may
+ * still bump a public primary so it tracks origin/main - fetch, then
+ * merge --ff-only origin/main (or pull --ff-only) while it is on main.
+ * A primary parked on another branch is first switched to main (allowed
+ * read surface) and then fast-forwarded.
  *
  * How the target repo is resolved: the effective cwd of the command
  * (so `cd <primary> && git commit` and a wrapper `bash -c '...'` both
@@ -62,7 +70,7 @@
 import type { PredicateContext, PredicateShape } from "@cad0p/pi-steering";
 import { NO_CHECKOUT_IN_CHAIN } from "@cad0p/pi-steering/plugins/git";
 import { lstatSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 declare global {
 	interface PiSteeringPredicates {
@@ -71,14 +79,29 @@ declare global {
 	}
 }
 
-/** Every primary checkout lives here, one directory per repo. */
-export const PRIMARY_ROOT = "/home/pier/personal/github";
+/** A primary's directory name: `pc-<name>`. */
+const PRIMARY_NAME = /^pc-.+/;
+
+/** The private area: every primary checkout here is `pc-<name>`. */
+const PRIVATE_ROOT = "/home/pier/personal/github";
+
+/** The public area: every repo directory here is a primary checkout. */
+const PUBLIC_ROOT = "/home/pier/open-source/github";
+
+/**
+ * Every place a primary checkout lives, with the directory name it must
+ * have. The private area is pc-* only; the public area is every repo.
+ */
+export const PRIMARY_AREAS: readonly { root: string; name: RegExp }[] = [
+	{ root: PRIVATE_ROOT, name: PRIMARY_NAME },
+	{ root: PUBLIC_ROOT, name: /^[^/]+$/ },
+];
+
+/** The private area - the default placeholder in the block message. */
+export const PRIMARY_ROOT = PRIVATE_ROOT;
 
 /** The default branch every primary must stay on. */
 const MAIN = "main";
-
-/** A primary's directory name: `pc-<name>`. */
-const PRIMARY_NAME = /^pc-.+/;
 
 /** The agent's own scratch inside a primary - never tracked, never guarded. */
 const LOCAL_DIR = ".local";
@@ -106,16 +129,20 @@ export function isPrimaryCheckout(dir: string): boolean {
 
 /**
  * The primary checkout `path` lives in (or is), or null when it is
- * outside ""PRIMARY_ROOT, not under a pc-* directory, or that
- * directory is not a primary (a worktree, a plain clone, a missing path).
+ * outside every PRIMARY_AREAS root, not under a matching directory name,
+ * or that directory is not a primary (a worktree, a plain clone, a
+ * missing path).
  */
 export function primaryOfPath(path: string): string | null {
 	const abs = resolve(path);
-	if (!abs.startsWith(PRIMARY_ROOT + "/")) return null;
-	const first = abs.slice(PRIMARY_ROOT.length + 1).split("/")[0] ?? "";
-	if (!PRIMARY_NAME.test(first)) return null;
-	const repo = join(PRIMARY_ROOT, first);
-	return isPrimaryCheckout(repo) ? repo : null;
+	for (const area of PRIMARY_AREAS) {
+		if (!abs.startsWith(area.root + "/")) continue;
+		const first = abs.slice(area.root.length + 1).split("/")[0] ?? "";
+		if (!area.name.test(first)) continue;
+		const repo = join(area.root, first);
+		return isPrimaryCheckout(repo) ? repo : null;
+	}
+	return null;
 }
 
 /** Is `path` inside the primary's .local/ scratch directory? */
@@ -500,10 +527,8 @@ function reason(ctx: PredicateContext): string {
 	const primary =
 		(ctx.tool === "bash" ? primaryOfCall(ctx) : primaryOfWrite(ctx)) ??
 		`${PRIMARY_ROOT}/pc-<name>`;
-	const name = primary.startsWith(PRIMARY_ROOT + "/")
-		? primary.slice(PRIMARY_ROOT.length + 1)
-		: "pc-<name>";
-	return `the primary checkout stays on main: edit in a worktree (git -C ${primary} worktree add /data/tmp/wt/${name}-<slug> -b <branch>). ${primary} is the primary checkout of ${name}: it is never edited, only fast-forwarded to origin/main after a merge. Create or reuse a worktree and do the work there.`;
+	const name = primary.includes("/") ? basename(primary) : "pc-<name>";
+	return `the primary checkout stays on main: edit in a worktree (pc-wt new ${name} <slug> --branch <branch> places it at ${dirname(primary)}/${name}-<slug>). ${primary} is the primary checkout of ${name}: it is never edited, only fast-forwarded to origin/main after a merge (fetch, then merge --ff-only origin/main while it is on main). Create or reuse a worktree and do the work there.`;
 }
 
 export const primaryCheckoutRules = [

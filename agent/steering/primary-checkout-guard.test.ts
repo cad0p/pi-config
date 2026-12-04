@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Global pi-steering config — primary-checkout guard tests.
 //
-// Owner rule: the primary checkout of every pc-* repo (a directory
-// /home/pier/personal/github/pc-<name> whose .git is a DIRECTORY) stays
-// on main and is never edited; work happens in a worktree. The guard
+// Owner rule: the primary checkout of every repo (a directory
+// /home/pier/personal/github/pc-<name>, or any repo under
+// /home/pier/open-source/github, whose .git is a DIRECTORY) stays on
+// main and is never edited; work happens in a worktree — only the
+// ff-only bump to origin/main is allowed. The guard
 // must refuse the mutating verbs and the edit/write surface there,
 // whether the primary is reached by cwd (`cd … &&`), by `git -C`, or
 // from inside a `bash -c` wrapper — and must NOT touch worktrees
@@ -42,6 +44,11 @@ const MESSAGE = /the primary checkout stays on main: edit in a worktree/;
 
 const ROOT = "/home/pier/personal/github";
 const PRIMARY = `${ROOT}/pc-host`;
+/** The public area: every repo directory there is a primary checkout. */
+const PUBLIC_ROOT = "/home/pier/open-source/github";
+const PUBLIC_PRIMARY = `${PUBLIC_ROOT}/BellBot`;
+/** Where pc-wt places a public repo's worktree: a sibling of the primary. */
+const PUBLIC_WT = `${PUBLIC_ROOT}/BellBot-lens`;
 /** A linked worktree of pc-website: .git is a FILE, so it is not a primary. */
 const WORKTREE = `${ROOT}/pc-website-demo`;
 /** Scratch worktree outside the workspace root. */
@@ -153,6 +160,14 @@ describe("primary-checkout guard — the matcher", () => {
 		assert.equal(primaryOfPath(WORKTREE + "/src/x.ts"), null);
 		assert.equal(primaryOfPath(SCRATCH_WT + "/src/x.ts"), null);
 		assert.equal(primaryOfPath("/home/pier/personal/github/not-a-repo"), null);
+	});
+
+	it("treats a public repo as a primary too", () => {
+		assert.equal(primaryOfPath(`${PUBLIC_PRIMARY}/src/web-app/app.js`), PUBLIC_PRIMARY);
+		assert.equal(primaryOfPath(PUBLIC_PRIMARY), PUBLIC_PRIMARY);
+		// a sibling that is not a repo, and the area root itself
+		assert.equal(primaryOfPath(PUBLIC_WT + "/src/x.ts"), null);
+		assert.equal(primaryOfPath(PUBLIC_ROOT), null);
 	});
 
 	it("applies -C cumulatively, as git does", () => {
@@ -287,6 +302,87 @@ describe("primary-checkout guard — codemode / nested bash shape", () => {
 			await blocked(command);
 		});
 	}
+});
+
+describe("primary-checkout guard — the public area (open-source/github)", () => {
+	for (const command of [
+		`cd ${PUBLIC_PRIMARY} && git commit -m "x"`,
+		`cd ${PUBLIC_PRIMARY} && git checkout -b feature/x`,
+		`cd ${PUBLIC_PRIMARY} && git switch -c feature/x`,
+		`cd ${PUBLIC_PRIMARY} && git stash`,
+		`cd ${PUBLIC_PRIMARY} && git pull`,
+		`git -C ${PUBLIC_PRIMARY} commit -m "x"`,
+		`git -C ${PUBLIC_ROOT}/napkin checkout -b feature/x`,
+		`git -C ${PUBLIC_PRIMARY} merge origin/main`,
+		`bash -c 'cd ${PUBLIC_PRIMARY} && git commit -m "x"'`,
+	]) {
+		it(`blocks: ${command}`, async () => {
+			await blocked(command);
+		});
+	}
+
+	it("blocks a write and an edit inside a public primary", async () => {
+		await expectBlocks(
+			loadHarness({ config, host: host() }),
+			{
+				write: { path: `${PUBLIC_PRIMARY}/src/web-app/app.js`, content: "x" },
+				cwd: OTHER,
+			},
+			{ rule: RULE_WRITE, reason: MESSAGE },
+		);
+		await expectBlocks(
+			loadHarness({ config, host: host() }),
+			{
+				edit: {
+					path: `${PUBLIC_PRIMARY}/src/web-app/app.js`,
+					edits: [{ oldText: "a", newText: "b" }],
+				},
+				cwd: OTHER,
+			},
+			{ rule: RULE_EDIT, reason: MESSAGE },
+		);
+	});
+
+	it("still allows bumping the public primary to origin/main", async () => {
+		for (const command of [
+			`git -C ${PUBLIC_PRIMARY} fetch origin`,
+			`git -C ${PUBLIC_PRIMARY} switch main`,
+			`git -C ${PUBLIC_PRIMARY} merge --ff-only origin/main`,
+			`git -C ${PUBLIC_PRIMARY} pull --ff-only origin main`,
+			`cd ${PUBLIC_PRIMARY} && git fetch && git merge --ff-only origin/main`,
+			`cd ${PUBLIC_PRIMARY} && git switch main && git merge --ff-only origin/main`,
+		]) {
+			it(`allows: ${command}`, async () => {
+				await expectAllows(loadHarness({ config, host: host("main") }), {
+					command,
+					cwd: OTHER,
+				});
+			});
+		}
+	});
+
+	it("blocks the ff-only bump while the public primary sits on a branch", async () => {
+		await blocked(
+			`git -C ${PUBLIC_PRIMARY} merge --ff-only origin/main`,
+			RULE_GIT,
+			"feat/dev-server-provisions-whisper",
+		);
+	});
+
+	it("blocks a write into the public primary from its own cwd", async () => {
+		await expectBlocks(
+			loadHarness({ config, host: host() }),
+			{ write: { path: "src/web-app/app.js", content: "x" }, cwd: PUBLIC_PRIMARY },
+			{ rule: RULE_WRITE, reason: MESSAGE },
+		);
+	});
+
+	it("allows a public repo's worktree", async () => {
+		// The path does not exist on disk, so the shipped no-main-commit
+		// rail reads it as "on main" and fires; only this guard is asked.
+		await allowed(`cd ${PUBLIC_WT} && git commit -m "x"`);
+		await allowed(`git -C ${PUBLIC_WT} switch -c feature/x`);
+	});
 });
 
 describe("primary-checkout guard — worktrees are not primaries", () => {
