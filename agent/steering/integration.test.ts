@@ -278,7 +278,7 @@ async function evaluateBash(
 }
 
 describe("global config — shape", () => {
-	it("declares git + rm + napkin + github + agent-dir + agent-config-guard + dev-shm-guard + shared-tmp-guard + ref-write-guard + git-identity-guard + merge-guard + primary-checkout-guard + worktree-guard + brief-gate + brief-location + rm-relative-guard + tsh-guard + critical-path-label-guard + secret-file-read-guard + bw-cli-guard + reconcile-accept-guard + pnpm-lockfile-guard + prelaunch-compat + probe-scope-guard + commit-hook-guard + frontmatter-limit-guard + unit-name-guard + unit-disposable-guard + synthetic-load-guard + queue-land-nudge + vision-review plugins (opt-in since the monorepo split)", () => {
+	it("declares git + rm + napkin + github + agent-dir + agent-config-guard + dev-shm-guard + shared-tmp-guard + ref-write-guard + git-identity-guard + merge-guard + primary-checkout-guard + worktree-guard + brief-gate + brief-location + rm-relative-guard + tsh-guard + critical-path-label-guard + secret-file-read-guard + bw-cli-guard + reconcile-accept-guard + pnpm-lockfile-guard + prelaunch-compat + probe-scope-guard + commit-hook-guard + frontmatter-limit-guard + unit-name-guard + unit-disposable-guard + synthetic-load-guard + test-suite-guard + queue-land-nudge + vision-review plugins (opt-in since the monorepo split)", () => {
 		// Since the pi-steering monorepo split (2026-08-10) DEFAULT_PLUGINS
 		// is empty: plugins are opt-in and MUST be declared here. Since
 		// #72 (0.2.0-20260825.0) DEFAULT_RULES is gone too — rm
@@ -339,6 +339,9 @@ describe("global config — shape", () => {
 			// pc-host #1273: synthetic load on the shared lane is a
 			// gate hazard; only a cgroup-capped unit is allowed.
 			"synthetic-load-guard",
+			// Owner approval 2026-12-05: a JS test suite runs under a
+			// memory-capped cgroup (pc-test), never a bare `timeout`.
+			"test-suite-guard",
 			// pc-host #836's turn is the cheap path; the gate-plus-pair
 			// it replaces is what sessions still type (queue-land-nudge.ts).
 			"queue-land-nudge",

@@ -315,6 +315,13 @@ import {
 	syntheticLoadGuardPlugin,
 	syntheticLoadGuardRules,
 } from "./synthetic-load-guard.ts";
+// Owner approval 2026-12-05 ("test suite ok steering"): a JS test suite runs
+// under a memory-capped cgroup (pc-test), never a bare `timeout` — the
+// 2026-12-05 ~04:30Z incident left 9-10 vitest workers at ~23 GB.
+import {
+	testSuiteGuardPlugin,
+	testSuiteGuardRules,
+} from "./test-suite-guard.ts";
 import {
 	noBareCitationPlugin,
 	noBareCitationRules,
@@ -465,6 +472,7 @@ export default defineConfig({
 		unitNameGuardPlugin,
 		unitDisposableGuardPlugin,
 		syntheticLoadGuardPlugin,
+		testSuiteGuardPlugin,
 		queueLandNudgePlugin,
 		visionReviewPlugin,
 		noBareCitationPlugin,
@@ -532,6 +540,10 @@ export default defineConfig({
 		// The consumers header and the pre-launch compatibility rule: a
 		// brief may not assume an obligation nobody has (pc-tenant #228).
 		...prelaunchCompatRules,
+		// A JS test suite gets a memory-capped cgroup, never a bare
+		// `timeout` (owner approval 2026-12-05; before the older rails
+		// because the suite shape has the more specific message).
+		...testSuiteGuardRules,
 		// An ad-hoc probe may not outlive its turn (incident 2026-11-11).
 		...probeScopeGuardRules,
 		// Owner ruling 2026-11-27: no pre-commit / commit-msg hooks, no hook

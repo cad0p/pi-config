@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# pc-test - run a JS test suite in ONE systemd user unit with a memory cap.
+#
+# Incident 2026-12-05 ~04:30Z (pi-napkin worktree, the distill r3 build
+# agent): `timeout 900 npx vitest run` sent its signal to npx only. When npx
+# died, 9-10 vitest workers were reparented to systemd --user and kept
+# running at 2-3 GB RSS each (~23 GB); the laptop hit 30 GiB used, 28 GiB
+# swap, memory pressure full avg10 56 % and load 62, close to a crash. A
+# timeout bounds the wrapper, never the tree and never its memory.
+# Reflection: Goldmine
+# open-source/reflections/2026-12-05-timeout-kills-npx-not-the-vitest-workers.md
+#
+# This is the allowed form of agent/steering/test-suite-guard.ts:
+#   flock (two suites never overlap) -> systemd-run --user (its own cgroup:
+#   MemoryMax + MemorySwapMax=0 + RuntimeMaxSec + CPUWeight=10, unit named
+#   pc-* so the disposable drop-ins apply) -> the suite, workers capped.
+# The unit passes ./probe-scope-guard.ts (a positive RuntimeMaxSec is the
+# bound it wants) and ./unit-disposable-guard.ts (pc-test-<epoch>-<pid> is
+# a pc-* name; --scope would escape both, so this helper never uses it).
+#
+# Usage: pc-test [--mem 6G] [--runtime 1200] [--log FILE] [--cwd DIR] -- <command...>
+#   default command: npx vitest run --maxWorkers=2
+#   default cwd:     $PWD
+#   default log:     /data/tmp/pc-test-<epoch>-<pid>.log
+#   --mem is a systemd memory size (6G, 512M, 40%); --runtime is whole seconds.
+# Exit status is the suite's. The log always holds the full run.
+set -euo pipefail
+
+LOCK=/data/tmp/pimem-measure.lock
+MEM=6G
+RUNTIME=1200
+LOG=
+CWD=$PWD
+
+usage() {
+	cat <<'USAGE'
+Usage: pc-test [--mem 6G] [--runtime 1200] [--log FILE] [--cwd DIR] -- <command...>
+
+Runs a JS test suite in its own systemd user unit:
+  flock -w 3600 /data/tmp/pimem-measure.lock
+  systemd-run --user --unit pc-test-<epoch>-<pid> --wait --collect --pipe
+    -p MemoryMax=<mem> -p MemorySwapMax=0 -p RuntimeMaxSec=<runtime>
+    -p CPUWeight=10 --working-directory=<cwd> -- <command...>
+
+Defaults: command "npx vitest run --maxWorkers=2", cwd $PWD,
+log /data/tmp/pc-test-<epoch>-<pid>.log. Cap the workers in <command> too.
+
+Why: 2026-12-05 ~04:30Z, "timeout 900 npx vitest run" killed only npx; 9-10
+vitest workers were reparented to systemd --user at 2-3 GB RSS each (~23 GB),
+28 GiB swap, memory pressure avg10 56 %, load 62.
+USAGE
+}
+
+while [ "$#" -gt 0 ]; do
+	case $1 in
+		--mem) MEM=${2:?--mem needs a value}; shift 2 ;;
+		--mem=*) MEM=${1#*=}; shift ;;
+		--runtime) RUNTIME=${2:?--runtime needs a value}; shift 2 ;;
+		--runtime=*) RUNTIME=${1#*=}; shift ;;
+		--log) LOG=${2:?--log needs a value}; shift 2 ;;
+		--log=*) LOG=${1#*=}; shift ;;
+		--cwd) CWD=${2:?--cwd needs a value}; shift 2 ;;
+		--cwd=*) CWD=${1#*=}; shift ;;
+		-h|--help) usage; exit 0 ;;
+		--) shift; break ;;
+		*) break ;;
+	esac
+done
+
+case $RUNTIME in
+	'' | *[!0-9]*) echo "pc-test: --runtime wants whole seconds, got '$RUNTIME'" >&2; exit 2 ;;
+esac
+[ "$RUNTIME" -gt 0 ] || { echo "pc-test: --runtime must be positive" >&2; exit 2; }
+[ -n "$MEM" ] || { echo "pc-test: --mem must not be empty" >&2; exit 2; }
+[ -d "$CWD" ] || { echo "pc-test: --cwd is not a directory: $CWD" >&2; exit 2; }
+command -v systemd-run >/dev/null 2>&1 || { echo "pc-test: systemd-run not found" >&2; exit 2; }
+
+if [ "$#" -eq 0 ]; then
+	set -- npx vitest run --maxWorkers=2
+fi
+
+UNIT="pc-test-$(date +%s)-$$"
+: "${LOG:=/data/tmp/$UNIT.log}"
+mkdir -p "$(dirname "$LOG")"
+
+echo "pc-test: unit=$UNIT cwd=$CWD mem=$MEM runtime=${RUNTIME}s" >&2
+echo "pc-test: log $LOG" >&2
+echo "pc-test: command $*" >&2
+
+STATUS=0
+flock -w 3600 "$LOCK" \
+	systemd-run --user --unit "$UNIT" --wait --collect --pipe \
+		-p "MemoryMax=$MEM" -p MemorySwapMax=0 -p "RuntimeMaxSec=$RUNTIME" -p CPUWeight=10 \
+		--working-directory="$CWD" -- "$@" >"$LOG" 2>&1 || STATUS=$?
+
+echo "pc-test: exit $STATUS (log $LOG)" >&2
+if [ "$STATUS" -ne 0 ]; then
+	echo "pc-test: last 40 log lines:" >&2
+	tail -n 40 "$LOG" >&2 || true
+fi
+exit "$STATUS"

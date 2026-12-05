@@ -180,9 +180,16 @@ describe("pnpm-lockfile guard", () => {
 		const repo = makePnpmRepo();
 		await expectAllows(harness, { command: "npm run build", cwd: repo });
 	});
-	it("allows npm test", async () => {
+	it("refuses npm test on the suite rail, not the lockfile rail", async () => {
+		// Since 2026-12-05 (owner approval, test-suite-guard) a JS suite needs
+		// a memory-capped cgroup, so `npm test` is no longer allowed at all.
+		// This case exists to show the LOCKFILE rule is not what fires.
 		const repo = makePnpmRepo();
-		await expectAllows(harness, { command: "npm test", cwd: repo });
+		await expectBlocks(
+			harness,
+			{ command: "npm test", cwd: repo },
+			{ rule: "test-suite-needs-a-cgroup-bound" },
+		);
 	});
 	it("allows npm ls", async () => {
 		const repo = makePnpmRepo();
