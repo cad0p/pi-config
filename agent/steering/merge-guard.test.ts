@@ -76,6 +76,12 @@ interface GitState {
 	remotes?: Record<string, string>;
 	/** `branch.<name>.remote` answer for a bare `git push` (default: origin). */
 	branchRemote?: string;
+	/**
+	 * `gh pr view <n> -R <repo> --json baseRefName` answer — the day-mode
+	 * carve-out's probe. Unset → the lookup fails, which is the fail-closed
+	 * input every pre-existing case rides on.
+	 */
+	prBase?: string | ((pr: string, repo: string) => string | undefined);
 }
 
 /**
@@ -153,6 +159,19 @@ function host(state: GitState = {}) {
 								isPrivate: !isPublic(cwdRepo),
 							}),
 						),
+					);
+				}
+				// The day-mode base probe: `gh pr view <n> -R <repo>`.
+				if (args[0] === "pr" && args[1] === "view") {
+					const pr = args[2] ?? "";
+					const rIndex = args.indexOf("-R");
+					const repo = rIndex < 0 ? cwdRepo : (args[rIndex + 1] ?? "");
+					const base =
+						typeof state.prBase === "function"
+							? state.prBase(pr, repo)
+							: state.prBase;
+					return Promise.resolve(
+						base === undefined ? fail : ok(JSON.stringify({ baseRefName: base })),
 					);
 				}
 			}
@@ -802,5 +821,112 @@ describe("merge guard — visibility gate: the disarm stays visibility-blind", (
 
 	it("never probes visibility for a disarm", async () => {
 		assert.deepEqual(await ghCalls("gh pr merge 999999 --disable-auto", {}), []);
+	});
+});
+
+// Day mode (owner-approved two-speed workflow, 2026-12-07): the agent opens
+// dev-base PRs and merges them itself. The carve-out is keyed on the PR's OWN
+// base — repo-visible state, resolved with gh pr view — never on the local
+// branch, so a session merging a dev PR from any checkout gets one answer and
+// a PR retargeted to main stops being exempt immediately. Nothing else is
+// carved out: main-base merges, the REST/GraphQL routes and every lookup
+// failure keep the refusal.
+describe("merge guard — day mode: the PR base is exactly 'dev'", () => {
+	it("allows a plain squash merge of a dev-base PR", async () => {
+		await allowed("gh pr merge 818 --squash", { prBase: "dev" });
+	});
+
+	it("allows the --admin form", async () => {
+		await allowed("gh pr merge 818 --admin --squash", { prBase: "dev" });
+	});
+
+	it("allows the --auto arming form", async () => {
+		await allowed("gh pr merge 818 --auto --squash", { prBase: "dev" });
+	});
+
+	it("allows every -R/--repo spelling of the same private repo", async () => {
+		const state: GitState = { prBase: "dev" };
+		await allowed("gh pr merge 818 --squash -R cad0p/pc-host", state);
+		await allowed("gh -R cad0p/pc-host pr merge 818 --squash", state);
+		await allowed("gh pr merge --repo=cad0p/pc-host 818 --squash", state);
+		await allowed("gh pr merge 818 --squash -Rcad0p/pc-host", state);
+	});
+
+	it("allows a GH_REPO-scoped merge", async () => {
+		await allowed("GH_REPO=cad0p/pc-host gh pr merge 818 --squash", {
+			prBase: "dev",
+		});
+	});
+
+	it("allows the bash -c and sh -c wrappers", async () => {
+		await allowed("bash -c 'gh pr merge 818 --squash'", { prBase: "dev" });
+		await allowed("sh -c 'gh pr merge 818 --admin --squash'", { prBase: "dev" });
+	});
+
+	it("blocks a main-base PR: a merge into main is never allowed", async () => {
+		await blocked("gh pr merge 818 --squash", { prBase: "main" });
+		await blocked("gh pr merge 818 --admin --squash", { prBase: "main" });
+	});
+
+	it("blocks a dev/<slug> base: only 'dev' itself is day mode", async () => {
+		await blocked("gh pr merge 818 --squash", { prBase: "dev/feature" });
+		await blocked("gh pr merge 818 --squash", { prBase: "dev2" });
+	});
+
+	it("blocks when the base lookup fails (unset answer / non-zero exit)", async () => {
+		await blocked("gh pr merge 818 --squash", {});
+	});
+
+	it("blocks when the session cannot read the PR at all (logged out)", async () => {
+		await blocked("gh pr merge 818 --squash", {
+			lookupFails: true,
+			prBase: "dev",
+		});
+	});
+
+	it("blocks a non-numeric selector (a URL or a branch name)", async () => {
+		await blocked(
+			"gh pr merge https://github.com/cad0p/pc-host/pull/818 --squash",
+			{ prBase: "dev" },
+		);
+		await blocked("gh pr merge dev/feature --squash", { prBase: "dev" });
+	});
+
+	it("blocks the REST and GraphQL routes whatever the base is", async () => {
+		await blocked("gh api -X PUT repos/cad0p/pc-host/pulls/818/merge", {
+			prBase: "dev",
+		});
+		await blocked(
+			`gh api graphql -f 'query=mutation { mergePullRequest(input: {pullRequestId: "x"}) { clientMutationId } }'`,
+			{ prBase: "dev" },
+		);
+	});
+
+	it("never asks about the base in a public repo", async () => {
+		const calls = await ghCalls(
+			"gh pr merge 818 --squash -R cad0p/probe-daymode",
+			{ publicRepos: ["cad0p/probe-daymode"], prBase: "main" },
+		);
+		assert.deepEqual(calls, ["api repos/cad0p/probe-daymode --jq .private"]);
+	});
+
+	it("asks by name, with -R and --json baseRefName", async () => {
+		const calls = await ghCalls("gh pr merge 818 --squash", { prBase: "dev" });
+		assert.equal(
+			calls.at(-1),
+			"pr view 818 -R cad0p/pc-host --json baseRefName",
+		);
+	});
+
+	it("keeps the closing-keyword rule for a main-base merge", async () => {
+		// A public cwd repo releases the merge guard; what fires next is the
+		// github plugin's closing-keyword rule — its day-mode exemption must
+		// not cover a main base.
+		const rule = await firedRule("gh pr merge 818 --squash", {
+			publicRepos: [PUBLIC_REPO],
+			cwdRepo: PUBLIC_REPO,
+			prBase: "main",
+		});
+		assert.equal(rule, "pr-merge-needs-closing-keywords");
 	});
 });

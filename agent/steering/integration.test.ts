@@ -302,6 +302,9 @@ describe("global config — shape", () => {
 			"ref-write-guard",
 			"git-identity-guard",
 			"merge-guard",
+			// Owner-approved two-speed workflow (2026-12-07): the day-mode
+			// predicate + the ceremony exemptions it ships (dev-mode.ts).
+			"dev-mode",
 			"primary-checkout-guard",
 			// landed without a roster entry; the snapshot was already red
 			"worktree-guard",

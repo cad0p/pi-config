@@ -37,7 +37,17 @@
 // (inline below), ./dev-shm-guard.ts, ./git-identity-guard.ts,
 // ./merge-guard.ts (agents do not merge directly — the design's
 // P1-W1 step 1: one rule, one message, "merge through
-// tools/merge-pr.sh"), ./ref-write-guard.ts (no plumbing writes to
+// tools/merge-pr.sh"; day mode carves out exactly one shape, a
+// `gh pr merge <n>` whose PR baseRefName is `dev`, resolved with
+// `gh pr view` and fail-closed — main is never exempt),
+// ./dev-mode.ts (owner-approved two-speed workflow, 2026-12-07: the
+// shared `isDayMode`/`inDayModePr` predicates and the ceremony rule
+// names they exempt on a `dev` / `dev/<slug>` checkout — brief
+// gates, design checks, threat model, vision review, blocking-hunks,
+// source-invariant, open-work, critical-path-slip and PR-body
+// ceremony; the safety rails listed below are NOT exempt, and night
+// mode keeps every rail it runs from a non-dev checkout),
+// ./ref-write-guard.ts (no plumbing writes to
 // main/master — update-ref, branch -f, checkout -B, switch -C,
 // forced fetch refspecs; reset --hard and force-push stay on the
 // shipped no-hard-reset / no-force-push rails), ./primary-checkout-guard.ts
@@ -227,6 +237,13 @@ import { sharedTmpGuardPlugin, sharedTmpRules } from "./shared-tmp-guard.ts";
 import { refWriteGuardPlugin, refWriteGuardRules } from "./ref-write-guard.ts";
 import { gitIdentityGuardPlugin, gitIdentityRules } from "./git-identity-guard.ts";
 import { mergeGuardPlugin, mergeGuardRules } from "./merge-guard.ts";
+// Owner-approved two-speed workflow (2026-12-07): DAY MODE works on 'dev' in
+// a worktree (self-merged PRs, no tests/lenses/design-checks/threat-model/
+// vision/hunk/open-work ceremony); NIGHT MODE brings 'dev' into 'main'
+// through the full process, and 'main' keeps every guard unchanged. The
+// convention and the exempted rule names live in ./dev-mode.ts;
+// ./merge-guard.ts ships the merge carve-out, keyed on the PR's own base.
+import { dayModePlugin } from "./dev-mode.ts";
 import {
 	primaryCheckoutGuardPlugin,
 	primaryCheckoutRules,
@@ -447,6 +464,9 @@ export default defineConfig({
 		refWriteGuardPlugin,
 		gitIdentityGuardPlugin,
 		mergeGuardPlugin,
+		// Day mode's ceremony exemptions (the merge carve-out rides on
+		// merge-guard's own prBaseIsDev predicate).
+		dayModePlugin,
 		primaryCheckoutGuardPlugin,
 		worktreeGuardPlugin,
 		designCheckGatePlugin,

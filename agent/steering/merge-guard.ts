@@ -21,6 +21,28 @@
  * cad0p/pi-usage.) The helper runs `gh` as a subprocess, so steering never
  * sees its merge call and needs no exception.
  *
+ * DAY-MODE CARVE-OUT (owner-approved two-speed workflow, 2026-12-07). A
+ * `gh pr merge <n>` is ordinary DAY-MODE work when the PR's base is EXACTLY
+ * `dev`: the agent opens a dev-base PR and squash-merges it itself, flags
+ * included (`--admin`, `--squash`, `--auto`, `--delete-branch`). The base
+ * is read with `gh pr view <n> -R <repo> --json baseRefName`, the repo
+ * resolved exactly as for the visibility probes (`-R`, then the command's
+ * GH_REPO, then the cwd repo), and NOTHING else is carved out by it:
+ *   - a merge into `main` (or any base but `dev`, including `dev/<slug>`)
+ *     keeps the refusal;
+ *   - a non-numeric selector (a URL or a branch name), a failed/timed-out
+ *     lookup, unparsable JSON and a missing/non-string baseRefName all keep
+ *     the refusal (fail closed);
+ *   - the REST `pulls/<n>/merge` route, the GraphQL merge mutations, the
+ *     renovate pushes and `git/refs/heads/renovate/**` stay refused whatever
+ *     the base is — none of them can name a base in the call;
+ *   - the base answer is NEVER cached, so a PR retargeted to `main` cannot be
+ *     overtaken by a stale allow (the visibility cache is not reused here).
+ * Day-mode exemptions are otherwise listed in ./dev-mode.ts; night mode
+ * (`dev` -> `main`) keeps every rail in this file unchanged. The github
+ * plugin's foreign-`-R` gate still applies: run the merge from the PR's own
+ * repo (a day-mode worktree is one), not from another repo's checkout.
+ *
  * VISIBILITY GATE — how the TARGET repo is resolved, per route:
  *   - `gh pr merge`: `-R/--repo` (separate, `=`, glued; last wins, like gh),
  *     else `GH_REPO` from the COMMAND's own env (a prefix assignment
@@ -113,6 +135,14 @@ declare global {
 	interface PiSteeringPredicates {
 		attemptsDirectMerge: PredicateShape<boolean>;
 		isAutoDisarm: PredicateShape<boolean>;
+		/**
+		 * `when.prBaseIsDev` — this `gh pr merge|edit|comment <n>` targets a PR
+		 * whose `baseRefName` is exactly `dev` (day mode). Resolved with
+		 * `gh pr view <n> -R <repo> --json baseRefName`; anything unresolvable
+		 * is false, and an exemption clause reads false as "the guard still
+		 * fires".
+		 */
+		prBaseIsDev: PredicateShape<boolean>;
 	}
 }
 
@@ -279,6 +309,10 @@ async function cwdRepoVisibility(ctx: PredicateContext): Promise<Visibility> {
 	if (typeof name !== "string" || !NAMESPACE.test(name)) return "unknown";
 	if (typeof isPrivate !== "boolean") return "unknown";
 	visibilityCache.set(name.toLowerCase(), { isPrivate, at: Date.now() });
+	// Remember the cwd -> repo mapping: the day-mode base probe asks the same
+	// repo by name a moment later, and a checkout's repo cannot change.
+	const fullName = repoNamespace(name);
+	if (fullName !== null) cwdRepoCache.set(cwd, fullName);
 	return isPrivate ? "private" : "public";
 }
 
@@ -428,6 +462,111 @@ function unquote(raw: string): string {
 		return raw.slice(1, -1);
 	}
 	return raw;
+}
+
+// ---------------------------------------------------------------------------
+// PR base (the day-mode carve-out)
+// ---------------------------------------------------------------------------
+
+/** A plain PR number. `gh pr merge` also takes a URL or a branch name; both
+ * stay refused (fail closed: neither can be asked about without guessing). */
+const PR_NUMBER = /^\d+$/;
+
+/** `gh pr` subcommands whose selector names an existing PR this file asks
+ * about: the merge (the carve-out) and the body edits (`pr edit|comment`). */
+const PR_BASE_SUBCOMMANDS = new Set(["merge", "edit", "comment"]);
+
+/** Repo names learned from a cwd probe, keyed by that cwd (a checkout's repo
+ * does not change, so this is safe to keep for the process lifetime). */
+const cwdRepoCache = new Map<string, string>();
+
+/**
+ * The repo `gh` resolves at the command's effective cwd, or null. Reuses the
+ * name a visibility probe already learned for this cwd; otherwise
+ * `gh repo view --json nameWithOwner` — the same call, so the guard and gh
+ * agree on the target.
+ */
+async function cwdRepoName(ctx: PredicateContext): Promise<string | null> {
+	if (ctx.cwd === "unknown") return null;
+	// Same fallback as ./dev-mode.ts: a bash ref carries the walker's cwd, and
+	// a walker that could not resolve it ("cd $X") stays fail-closed.
+	const cwd = ctx.walkerState?.cwd ?? ctx.cwd;
+	if (typeof cwd !== "string" || cwd === "unknown") return null;
+	const cached = cwdRepoCache.get(cwd);
+	if (cached !== undefined) return cached;
+	const out = await tryExec(ctx, "gh", [
+		"repo",
+		"view",
+		"--json",
+		"nameWithOwner",
+	], cwd);
+	if (out === null) return null;
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(out);
+	} catch {
+		return null;
+	}
+	if (typeof parsed !== "object" || parsed === null) return null;
+	const name = (parsed as { nameWithOwner?: unknown }).nameWithOwner;
+	if (typeof name !== "string") return null;
+	const fullName = repoNamespace(name);
+	if (fullName === null) return null;
+	cwdRepoCache.set(cwd, fullName);
+	return fullName;
+}
+
+/**
+ * The repo a `gh pr …` command targets, by the same precedence as
+ * `prMergeTargetVisibility`: `-R/--repo` (last wins, as in gh), else
+ * `GH_REPO` from the command's own env, else the cwd repo. Null when it
+ * cannot be named — the caller fails closed.
+ */
+async function prTargetRepo(ctx: PredicateContext): Promise<string | null> {
+	const selected = repoFlagValues(ctx).at(-1);
+	if (selected !== undefined) return repoNamespace(selected);
+	const envRepo = ghRepoEnv(ctx);
+	if (envRepo !== null) return repoNamespace(envRepo);
+	return cwdRepoName(ctx);
+}
+
+/**
+ * Is the PR this command names based on `dev` — the day-mode carve-out? The
+ * route is decided first (local, cheap): a numeric selector on
+ * `pr merge|edit|comment`. The disarm form looks nothing up (it merges
+ * nothing and is already allowed). Every unresolvable step is false, so the
+ * target rule keeps firing.
+ */
+async function prBaseIsDev(ctx: PredicateContext): Promise<boolean> {
+	if (ctx.input.basename !== "gh") return false;
+	const p = ctx.command.positionals();
+	if (p[0] !== "pr" || p[1] === undefined || !PR_BASE_SUBCOMMANDS.has(p[1])) {
+		return false;
+	}
+	const selector = p[2];
+	if (selector === undefined || !PR_NUMBER.test(selector)) return false;
+	if (isDisableAutoOnly(ctx)) return false;
+	const repo = await prTargetRepo(ctx);
+	if (repo === null) return false;
+	const out = await tryExec(ctx, "gh", [
+		"pr",
+		"view",
+		selector,
+		"-R",
+		repo,
+		"--json",
+		"baseRefName",
+	]);
+	if (out === null) return false;
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(out);
+	} catch {
+		return false;
+	}
+	if (typeof parsed !== "object" || parsed === null) return false;
+	const base = (parsed as { baseRefName?: unknown }).baseRefName;
+	return base === "dev";
 }
 
 // ---------------------------------------------------------------------------
@@ -622,17 +761,26 @@ export const mergeGuardPlugin = {
 			const p = ctx.command.positionals();
 			return p[0] === "pr" && p[1] === "merge" && isDisableAutoOnly(ctx);
 		},
+		// The day-mode carve-out: the PR's own base is exactly `dev`.
+		prBaseIsDev: async (args: unknown, ctx: PredicateContext) => {
+			if (args !== true) return false;
+			return prBaseIsDev(ctx);
+		},
 	},
 	// The github plugin merge-time rules (closing keyword, -R placement)
 	// police merges carrying a squash subject; a disarm merges nothing.
+	// A dev-base PR is day mode: the closing keyword is night-mode ceremony
+	// (night mode's dev->main PRs keep it, their base is `main`).
 	exemptions: [
 		{ rule: "pr-merge-needs-closing-keywords", when: { isAutoDisarm: true } },
 		{ rule: "gh-repo-flag-before-subcommand", when: { isAutoDisarm: true } },
+		{ rule: "agents-do-not-merge-directly", when: { prBaseIsDev: true } },
+		{ rule: "pr-merge-needs-closing-keywords", when: { prBaseIsDev: true } },
 	],
 };
 
 const REASON =
-	"Agents do not merge directly in PRIVATE repos — merge through tools/merge-pr.sh (the sole merge path: it runs the local gate on the head, binds the merge record and performs the merge). This guard refuses gh pr merge in any form except the bare disarm gh pr merge <n> --disable-auto (alone, optionally with -R/--repo), the REST pulls/<n>/merge endpoint, the GraphQL mergePullRequest / enablePullRequestAutoMerge / mergeBranch mutations, a push to a renovate/** branch (explicit refspec, current branch or upstream), and writes to git/refs/heads/renovate/**. Public repos are not gated — merge them normally. When the target repo's visibility cannot be resolved the guard fails closed (the repo is treated as private). The owner merges from their own terminal.";
+	"Agents do not merge directly in PRIVATE repos — merge through tools/merge-pr.sh (the sole merge path: it runs the local gate on the head, binds the merge record and performs the merge). This guard refuses gh pr merge in any form except the bare disarm gh pr merge <n> --disable-auto (alone, optionally with -R/--repo), the REST pulls/<n>/merge endpoint, the GraphQL mergePullRequest / enablePullRequestAutoMerge / mergeBranch mutations, a push to a renovate/** branch (explicit refspec, current branch or upstream), and writes to git/refs/heads/renovate/**. Public repos are not gated — merge them normally. Day mode: a gh pr merge <n> whose PR base is exactly 'dev' is allowed, flags included (the check is gh pr view <n> -R <repo> --json baseRefName, and any lookup failure keeps this refusal); a merge into main is never allowed. When the target repo's visibility cannot be resolved the guard fails closed (the repo is treated as private). The owner merges from their own terminal.";
 
 export const mergeGuardRules = [
 	{
