@@ -42,7 +42,8 @@
 // `gh pr view` and fail-closed — main is never exempt),
 // ./dev-mode.ts (owner-approved two-speed workflow, 2026-12-07: the
 // shared `isDayMode`/`inDayModePr` predicates and the ceremony rule
-// names they exempt on a `dev` / `dev/<slug>` checkout — brief
+// names they exempt on a `dev` / `day/<slug>` checkout (`day/`,
+// never `dev/`: git refuses refs/heads/dev/x while `dev` exists) — brief
 // gates, design checks, threat model, vision review, blocking-hunks,
 // source-invariant, open-work, critical-path-slip and PR-body
 // ceremony; the safety rails listed below are NOT exempt, and night

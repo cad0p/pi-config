@@ -28,7 +28,7 @@ import {
 } from "@cad0p/pi-steering/testing";
 import type { ExecResult } from "@earendil-works/pi-coding-agent";
 
-/** A day-mode work item worktree: `pc-wt new pc-tenant <slug> --branch dev/<slug>`. */
+/** A day-mode work item worktree: `pc-wt new pc-tenant <slug> --branch day/<slug>`. */
 const DEV_WT = "/home/pier/personal/github/pc-tenant-fix-login";
 /** The base branch checked out in a worktree (signal 1 includes `dev` itself). */
 const DEV_BASE_WT = "/home/pier/personal/github/pc-tenant-integration";
@@ -180,10 +180,10 @@ describe("day mode — the checkout signal releases the ceremony gates", () => {
 		);
 	});
 
-	it("allows the same create from a dev/<slug> work item branch", async () => {
+	it("allows the same create from a day/<slug> work item branch", async () => {
 		await allowsBash(
 			`gh pr create --base dev --title "feat: login retry" --body "see src/a.ts:12"`,
-			{ branch: "dev/fix-login" },
+			{ branch: "day/fix-login" },
 		);
 	});
 
@@ -207,7 +207,14 @@ describe("day mode — the checkout signal releases the ceremony gates", () => {
 	it("reads the upstream when the branch cannot be named (detached HEAD)", async () => {
 		await allowsBash(
 			`gh pr comment 818 --body "see src/a.ts:12"`,
-			{ upstream: "origin/dev/fix-login" },
+			{ upstream: "origin/day/fix-login" },
+		);
+	});
+
+	it("allows a checkout of the dev base branch itself", async () => {
+		await allowsBash(
+			`gh pr comment 818 --body "see src/a.ts:12"`,
+			{ branch: "dev" },
 		);
 	});
 
@@ -265,17 +272,17 @@ describe("day mode — the PR signal: a main-targeted action stays gated", () =>
 		);
 	});
 
-	it("does not treat 'devx' or 'dev-foo' as day mode", async () => {
-		await blocksBash(
-			`gh pr comment 818 --body "see src/a.ts:12"`,
-			{ branch: "devx" },
-			"no-bare-citation",
-		);
-		await blocksBash(
-			`gh pr comment 818 --body "see src/a.ts:12"`,
-			{ branch: "dev-foo" },
-			"no-bare-citation",
-		);
+	it("does not treat 'devx', 'dev-foo' or a legacy 'dev/<slug>' as day mode", async () => {
+		// `dev/<slug>` is NOT the convention: git refuses
+		// refs/heads/dev/<slug> while the local `dev` branch exists (a D/F
+		// conflict), so a branch of that shape is not a day-mode worktree.
+		for (const branch of ["devx", "dev-foo", "dev/fix-login"]) {
+			await blocksBash(
+				`gh pr comment 818 --body "see src/a.ts:12"`,
+				{ branch },
+				"no-bare-citation",
+			);
+		}
 	});
 
 	it("does not exempt when neither the branch nor the upstream resolves", async () => {
@@ -309,14 +316,14 @@ describe("day mode — the PR signal: a main-targeted action stays gated", () =>
 });
 
 describe("day mode — committing and pushing are ordinary work", () => {
-	it("allows a commit from a dev worktree", async () => {
-		await allowsBash('git commit -m "wip: day mode"', { branch: "dev/fix-login" });
+	it("allows a commit from a day/<slug> worktree", async () => {
+		await allowsBash('git commit -m "wip: day mode"', { branch: "day/fix-login" });
 	});
 
-	it("allows a push of the dev/<slug> branch", async () => {
+	it("allows a push of the day/<slug> branch", async () => {
 		await allowsBash(
-			"git push -u origin dev/fix-login",
-			{ branch: "dev/fix-login", upstream: "origin/dev/fix-login" },
+			"git push -u origin day/fix-login",
+			{ branch: "day/fix-login", upstream: "origin/day/fix-login" },
 		);
 	});
 });

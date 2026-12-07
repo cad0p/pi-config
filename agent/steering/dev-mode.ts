@@ -16,15 +16,24 @@
  *
  *   1. `isDayMode` — THE CHECKOUT SIGNAL, used for the ceremony gates.
  *      True when the effective cwd's current branch is exactly `dev` (the
- *      long-lived base) or a `dev/<slug>` work item branch. In practice
+ *      long-lived base) or a `day/<slug>` work item branch. In practice
  *      that is a worktree made with
- *      `pc-wt new <repo> <slug> --branch dev/<slug> --from dev`, never the
+ *      `pc-wt new <repo> <slug> --branch day/<slug> --from dev`, never the
  *      primary checkout — ./primary-checkout-guard.ts still refuses git
  *      commands there. When the branch cannot be named (detached HEAD,
  *      walker-unknown cwd after `cd "$X"`) the UPSTREAM is the fallback:
- *      `origin/dev` or `origin/dev/<slug>` also marks day mode.
+ *      `origin/dev` or `origin/day/<slug>` also marks day mode.
  *      `main`, `feat/x`, `devx` and `dev-foo` are NOT day mode: the
- *      signal is the branch `dev` or the `dev/` prefix, nothing looser.
+ *      signal is the branch `dev` or the `day/` prefix, nothing looser.
+ *
+ *      WHY `day/`, NOT `dev/` (owner constraint, 2026-12-07, hit in
+ *      pc-host): git cannot hold both `refs/heads/dev` and
+ *      `refs/heads/dev/<slug>` — one is a prefix of the other, so
+ *      `git checkout -b dev/x` / `git branch dev/x` fails with "cannot
+ *      lock ref" as soon as the long-lived `dev` branch exists. `day/`
+ *      is a sibling namespace with no such conflict. A legacy `dev/<slug>`
+ *      branch (from before the constraint) is therefore NOT day mode: it
+ *      cannot be reliably created in the first place.
  *
  *   2. `inDayModePr` — THE PR SIGNAL, used for PR/issue body ceremony.
  *      A `gh pr create|new` is day mode iff it names `--base dev` (`-B`,
@@ -48,10 +57,10 @@
  *
  * NIGHT MODE — THE ONE SHARP EDGE, stated so it cannot be missed. Signal 1
  * is a property of the CHECKOUT, so a night-mode run that works inside a
- * `dev`/`dev/<slug>` checkout would inherit the day-mode exemptions. Run
- * the night pass from a checkout whose branch is NOT `dev`/`dev/*`
- * (the primary checkout on `main`, a `pc-wt` review worktree, or a
- * detached snapshot). Day-mode PRs are exempt by their base anyway, so
+ * `dev`/`day/<slug>` checkout would inherit the day-mode exemptions. Run
+ * the night pass from a checkout whose branch is neither `dev` nor
+ * `day/*` (the primary checkout on `main`, a `pc-wt` review worktree, or
+ * a detached snapshot). Day-mode PRs are exempt by their base anyway, so
  * nothing about the day lane needs the checkout signal.
  *
  * NOT EXEMPTED, on purpose (safety and hygiene, not ceremony):
@@ -63,7 +72,7 @@
  *     ./unit-name-guard.ts, ./unit-disposable-guard.ts,
  *     ./synthetic-load-guard.ts, ./frontmatter-limit-guard.ts,
  *     ./pnpm-lockfile-guard.ts, ./worktree-guard.ts (worktrees still come
- *     from pc-wt, which takes `--branch dev/<slug> --from dev`);
+ *     from pc-wt, which takes `--branch day/<slug> --from dev`);
  *   - ./critical-path-label-guard.ts — the owner's queue label, bound to the
  *     owner's account;
  *   - ./critical-path-slip.ts's `critical-path-reset*` — dropping an
@@ -96,9 +105,9 @@ declare global {
 	interface PiSteeringPredicates {
 		/**
 		 * `when.isDayMode` — the effective cwd is a day-mode checkout: its
-		 * current branch is `dev` or `dev/<slug>`, or (when the branch
+		 * current branch is `dev` or `day/<slug>`, or (when the branch
 		 * cannot be named) its upstream is `origin/dev` /
-		 * `origin/dev/<slug>`. Boolean leaf; an unresolvable signal never
+		 * `origin/day/<slug>`. Boolean leaf; an unresolvable signal never
 		 * exempts.
 		 */
 		isDayMode: PredicateShape<boolean>;
@@ -112,10 +121,15 @@ declare global {
 	}
 }
 
-/** The day-mode branch: exactly `dev`, or a `dev/<slug>` work item. */
-export const DAY_MODE_BRANCH = /^dev(?:\/|$)/;
+/**
+ * The day-mode branches: exactly `dev` (the long-lived base), or a
+ * `day/<slug>` work item. NOT `dev/<slug>`: git refuses
+ * `refs/heads/dev/<slug>` while the local `dev` branch exists (a D/F
+ * conflict — one ref is a prefix of the other), measured in pc-host.
+ */
+export const DAY_MODE_BRANCH = /^(?:dev$|day\/)/;
 
-/** A tracking remote's prefix on an upstream ref (`origin/dev/x` -> `dev/x`). */
+/** A tracking remote's prefix on an upstream ref (`origin/day/x` -> `day/x`). */
 const REMOTE_PREFIX = /^[^/\s]+\//;
 
 /** The current branch, or "unknown" — the walker's tracker first. */
