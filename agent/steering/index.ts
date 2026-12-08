@@ -245,6 +245,15 @@ import { mergeGuardPlugin, mergeGuardRules } from "./merge-guard.ts";
 // convention and the exempted rule names live in ./dev-mode.ts;
 // ./merge-guard.ts ships the merge carve-out, keyed on the PR's own base.
 import { dayModePlugin } from "./dev-mode.ts";
+// The other half of the owner's 2026-12-07 rule: a day-mode checkout runs NO
+// tests, no CI and no suites — the night pass (main) runs them. Enforced as a
+// rule, not an instruction, and the steering repo itself is exempt so this
+// config's own suite can still prove a steering change
+// (./day-mode-no-tests.ts).
+import {
+	dayModeNoTestsPlugin,
+	dayModeNoTestsRules,
+} from "./day-mode-no-tests.ts";
 import {
 	primaryCheckoutGuardPlugin,
 	primaryCheckoutRules,
@@ -468,6 +477,9 @@ export default defineConfig({
 		// Day mode's ceremony exemptions (the merge carve-out rides on
 		// merge-guard's own prBaseIsDev predicate).
 		dayModePlugin,
+		// Day mode runs no tests: the classifier and the steering-repo
+		// carve-out (day-mode-no-tests.ts).
+		dayModeNoTestsPlugin,
 		primaryCheckoutGuardPlugin,
 		worktreeGuardPlugin,
 		designCheckGatePlugin,
@@ -502,6 +514,11 @@ export default defineConfig({
 	],
 	rules: [
 		...mergeGuardRules,
+		// Owner rule 2026-12-07 (day mode): no tests, no CI, no suites on a
+		// dev/day checkout — night mode runs them. A USER rule, so it precedes
+		// test-suite-guard's plugin rule and a day-mode session reads the day
+		// -mode message for an uncapped JS suite too.
+		...dayModeNoTestsRules,
 		// pc-host #836's turn is the cheap path; the gate-plus-pair it
 		// replaces is what sessions still type (./queue-land-nudge.ts).
 		...queueLandNudgeRules,

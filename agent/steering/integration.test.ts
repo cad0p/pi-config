@@ -305,6 +305,9 @@ describe("global config — shape", () => {
 			// Owner-approved two-speed workflow (2026-12-07): the day-mode
 			// predicate + the ceremony exemptions it ships (dev-mode.ts).
 			"dev-mode",
+			// Owner rule 2026-12-07, the same two-speed workflow: a day-mode
+			// checkout runs NO tests / CI / suites (day-mode-no-tests.ts).
+			"day-mode-no-tests",
 			"primary-checkout-guard",
 			// landed without a roster entry; the snapshot was already red
 			"worktree-guard",

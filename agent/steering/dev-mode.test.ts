@@ -337,8 +337,22 @@ describe("day mode — safety and hygiene guards still fire on a dev checkout", 
 		await blocksBash("cat ~/.npmrc", { branch: "dev" }, "no-secret-file-print");
 	});
 
-	it("an uncapped test suite is still refused (use pc-test)", async () => {
-		await blocksBash("npx vitest run", { branch: "dev" }, "test-suite-needs-a-cgroup-bound");
+	it("a test suite on a dev checkout is refused by the day-mode rule", async () => {
+		// Owner rule 2026-12-07: day mode runs no tests at all, so the
+		// day-mode message (a user rule) is what a dev checkout reads - it
+		// precedes test-suite-guard's plugin rule (first-match-wins).
+		await blocksBash("npx vitest run", { branch: "dev" }, "day-mode-no-tests");
+	});
+
+	it("test-suite-guard still speaks on a main checkout", async () => {
+		// Night mode keeps the cgroup rail: a bare `timeout npx vitest` is
+		// refused there by test-suite-guard, not by the day-mode rule.
+		await blocksBash(
+			"npx vitest run",
+			{ branch: "main" },
+			"test-suite-needs-a-cgroup-bound",
+			MAIN_WT,
+		);
 	});
 
 	it("installing a commit hook is still refused (the ruling itself)", async () => {
