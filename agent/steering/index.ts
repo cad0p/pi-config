@@ -234,6 +234,7 @@ import githubPlugin from "@cad0p/pi-steering-github";
 // alongside only produces duplicate-predicate warnings, which DISABLE
 // steering in strict mode (observed live). Single registration wins.
 import { devShmGuardPlugin, devShmRules } from "./dev-shm-guard.ts";
+import { browserWindowGuardPlugin, browserWindowRules } from "./browser-window-guard.ts";
 import { sharedTmpGuardPlugin, sharedTmpRules } from "./shared-tmp-guard.ts";
 import { refWriteGuardPlugin, refWriteGuardRules } from "./ref-write-guard.ts";
 import { gitIdentityGuardPlugin, gitIdentityRules } from "./git-identity-guard.ts";
@@ -470,6 +471,7 @@ export default defineConfig({
 		agentDirPlugin,
 		agentConfigGuardPlugin,
 		devShmGuardPlugin,
+		browserWindowGuardPlugin,
 		sharedTmpGuardPlugin,
 		refWriteGuardPlugin,
 		gitIdentityGuardPlugin,
@@ -568,6 +570,7 @@ export default defineConfig({
 				"Do not mutate agent definitions or settings.json via shell — they control model selection and guardrails. Stop and ask the user: show the exact change to settings.json or the agent file and why, then wait. Do not get the same effect another way (importing new code from an extension that is already enabled, wrappers, env). A new global extension needs no settings change: put it in ~/.pi/agent/extensions/, which pi loads on its own.",
 		},
 		...devShmRules,
+		...browserWindowRules,
 		...sharedTmpRules,
 		...refWriteGuardRules,
 		...gitIdentityRules,

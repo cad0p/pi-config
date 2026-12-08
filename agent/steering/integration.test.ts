@@ -298,6 +298,8 @@ describe("global config — shape", () => {
 			"agent-dir",
 			"agent-config-guard",
 			"dev-shm-guard",
+			// Owner rule 2026-11-17, incident 2026-12-08: no browser window on the owner's desktop.
+			"browser-window-guard",
 			"shared-tmp-guard",
 			"ref-write-guard",
 			"git-identity-guard",
