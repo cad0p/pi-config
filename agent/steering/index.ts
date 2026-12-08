@@ -235,6 +235,7 @@ import githubPlugin from "@cad0p/pi-steering-github";
 // steering in strict mode (observed live). Single registration wins.
 import { devShmGuardPlugin, devShmRules } from "./dev-shm-guard.ts";
 import { browserWindowGuardPlugin, browserWindowRules } from "./browser-window-guard.ts";
+import { dayPrBaseGuardPlugin, dayPrBaseRules } from "./day-pr-base-guard.ts";
 import { sharedTmpGuardPlugin, sharedTmpRules } from "./shared-tmp-guard.ts";
 import { refWriteGuardPlugin, refWriteGuardRules } from "./ref-write-guard.ts";
 import { gitIdentityGuardPlugin, gitIdentityRules } from "./git-identity-guard.ts";
@@ -472,6 +473,7 @@ export default defineConfig({
 		agentConfigGuardPlugin,
 		devShmGuardPlugin,
 		browserWindowGuardPlugin,
+		dayPrBaseGuardPlugin,
 		sharedTmpGuardPlugin,
 		refWriteGuardPlugin,
 		gitIdentityGuardPlugin,
@@ -571,6 +573,7 @@ export default defineConfig({
 		},
 		...devShmRules,
 		...browserWindowRules,
+		...dayPrBaseRules,
 		...sharedTmpRules,
 		...refWriteGuardRules,
 		...gitIdentityRules,

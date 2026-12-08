@@ -414,8 +414,8 @@ async function apiTargetVisibility(
 		: repoVisibilityByName(ctx, fullName);
 }
 
-/** Values of every `-R` / `--repo` spelling, in argv order. */
-function repoFlagValues(ctx: PredicateContext): string[] {
+/** Values of every `-R` / `--repo` spelling, in argv order. Exported for ./day-pr-base-guard.ts. */
+export function repoFlagValues(ctx: PredicateContext): string[] {
 	const words = (ctx.input.args ?? []).map((w) => w?.value ?? w?.text ?? "");
 	const out: string[] = [];
 	for (let i = 0; i < words.length; i++) {
@@ -440,9 +440,9 @@ function repoFlagValues(ctx: PredicateContext): string[] {
  * `GH_REPO` as the command's own child env sees it: a prefix assignment
  * (`GH_REPO=x gh …`) or an in-chain write the walker tracked
  * (`export GH_REPO=x`, `GH_REPO=x; gh …`). Empty → null (gh treats an empty
- * GH_REPO as unset and falls back to the remotes).
+ * GH_REPO as unset and falls back to the remotes). Exported for ./day-pr-base-guard.ts.
  */
-function ghRepoEnv(ctx: PredicateContext): string | null {
+export function ghRepoEnv(ctx: PredicateContext): string | null {
 	for (const w of ctx.input.envAssignments ?? []) {
 		const token = w?.text ?? w?.value ?? "";
 		const eq = token.indexOf("=");
