@@ -300,6 +300,8 @@ describe("global config — shape", () => {
 			"dev-shm-guard",
 			// Owner rule 2026-11-17, incident 2026-12-08: no browser window on the owner's desktop.
 			"browser-window-guard",
+			// Owner workflow 2026-12-07, incident 2026-12-08 (pc-tenant #915/#917): a day/* branch never PRs into main.
+			"day-pr-base-guard",
 			"shared-tmp-guard",
 			"ref-write-guard",
 			"git-identity-guard",
