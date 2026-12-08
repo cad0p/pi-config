@@ -27,8 +27,8 @@ importers:
         specifier: 0.0.1-20261113.1
         version: 0.0.1-20261113.1
       '@cad0p/pi-napkin':
-        specifier: 0.7.3-20261207.2
-        version: 0.7.3-20261207.2
+        specifier: 0.7.3-20261208.0
+        version: 0.7.3-20261208.0
       '@cad0p/pi-pioneer-provider':
         specifier: 0.2.4-20261102.0
         version: 0.2.4-20261102.0
@@ -117,8 +117,8 @@ packages:
     peerDependencies:
       '@earendil-works/pi-coding-agent': '>=0.84.0'
 
-  '@cad0p/pi-napkin@0.7.3-20261207.2':
-    resolution: {integrity: sha512-N4QZy5jQR5NeGZLDuYCQzOz4Zn7CxvvWAYsL6s1L5b47kuWoI3jD2uVcClIBegQPNswiaPDfEpGhk1x7/1oVUA==}
+  '@cad0p/pi-napkin@0.7.3-20261208.0':
+    resolution: {integrity: sha512-1OulP2ovVDQZLoU5eRgy9fNcbQRhRC9ohN/wp/YW22DBghw3k9LbRi/0dDTeNUaJv3ecyUj7ne/Ag232Yq+sgw==}
     peerDependencies:
       '@earendil-works/pi-coding-agent': '>=0.74.0'
       '@earendil-works/pi-tui': '>=0.74.0'
@@ -338,7 +338,7 @@ snapshots:
     dependencies:
       '@cad0p/pi-background-work': 0.0.1-20261028.2
 
-  '@cad0p/pi-napkin@0.7.3-20261207.2':
+  '@cad0p/pi-napkin@0.7.3-20261208.0':
     dependencies:
       '@cad0p/napkin': 0.14.0-20261205.0
       '@cad0p/unbash-walker': 0.1.0-20260904.0
