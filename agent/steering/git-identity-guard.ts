@@ -44,6 +44,7 @@ declare global {
 	interface PiSteeringPredicates {
 		writesGlobalGitIdentity: PredicateShape<boolean>;
 		touchesGlobalGitConfig: PredicateShape<boolean>;
+		foreignCommitIdentity: PredicateShape<boolean>;
 	}
 }
 
@@ -211,6 +212,71 @@ function ambientEnvOf(ctx: Ctx): Env {
 	return commandEnv(new Map(), ctx?.walkerState?.env);
 }
 
+/**
+ * Incident 2026-12-08: a night-mode lane committed as `night mode <night@pcad.it>`
+ * (a one-off identity the global guard allows). GitHub resolves that address to no
+ * account, so `queue land` refused pc-control #944 for a null author.login and the
+ * branch had to be re-pushed under a new name (#973). The only commit identity that
+ * maps to Pier's GitHub account is OWNER_EMAIL.
+ */
+export const OWNER_EMAIL = "dev@pcad.it";
+/** git subcommands that write a commit object with the configured identity. */
+const COMMIT_WRITERS = new Set(["commit", "merge", "cherry-pick", "revert", "am", "rebase", "commit-tree", "pull", "stash", "tag"]);
+/** Scratch roots where test repos may use any identity. */
+const SCRATCH_ROOTS = ["/tmp/", "/data/tmp/"];
+
+function emailOf(s: string): string {
+	const m = /<([^>]*)>/.exec(s);
+	return (m?.[1] ?? s).trim().toLowerCase();
+}
+
+/** Exported for tests: `words` are the args AFTER the `git` basename. */
+export function foreignIdentityIn(words: readonly string[], env: Env, cwd: string | undefined): boolean {
+	let dir = cwd;
+	const oneOff: string[] = [];
+	let i = 0;
+	while (i < words.length) {
+		const w = words[i] ?? "";
+		if (w === "-C") { dir = words[i + 1]; i += 2; continue; }
+		if (w === "-c") {
+			const kv = words[i + 1] ?? "";
+			const m = /^(?:user|author|committer)\.email=(.*)$/i.exec(kv);
+			if (m) oneOff.push(m[1] ?? "");
+			i += 2;
+			continue;
+		}
+		if (GIT_OPTS_WITH_VALUE.has(w)) { i += 2; continue; }
+		if (w.startsWith("-")) { i++; continue; }
+		break;
+	}
+	const d = dir;
+	if (d && SCRATCH_ROOTS.some((r) => d.startsWith(r))) return false;
+	const sub = words[i] ?? "";
+	const rest = words.slice(i + 1);
+	const foreign = (e: string) => emailOf(e) !== OWNER_EMAIL;
+
+	// repo-local identity write: `git config [--local|--worktree] user.email X`
+	if (sub === "config") {
+		if (rest.some((w) => w === "--global" || w === "--system" || w === "--file" || w === "-f" || w.startsWith("--file="))) return false;
+		const pos = rest.filter((w) => !w.startsWith("-") && w !== "set");
+		const key = pos[0] ?? "";
+		if (/^(?:user|author|committer)\.email$/i.test(key) && pos.length >= 2) return foreign(pos[1] ?? "");
+		return false;
+	}
+	if (!COMMIT_WRITERS.has(sub)) return false;
+	if (oneOff.some(foreign)) return true;
+	for (let j = 0; j < rest.length; j++) {
+		const w = rest[j] ?? "";
+		if (w.startsWith("--author=")) { if (foreign(w.slice(9))) return true; }
+		else if (w === "--author" && foreign(rest[j + 1] ?? "")) return true;
+	}
+	for (const k of ["GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"]) {
+		const v = env.get(k);
+		if (v !== undefined && v !== "" && foreign(v)) return true;
+	}
+	return false;
+}
+
 export const gitIdentityGuardPlugin = {
 	name: "git-identity-guard",
 	// No cliDescriptors: git comes from the git plugin, the writers from
@@ -229,13 +295,29 @@ export const gitIdentityGuardPlugin = {
 			const cwd = ctx?.walkerState?.cwd;
 			return typeof cwd === "string" && cwd === GLOBAL_GIT_CONFIG_DIR && /(?:^|\s)config(?:\s|$)/.test(cmd);
 		},
+		foreignCommitIdentity: (args: unknown, ctx: Ctx) => {
+			if (args !== true) return false;
+			const words = (ctx?.input?.args ?? []).map((w) => w?.value ?? w?.text ?? "");
+			const cwd = ctx?.walkerState?.cwd;
+			return foreignIdentityIn(words, envOf(ctx), typeof cwd === "string" ? cwd : undefined);
+		},
 	},
 };
 
 const REASON =
 	"Do not change the global git identity (user.name / user.email / signing key / gpgsign) or rewrite ~/.gitconfig / ~/.config/git/config: on 2026-10-30 it was set to `t <t@t>` and every later push failed signature verification. Use a one-off `git -c user.email=… commit`, a repo-local `git config user.email …`, or an isolated HOME / GIT_CONFIG_GLOBAL for tests. Ask the user for global changes.";
 
+const FOREIGN_REASON =
+	`Commit only as ${OWNER_EMAIL}: it is the one address GitHub maps to Pier's account. A one-off identity (\`-c user.email=\`, \`--author\`, GIT_AUTHOR_EMAIL / GIT_COMMITTER_EMAIL, or a repo-local \`git config user.email\`) with any other address leaves the commit with a null author.login, and queue land refuses the PR (2026-12-08: night@pcad.it on pc-control #944). Drop the override; scratch repos under /tmp or /data/tmp may use any identity.`;
+
 export const gitIdentityRules = [
+	{
+		name: "no-foreign-commit-identity",
+		tool: "bash" as const,
+		command: "git",
+		when: { foreignCommitIdentity: true },
+		reason: FOREIGN_REASON,
+	},
 	{
 		name: "no-global-git-identity",
 		tool: "bash" as const,
