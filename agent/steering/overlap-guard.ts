@@ -66,6 +66,14 @@ async function scriptOf(ctx: PredicateContext): Promise<string | null> {
 		join(home, "personal", "github", "pc-host", "tools", "pc-overlap.sh"),
 		join(home, "open-source", "github", "pc-host", "tools", "pc-overlap.sh"),
 	];
+	// An installed copy (tools/pc-overlap.sh on PATH) covers repos whose own tools/ does not carry it.
+	try {
+		const installed = await ctx.exec("which", ["pc-overlap"], { timeoutMs: 2_000 });
+		const path = installed.stdout.trim();
+		if (installed.exitCode === 0 && path !== "") return path;
+	} catch {
+		// no `which` on PATH: the named candidates above are the whole search
+	}
 	for (const candidate of candidates) {
 		if (candidate === null) continue;
 		try {
