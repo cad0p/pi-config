@@ -45,7 +45,8 @@
  * compare, by design: archiving is untouched.
  */
 
-import { readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
+import { readRegularFile } from "./safe-read.ts";
 import { basename as pathBasename, join } from "node:path";
 import type { PredicateContext } from "@cad0p/pi-steering";
 import {
@@ -97,7 +98,7 @@ interface CriticalPath {
 function readCriticalPath(): CriticalPath | null {
 	try {
 		const parsed: unknown = JSON.parse(
-			readFileSync(criticalPathFile(), "utf8"),
+			readRegularFile(criticalPathFile()),
 		);
 		if (typeof parsed !== "object" || parsed === null) return null;
 		return parsed as CriticalPath;

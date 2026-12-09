@@ -94,8 +94,8 @@
  *     and the helper's own run is the helper's stale/head refusal to make.
  */
 
-import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { readRegularFile } from "./safe-read.ts";
 import { basename as pathBasename, join } from "node:path";
 import { definePredicate, unwrapBooleanLeafArg } from "@cad0p/pi-steering";
 import type {
@@ -353,7 +353,7 @@ export function queueEntryFile(
 	const path = queueEntryPath(repo, pr, ctx);
 	let raw: string;
 	try {
-		raw = readFileSync(path, "utf8");
+		raw = readRegularFile(path);
 	} catch {
 		return null;
 	}

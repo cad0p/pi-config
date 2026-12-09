@@ -113,8 +113,8 @@
  *     README "open toggles").
  */
 
-import { readFileSync } from "node:fs";
 import type { PredicateContext, PredicateShape, Rule } from "@cad0p/pi-steering";
+import { readRegularFile } from "./safe-read.ts";
 import {
 	findBodyFileRawValue,
 	parseBodyFileArg,
@@ -940,7 +940,7 @@ function flagValues(
 /** Read a file, or null (unreadable = not inspectable here). */
 function readOrNull(path: string): string | null {
 	try {
-		return readFileSync(path, "utf8");
+		return readRegularFile(path);
 	} catch {
 		return null;
 	}

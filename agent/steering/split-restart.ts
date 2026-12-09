@@ -22,11 +22,11 @@
 import {
 	existsSync,
 	mkdirSync,
-	readFileSync,
 	renameSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
+import { readRegularFile } from "./safe-read.ts";
 import { dirname, join } from "node:path";
 import type { BriefHeader } from "./brief-gates.ts";
 import { stateDir } from "./brief-gates.ts";
@@ -143,7 +143,7 @@ function readFrozenVerdict(
 	if (!existsSync(path)) return null;
 	let text: string;
 	try {
-		text = readFileSync(path, "utf8");
+		text = readRegularFile(path);
 	} catch (error) {
 		return {
 			ok: false,

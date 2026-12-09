@@ -21,7 +21,8 @@
  * redirect target (`> /tmp/x`) is not visible to predicates.
  */
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
+import { readRegularFile } from "./safe-read.ts";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { PredicateShape } from "@cad0p/pi-steering";
@@ -41,7 +42,7 @@ export function machineScratchRoot(): string | undefined {
 		join(process.env.HOME ?? homedir(), ".config", "pi-steering", "scratch-root");
 	try {
 		if (!existsSync(file)) return undefined;
-		const root = readFileSync(file, "utf8").trim();
+		const root = readRegularFile(file).trim();
 		return root.startsWith("/") ? root : undefined;
 	} catch {
 		return undefined;

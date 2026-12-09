@@ -23,8 +23,8 @@
  * failure and already renders the better diagnostic.
  */
 
-import { readFileSync } from "node:fs";
 import type { PredicateContext } from "@cad0p/pi-steering";
+import { readRegularFile } from "./safe-read.ts";
 import {
 	findBodyFileValue,
 	missingVaultBodyFile,
@@ -120,7 +120,7 @@ async function bodyNeedsThreatModel(
 	if (path === null) return false;
 	let content: string;
 	try {
-		content = readFileSync(path, "utf8");
+		content = readRegularFile(path);
 	} catch {
 		return false; // unreadable: the body-file rule owns the diagnostic
 	}

@@ -102,7 +102,8 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
+import { readRegularFile } from "./safe-read.ts";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { PredicateContext } from "@cad0p/pi-steering";
@@ -473,7 +474,7 @@ export function helperHasRounds(): boolean {
 	if (forced === "0") return false;
 	let text: string;
 	try {
-		text = readFileSync(mergeHelper(), "utf8");
+		text = readRegularFile(mergeHelper());
 	} catch {
 		return false;
 	}
@@ -494,7 +495,7 @@ export function helperHasRoundsHave(): boolean {
 	if (forced === "0") return false;
 	let text: string;
 	try {
-		text = readFileSync(mergeHelper(), "utf8");
+		text = readRegularFile(mergeHelper());
 	} catch {
 		return false;
 	}
@@ -517,7 +518,7 @@ export function builderRunOnSha(
 	for (const value of greenRunValues(greenRun, greenRuns)) {
 		let text: string;
 		try {
-			text = readFileSync(value.path, "utf8");
+			text = readRegularFile(value.path);
 		} catch {
 			continue;
 		}
@@ -1068,7 +1069,7 @@ function trainGateForHead(
 			if (!manifest.ok) continue;
 			let text: string;
 			try {
-				text = readFileSync(manifest.path, "utf8");
+				text = readRegularFile(manifest.path);
 			} catch {
 				continue;
 			}
@@ -1137,7 +1138,7 @@ function gateRecordForHead(ref: string, head: string): string | null {
 		if (!manifest.ok) continue;
 		let text: string;
 		try {
-			text = readFileSync(manifest.path, "utf8");
+			text = readRegularFile(manifest.path);
 		} catch {
 			continue;
 		}
@@ -1278,7 +1279,7 @@ function greenRunRefusal(
 ): string | null {
 	let text: string;
 	try {
-		text = readFileSync(path, "utf8");
+		text = readRegularFile(path);
 	} catch {
 		return `the green-run summary ${path} cannot be read; a lens round needs a run bound to head ${head}`;
 	}
@@ -1351,7 +1352,7 @@ function greenRunRefusal(
 function summaryNamesSha(path: string, sha: string): boolean {
 	let text: string;
 	try {
-		text = readFileSync(path, "utf8");
+		text = readRegularFile(path);
 	} catch {
 		return false;
 	}
@@ -1418,7 +1419,7 @@ function greenRunTrailerRefusal(
 			: `the absorb-of head ${absorbHead}`;
 	let text: string;
 	try {
-		text = readFileSync(value.path, "utf8");
+		text = readRegularFile(value.path);
 	} catch {
 		// greenRunRefusal names the summary that does not read; a trailer
 		// cannot be held to a file that cannot be read.

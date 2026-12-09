@@ -27,7 +27,8 @@
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { readRegularFile } from "./safe-read.ts";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { PredicateShape } from "@cad0p/pi-steering";
@@ -59,7 +60,7 @@ export function readLimits(text: string): Limits {
 function readHead(p: string): string {
 	try {
 		if (!existsSync(p) || !statSync(p).isFile()) return "";
-		return readFileSync(p, "utf8");
+		return readRegularFile(p);
 	} catch {
 		return "";
 	}

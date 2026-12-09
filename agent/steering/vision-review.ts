@@ -77,7 +77,8 @@
  * not inspectable.
  */
 
-import { readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
+import { readRegularFile } from "./safe-read.ts";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { PredicateContext } from "@cad0p/pi-steering";
@@ -172,7 +173,7 @@ export function loadInvariants(): InvariantSet {
 	}
 	let text: string;
 	try {
-		text = readFileSync(path, "utf8");
+		text = readRegularFile(path);
 	} catch {
 		return { ids: [], titles: {}, source: path, error: path };
 	}
@@ -228,7 +229,7 @@ function escapeRegExp(text: string): string {
 /** Read a file, or null. */
 function readOrNull(path: string): string | null {
 	try {
-		return readFileSync(path, "utf8");
+		return readRegularFile(path);
 	} catch {
 		return null;
 	}

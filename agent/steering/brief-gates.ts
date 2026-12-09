@@ -82,8 +82,8 @@
  * sees them.
  */
 
-import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { readRegularFile } from "./safe-read.ts";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import type { PredicateContext } from "@cad0p/pi-steering";
 import { wrapperPayload } from "./primary-checkout-guard.ts";
@@ -473,7 +473,7 @@ export function applyEdits(
 /** Read a file, or null. */
 export function readOrNull(path: string): string | null {
 	try {
-		return readFileSync(path, "utf8");
+		return readRegularFile(path);
 	} catch {
 		return null;
 	}
