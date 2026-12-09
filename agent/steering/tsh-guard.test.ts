@@ -4,16 +4,21 @@
 // (plain, --proxy first, env wrapper, sudo -u, timeout, bash -c, && chain)
 // plus the read/allow forms.
 //
-// The shared home on this host is /home/pier/.tsh; the write/edit surface
-// is matched through the absolute path, ~ and $HOME forms.
+// The shared home is <home>/.tsh (the fixture home, ./test-home.ts); the
+// write/edit surface is matched through the absolute path, ~ and $HOME forms.
+
+// FIRST: build the fixture HOME before any guard module is evaluated.
+import "./test-home.ts";
 
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
-import { describe, it } from "node:test";
+import { after, describe, it } from "node:test";
 import { expectAllows, expectBlocks, loadHarness } from "@cad0p/pi-steering/testing";
 import config from "./index.ts";
+import { AGENT_DIR, cleanupTestHome, HOME, TSH_HOME } from "./test-home.ts";
+
+after(cleanupTestHome);
 
 const LOGIN = "no-shared-tsh-login";
 const LOGOUT = "no-shared-tsh-logout";
@@ -24,7 +29,7 @@ const PROXY = "tsh-needs-proxy";
 const DISCOVERY = "tsh-discovery-all-clusters";
 const WRONG_CLUSTER = "tsh-node-wrong-cluster";
 
-const SHARED = "/home/pier/.tsh";
+const SHARED = TSH_HOME;
 const PROXY_HOST = "teleport-admin.piercloud.net:443";
 // The second cluster (incident 2026-11-22): pc-control and pc-control-mail
 // live here, not behind the admin proxy.
@@ -112,7 +117,7 @@ describe("tsh-guard", () => {
 
 	// ---- rule 3: write/edit tools on paths under the shared home ----
 
-	it("blocks write of /home/pier/.tsh/current-profile", async () => {
+	it("blocks write of the shared home's current-profile", async () => {
 		await expectBlocks(harness, {
 			write: { path: `${SHARED}/current-profile`, content: "other\n" },
 		}, { rule: WRITE });
@@ -181,7 +186,7 @@ describe("tsh-guard", () => {
 	});
 	it("blocks a relative .tsh delete from the home dir", async () => {
 		await expectBlocks(harness, {
-			command: "cd /home/pier && rm -rf .tsh",
+			command: "cd " + HOME + " && rm -rf .tsh",
 		}, { rule: BASH_WRITE });
 	});
 	it("blocks cp into the home inside a bash -c wrapper", async () => {
@@ -426,7 +431,7 @@ describe("tsh-guard — cross-cluster discovery", () => {
 	// the discovery wrapper is gone — file, docs and guard references.
 	it("has no discovery wrapper left (native tsh ls --all instead)", () => {
 		assert.equal(
-			existsSync(join(homedir(), ".pi/agent/bin/tsh-discover")),
+			existsSync(join(AGENT_DIR, "agent", "bin", "tsh-discover")),
 			false,
 			"~/.pi/agent/bin/tsh-discover still exists",
 		);

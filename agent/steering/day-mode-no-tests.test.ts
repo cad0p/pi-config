@@ -14,6 +14,9 @@
 // exec is stubbed: the day-mode predicate asks git for the branch (and, when
 // the branch cannot be named, the upstream). No test touches the network.
 
+// FIRST: pin the loader to THIS config, whatever $HOME says.
+import "./test-config.ts";
+
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";

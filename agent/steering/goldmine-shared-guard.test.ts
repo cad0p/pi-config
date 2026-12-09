@@ -16,15 +16,20 @@
  * without changing the header fails here.
  */
 
-import { describe, it } from "node:test";
+// FIRST: build the fixture HOME (the vault with its .napkin/ dir) before
+// any guard module is evaluated.
+import "./test-home.ts";
+
+import { after, describe, it } from "node:test";
 import {
 	expectAllows,
 	expectBlocks,
 	loadHarness,
 } from "@cad0p/pi-steering/testing";
 import config from "./index.ts";
+import { cleanupTestHome, VAULT } from "./test-home.ts";
 
-const VAULT = "/home/pier/personal/github/Goldmine";
+after(cleanupTestHome);
 const NOTE =
 	"personal/github/pc-control/prs/2026-11-22-pr-alias-refuse-uppercase.md";
 // Not a primary checkout under the pc-* areas and not the vault: the other

@@ -14,11 +14,13 @@
  * rewrites the main..dev delta and neither primary changes branch.
  *
  * Owner rule: every repo has ONE primary checkout - the private
- * pc-* repos at /home/pier/personal/github/pc-<name>, and every public
- * repo at /home/pier/open-source/github/<name> (the owner's 2026-12-04
+ * pc-* repos at <home>/personal/github/pc-<name>, and every public
+ * repo at <home>/open-source/github/<name> (the owner's 2026-12-04
  * call: the rule "applies also here", not only to pc-*). The primary is
  * never used for editing: all work happens in a sibling worktree, and
  * the primary only ever fast-forwards to origin/main after a merge.
+ * Both areas are derived from HOME (./home.ts): /home/pier on alarm,
+ * /Users/<name> on the Mac - the rule is the same rule on both.
  *
  * Incident 2026-11-06: pc-website's primary sat on
  * docs/privacy-category-level-review for three days - a branch whose
@@ -54,7 +56,7 @@
  * (so `cd <primary> && git commit` and a wrapper `bash -c '...'` both
  * resolve) with every `git -C <path>` applied on top, cumulatively, as
  * git itself does. A primary is a directory
- * /home/pier/personal/github/pc-<name> whose .git is a DIRECTORY - a
+ * <home>/personal/github/pc-<name> whose .git is a DIRECTORY - a
  * linked worktree has a .git FILE, so pc-website-demo, pc-host-123 and
  * /data/tmp/wt/* worktrees never match.
  *
@@ -83,8 +85,8 @@
 import type { PredicateContext, PredicateShape } from "@cad0p/pi-steering";
 import { NO_CHECKOUT_IN_CHAIN } from "@cad0p/pi-steering/plugins/git";
 import { lstatSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { PRIVATE_AREA, PUBLIC_AREA } from "./home.ts";
 
 declare global {
 	interface PiSteeringPredicates {
@@ -96,37 +98,21 @@ declare global {
 /** A primary's directory name: `pc-<name>`. */
 const PRIMARY_NAME = /^pc-.+/;
 
-/** The private area: every primary checkout here is `pc-<name>`. */
-const PRIVATE_ROOT = "/home/pier/personal/github";
-
-/** The public area: every repo directory here is a primary checkout. */
-const PUBLIC_ROOT = "/home/pier/open-source/github";
-
-/**
- * The same two areas under this machine's home, when it is not
- * /home/pier (Pier's Mac: /Users/<name>). Without them the guard was
- * inert there (measured 2026-12-09: a primary at
- * /Users/piercarlocadoppi/personal/github/pc-host matched no area).
- */
-const HOME = process.env.HOME ?? homedir();
-
 /**
  * Every place a primary checkout lives, with the directory name it must
- * have. The private area is pc-* only; the public area is every repo.
+ * have, derived from HOME (./home.ts): /home/pier/personal/github and
+ * /home/pier/open-source/github on alarm, the same two under /Users/<name>
+ * on the Mac. The private area is pc-* only; the public area is every repo.
  */
 export const PRIMARY_AREAS: readonly { root: string; name: RegExp }[] = [
-	{ root: PRIVATE_ROOT, name: PRIMARY_NAME },
-	{ root: PUBLIC_ROOT, name: /^[^/]+$/ },
-	...(HOME !== "" && HOME !== "/home/pier"
-		? [
-				{ root: join(HOME, "personal", "github"), name: PRIMARY_NAME },
-				{ root: join(HOME, "open-source", "github"), name: /^[^/]+$/ },
-			]
-		: []),
+	// The private area: every primary here is `pc-<name>`.
+	{ root: PRIVATE_AREA, name: PRIMARY_NAME },
+	// The public area: every repo directory here is a primary checkout.
+	{ root: PUBLIC_AREA, name: /^[^/]+$/ },
 ];
 
 /** The private area - the default placeholder in the block message. */
-export const PRIMARY_ROOT = PRIVATE_ROOT;
+export const PRIMARY_ROOT = PRIVATE_AREA;
 
 /** The default branch a primary stays on. */
 const MAIN = "main";

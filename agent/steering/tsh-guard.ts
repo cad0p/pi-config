@@ -94,8 +94,8 @@ import type {
 	Plugin,
 	PredicateShape,
 } from "@cad0p/pi-steering";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { HOME, TSH_HOME } from "./home.ts";
 
 declare global {
 	interface PiSteeringPredicates {
@@ -144,8 +144,8 @@ declare global {
 	}
 }
 
-/** The shared Teleport client home: ~/.tsh on this host. */
-export const SHARED_TSH = join(homedir(), ".tsh");
+/** The shared Teleport client home: `<home>/.tsh`, derived from HOME (./home.ts). */
+export const SHARED_TSH = TSH_HOME;
 
 /**
  * write/edit path surface: the absolute home path, ~ and $HOME all denote
@@ -154,7 +154,7 @@ export const SHARED_TSH = join(homedir(), ".tsh");
  * interpolated raw.
  */
 export const SHARED_TSH_PATH = new RegExp(
-	"^(?:" + homedir() + "|~|\\$HOME)/\\.tsh(?:/|$)",
+	"^(?:" + HOME + "|~|\\$HOME)/\\.tsh(?:/|$)",
 );
 
 /**
@@ -182,8 +182,8 @@ const READ_SUBCOMMANDS = new Set(["ssh", "scp", "proxy", "db", "kube"]);
 function normalizePath(raw: string): string | null {
 	let p = raw.trim().replace(/^["']+|["']+$/g, "");
 	if (p === "") return null;
-	if (p === "~" || p.startsWith("~/")) p = homedir() + p.slice(1);
-	else if (p.startsWith("$HOME/")) p = homedir() + p.slice(p.indexOf("/"));
+	if (p === "~" || p.startsWith("~/")) p = HOME + p.slice(1);
+	else if (p.startsWith("$HOME/")) p = HOME + p.slice(p.indexOf("/"));
 	if (p.includes("$")) return null;
 	if (p.length > 1) p = p.replace(/\/+$/, "");
 	return p;

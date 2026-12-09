@@ -21,6 +21,9 @@
 // name must NEVER flip visibility between tests: every public case uses
 // PUBLIC_REPO, every private case PRIVATE_REPO (or a fresh fixture name).
 
+// FIRST: pin the loader to THIS config, whatever $HOME says.
+import "./test-config.ts";
+
 import assert from "node:assert/strict";
 import { before, describe, it } from "node:test";
 import { loadSteeringConfig } from "@cad0p/pi-steering";

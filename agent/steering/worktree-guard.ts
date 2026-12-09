@@ -4,8 +4,8 @@
  *
  * Owner calls 8 and 10 (pc-host #764 design, 2026-11-09). A worktree is
  * a real sibling of its primary checkout, `<area>/github/<repo>-<slug>`
- * (`<area>` is the primary's own parent: /home/pier/personal for private
- * repos, /home/pier/open-source for public ones). `pc-wt new` computes
+ * (`<area>` is the primary's own parent: <home>/personal for private
+ * repos, <home>/open-source for public ones). `pc-wt new` computes
  * that path itself, refuses the scratch roots, the /home floor and a
  * vault checkout, and records the session that made the worktree.
  *
@@ -45,8 +45,13 @@
 
 import type { PredicateContext, PredicateShape } from "@cad0p/pi-steering";
 import { lstatSync, readdirSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, isAbsolute, join, resolve } from "node:path";
+import {
+	AGENT_DIR as HOME_AGENT_DIR,
+	PRIVATE_AREA,
+	PUBLIC_AREA,
+	VAULT as HOME_VAULT,
+} from "./home.ts";
 import { parseGitCall } from "./primary-checkout-guard.ts";
 
 declare global {
@@ -55,20 +60,24 @@ declare global {
 	}
 }
 
-/** The two areas a primary checkout lives in (private and public repos). */
-export const AREAS = [
-	"/home/pier/personal/github",
-	"/home/pier/open-source/github",
-];
+/**
+ * The two areas a primary checkout lives in (private and public repos),
+ * derived from HOME (./home.ts).
+ */
+export const AREAS = [PRIVATE_AREA, PUBLIC_AREA];
 
-/** Roots a worktree or a clone never lands in: a reboot or a tmpfiles rule eats them. */
+/**
+ * Roots a worktree or a clone never lands in: a reboot or a tmpfiles rule
+ * eats them. Kept literal on purpose - these ARE the machine-independent
+ * scratch locations, not a home-derived path.
+ */
 export const SCRATCH_ROOTS = ["/data/tmp", "/tmp", "/var/tmp", "/dev/shm"];
 
-/** The vault: no worktree, commit on main. */
-export const VAULT = "/home/pier/personal/github/Goldmine";
+/** The vault (`<home>/personal/github/Goldmine`): no worktree, commit on main. */
+export const VAULT = HOME_VAULT;
 
-/** The agent dir: no worktree, commit on main. */
-export const AGENT_DIR = join(homedir(), ".pi");
+/** The agent dir (`<home>/.pi`): no worktree, commit on main. */
+export const AGENT_DIR = HOME_AGENT_DIR;
 
 /** The worktree verbs that change a placement, a registration or a tree. */
 const REFUSED_VERBS = new Set(["add", "move", "remove", "prune"]);

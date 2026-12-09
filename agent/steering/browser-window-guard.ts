@@ -16,6 +16,7 @@
  */
 
 import type { PredicateShape } from "@cad0p/pi-steering";
+import { BROWSER_PROFILE, HOME } from "./home.ts";
 
 declare global {
 	interface PiSteeringPredicates {
@@ -46,10 +47,16 @@ export function isHeadedLaunch(words: readonly string[]): boolean {
 /** The shared CDP port: the instance that holds the Scaleway / Cloudflare / Backblaze sessions. */
 export const SHARED_CDP_PORT = 9333;
 
-/** The profiles that may bind the shared port. A lane with any other profile takes its own port. */
+/**
+ * The profiles that may bind the shared port. A lane with any other profile
+ * takes its own port. The literal `$HOME` spelling is compared verbatim (an
+ * unexpanded arg) and against this machine's home (`<home>/.piercloud/...`,
+ * derived in ./home.ts): the walker expands the variable before the
+ * predicate sees it, so the expanded form is what usually arrives.
+ */
 export const SHARED_CDP_PROFILES = [
 	"$HOME/.piercloud/verification-browser/helium-profile",
-	"/home/pier/.piercloud/verification-browser/helium-profile",
+	BROWSER_PROFILE,
 	"/data/tmp/helium-trust-profile",
 ] as const;
 
@@ -78,7 +85,10 @@ export function isSharedCdpProfileSwap(words: readonly string[]): boolean {
 	if (port === undefined || Number(port) !== SHARED_CDP_PORT) return false;
 	const profile = flagValue(words, "--user-data-dir");
 	if (profile === undefined) return false;
-	return !SHARED_CDP_PROFILES.some((shared) => profile === shared || profile === shared.replace("$HOME", "/home/pier"));
+	return !SHARED_CDP_PROFILES.some(
+		(shared) =>
+			profile === shared || profile === shared.replace("$HOME", HOME),
+	);
 }
 
 type Ctx = { input?: { args?: ReadonlyArray<{ value?: string; text?: string }> } };

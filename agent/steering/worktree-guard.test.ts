@@ -9,11 +9,15 @@
 //
 // The config is loaded through pi-steering's real loader (jiti), like
 // primary-checkout-guard.test.ts. exec is stubbed: the shipped git rails probe
-// the branch, and no test touches a repo. `namesAWorktree` reads the real
-// primary directories, which is what the rule does on this host.
+// the branch, and no test touches a repo. `namesAWorktree` enumerates the
+// primary directories of the fixture home (./test-home.ts), which is exactly
+// what the rule does against a real home.
+
+// FIRST: build the fixture HOME before any guard module is evaluated.
+import "./test-home.ts";
 
 import assert from "node:assert/strict";
-import { before, describe, it } from "node:test";
+import { after, before, describe, it } from "node:test";
 import { loadSteeringConfig } from "@cad0p/pi-steering";
 import {
 	createRecordingHost,
@@ -32,12 +36,15 @@ import {
 	refused,
 	worktreeCall,
 } from "./worktree-guard.ts";
+import { cleanupTestHome, PERSONAL } from "./test-home.ts";
+
+after(cleanupTestHome);
 
 const RULE = "no-worktree-outside-pc-wt";
 const MESSAGE = /worktrees are created by pc-wt/;
 const VAULT_MESSAGE = /commit on main, your paths only/;
 const OTHER = "/tmp/steering-worktree-guard";
-const PRIMARY = "/home/pier/personal/github/pc-host";
+const PRIMARY = `${PERSONAL}/pc-host`;
 
 let config: Awaited<ReturnType<typeof loadSteeringConfig>>["config"];
 
@@ -129,7 +136,7 @@ describe("worktree-guard: the classification", () => {
 		assert.equal(badDestination("/data/tmp/wt/pc-host-x"), true);
 		assert.equal(badDestination("/tmp/x"), true);
 		assert.equal(badDestination(PRIMARY + "-x"), true);
-		assert.equal(badDestination("/home/pier/personal/github/new-repo"), false);
+		assert.equal(badDestination(`${PERSONAL}/new-repo`), false);
 		assert.equal(namesAWorktree(PRIMARY), false);
 		// Named after the cloned repo: its own primary, even as <primary>-x.
 		const base = PRIMARY.slice(PRIMARY.lastIndexOf("/") + 1);
@@ -183,14 +190,14 @@ describe("worktree-guard: the rule", () => {
 
 	it("refuses a Goldmine worktree with the commit-on-main message", async () => {
 		await blocked(
-			"git -C " + VAULT + " worktree add /home/pier/personal/github/gm-x -b vault/x",
+			"git -C " + VAULT + " worktree add " + PERSONAL + "/gm-x -b vault/x",
 			VAULT_MESSAGE,
 		);
 	});
 
 	it("refuses a ~/.pi worktree with the commit-on-main message", async () => {
 		await blocked(
-			"git -C " + AGENT_DIR + " worktree add /home/pier/personal/github/pi-x -b cfg/x",
+			"git -C " + AGENT_DIR + " worktree add " + PERSONAL + "/pi-x -b cfg/x",
 			VAULT_MESSAGE,
 		);
 	});
@@ -220,7 +227,7 @@ describe("worktree-guard: the rule", () => {
 
 	it("allows a clone at a fresh primary name", async () => {
 		await allowed(
-			"git clone git@github.com:cad0p/new-repo.git /home/pier/personal/github/new-repo",
+			"git clone git@github.com:cad0p/new-repo.git " + PERSONAL + "/new-repo",
 		);
 	});
 });

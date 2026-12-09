@@ -14,6 +14,9 @@
 // probes are answered per test; no test touches the network or the disk
 // (except the briefs-dir env fixture the brief-location gate reads).
 
+// FIRST: build the fixture HOME before any guard module is evaluated.
+import "./test-home.ts";
+
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -27,6 +30,7 @@ import {
 	loadHarness,
 } from "@cad0p/pi-steering/testing";
 import type { ExecResult } from "@earendil-works/pi-coding-agent";
+import { cleanupTestHome, PERSONAL } from "./test-home.ts";
 
 /** A day-mode work item worktree: `pc-wt new pc-tenant <slug> --branch day/<slug>`. */
 const DEV_WT = "/home/pier/personal/github/pc-tenant-fix-login";
@@ -77,6 +81,7 @@ before(async () => {
 after(() => {
 	delete process.env.PI_H4_STATE_DIR;
 	rmSync(stateDir, { recursive: true, force: true });
+	cleanupTestHome();
 });
 
 interface GitState {
@@ -376,13 +381,15 @@ describe("day mode — safety and hygiene guards still fire on a dev checkout", 
 	});
 
 	it("the primary-checkout guard's write rail is not exempted", async () => {
-		// A real primary checkout (a pc-* dir whose .git is a directory). The
-		// path exists on this host; the rule resolves it with lstat.
+		// A real primary checkout (a pc-* dir whose .git is a DIRECTORY). The
+		// fixture home (./test-home.ts) builds it; the rule resolves it with
+		// lstat, exactly as it does on a live home.
+		const primary = `${PERSONAL}/pc-tenant`;
 		await expectBlocks(
 			harnessFor({ branch: "dev" }),
 			{
-				cwd: "/home/pier/personal/github/pc-tenant",
-				write: { path: "/home/pier/personal/github/pc-tenant/README.md", content: "x" },
+				cwd: primary,
+				write: { path: `${primary}/README.md`, content: "x" },
 			},
 			{ rule: "no-primary-checkout-write" },
 		);

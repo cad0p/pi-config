@@ -25,8 +25,12 @@
 //     (vault detection + repo-name check via the exec stub), so these
 //     scenarios also use REAL fixture dirs.
 
+// FIRST: pin the loader to THIS config, whatever $HOME says.
+import "./test-config.ts";
+
 import assert from "node:assert/strict";
 import {
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -127,8 +131,25 @@ function configWithoutMergeGuard(): Awaited<
 	};
 }
 
-/** The real Goldmine path on THIS machine. */
-const REAL_GOLDMINE = `${homedir()}/personal/github/Goldmine`;
+/**
+ * The real Goldmine path on THIS machine: `<real home>/personal/github/Goldmine`
+ * (the guards derive the same path from HOME — ./home.ts). This file does NOT
+ * swap HOME for a fixture, so this is the machine the suite runs on.
+ */
+const REAL_GOLDMINE = join(homedir(), "personal", "github", "Goldmine");
+
+/**
+ * The real-path tests below guard the REAL vault, which only exists on a
+ * machine that has one (alarm: /home/pier/...; a CI box: not at all). When it
+ * is absent they SKIP with this reason instead of failing — the fixture
+ * cases in ./goldmine-shared-guard.test.ts carry the rule itself.
+ */
+const REAL_VAULT_MISSING = `no real Goldmine vault at ${REAL_GOLDMINE} on this machine (the fixture cases in goldmine-shared-guard.test.ts carry the rule)`;
+
+/** `it`, skipped with REAL_VAULT_MISSING when this machine has no real vault. */
+function realPathIt(name: string, fn: () => Promise<void>): void {
+	it(name, { skip: existsSync(REAL_GOLDMINE) ? false : REAL_VAULT_MISSING }, fn);
+}
 
 /** Fixture dirs created per test, cleaned up after. */
 const fixtures: string[] = [];
@@ -958,7 +979,7 @@ describe("global config — gh-repo-create-needs-seed (repo create must seed)", 
 });
 
 describe("global config — real-path guard (this machine)", () => {
-	it("end-to-end: a scoped git commit on main at the real Goldmine path is allowed", async () => {
+	realPathIt("end-to-end: a scoped git commit on main at the real Goldmine path is allowed", async () => {
 		// The full evaluator against the REAL Goldmine vault on this
 		// machine. With the plugin's dynamic detection this is also a
 		// coverage-matrix check: Goldmine carries a `.napkin/` dir in
@@ -975,7 +996,7 @@ describe("global config — real-path guard (this machine)", () => {
 		assert.equal(block, false, `expected allow at real path ${REAL_GOLDMINE}, got block by ${rule}`);
 	});
 
-	it("end-to-end: an unscoped git commit at the real Goldmine path is refused", async () => {
+	realPathIt("end-to-end: an unscoped git commit at the real Goldmine path is refused", async () => {
 		const { block, rule } = await evaluateBash(REAL_GOLDMINE, "git commit -m 'note'");
 		assert.equal(block, true, "expected the shared-checkout rail to block");
 		assert.equal(rule, "goldmine-commit-needs-pathspec");

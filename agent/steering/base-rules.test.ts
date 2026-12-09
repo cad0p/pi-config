@@ -35,8 +35,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, it } from "node:test";
+import { after, afterEach, beforeEach, describe, it } from "node:test";
 import { expectAllows, expectBlocks, loadHarness } from "@cad0p/pi-steering/testing";
+// The lens briefs below carry a '## VISION REVIEW' section, and that rule
+// refuses a brief when it cannot read the canonical list. These suites test
+// OTHER gates, so they get a readable synthetic list (see the module).
+import "./test-invariants.ts";
+
 import config from "./index.ts";
 import {
 	helperHasRounds,
@@ -69,6 +74,9 @@ import {
 	TENANT_MAIN,
 	TENANT_PR,
 } from "./lens-test-stubs.ts";
+import { cleanupInvariantsFixture } from "./test-invariants.ts";
+
+after(cleanupInvariantsFixture);
 
 const harness = loadHarness({ config });
 const PR = "cad0p/pc-host#650";

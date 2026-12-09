@@ -2,8 +2,8 @@
 // Global pi-steering config — primary-checkout guard tests.
 //
 // Owner rule: the primary checkout of every repo (a directory
-// /home/pier/personal/github/pc-<name>, or any repo under
-// /home/pier/open-source/github, whose .git is a DIRECTORY) stays on
+// <home>/personal/github/pc-<name>, or any repo under
+// <home>/open-source/github, whose .git is a DIRECTORY) stays on
 // main and is never edited; work happens in a worktree — only the
 // ff-only bump to origin/main is allowed. The guard
 // must refuse the mutating verbs and the edit/write surface there,
@@ -15,6 +15,9 @@
 // integration.test.ts and merge-guard.test.ts. exec is stubbed: the
 // fast-forward allow probes `git rev-parse --abbrev-ref HEAD`, and the
 // shipped git-plugin rails probe the branch too — no test touches a repo.
+
+// FIRST: build the fixture HOME before any guard module is evaluated.
+import "./test-home.ts";
 
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -42,16 +45,20 @@ import {
 	primaryOfPath,
 	requiredBranch,
 } from "./primary-checkout-guard.ts";
+import { cleanupTestHome, PERSONAL, PUBLIC_AREA } from "./test-home.ts";
+
+after(cleanupTestHome);
 
 const RULE_GIT = "no-primary-checkout-git";
 const RULE_WRITE = "no-primary-checkout-write";
 const RULE_EDIT = "no-primary-checkout-edit";
 const MESSAGE = /the primary checkout stays on its branch \(main, or dev for <name>-dev\): edit in a worktree/;
 
-const ROOT = "/home/pier/personal/github";
+/** The fixture home's private area: every pc-* dir there is a primary. */
+const ROOT = PERSONAL;
 const PRIMARY = `${ROOT}/pc-host`;
 /** The public area: every repo directory there is a primary checkout. */
-const PUBLIC_ROOT = "/home/pier/open-source/github";
+const PUBLIC_ROOT = PUBLIC_AREA;
 const PUBLIC_PRIMARY = `${PUBLIC_ROOT}/BellBot`;
 /** Where pc-wt places a public repo's worktree: a sibling of the primary. */
 const PUBLIC_WT = `${PUBLIC_ROOT}/BellBot-lens`;
@@ -165,7 +172,7 @@ describe("primary-checkout guard — the matcher", () => {
 		assert.equal(primaryOfPath(PRIMARY), PRIMARY);
 		assert.equal(primaryOfPath(WORKTREE + "/src/x.ts"), null);
 		assert.equal(primaryOfPath(SCRATCH_WT + "/src/x.ts"), null);
-		assert.equal(primaryOfPath("/home/pier/personal/github/not-a-repo"), null);
+		assert.equal(primaryOfPath(`${ROOT}/not-a-repo`), null);
 	});
 
 	it("treats a public repo as a primary too", () => {
