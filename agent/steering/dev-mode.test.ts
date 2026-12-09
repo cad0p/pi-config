@@ -30,6 +30,7 @@ import {
 	loadHarness,
 } from "@cad0p/pi-steering/testing";
 import type { ExecResult } from "@earendil-works/pi-coding-agent";
+import { installKernelRail, kernelRailExec } from "./test-kernel-rail.ts";
 import { cleanupTestHome, PERSONAL } from "./test-home.ts";
 
 /** A day-mode work item worktree: `pc-wt new pc-tenant <slug> --branch day/<slug>`. */
@@ -93,10 +94,17 @@ interface GitState {
 	prBase?: string;
 	/** Every gh lookup fails (not logged in / offline). */
 	lookupFails?: boolean;
+	/**
+	 * Install the day primary's kernel rail in the fixture home, current and
+	 * clean (./test-kernel-rail.ts). The merge guard's day-mode carve-out needs
+	 * it since 2026-12-09: no usable rail, no day merge. Unset → no rail.
+	 */
+	kernelRail?: boolean;
 }
 
 /** Recording host: git probes + the merge guard's two gh probes. */
 function host(state: GitState = {}) {
+	const railPath = state.kernelRail === true ? installKernelRail() : null;
 	const ok = (stdout: string): ExecResult => ({
 		stdout,
 		stderr: "",
@@ -119,6 +127,11 @@ function host(state: GitState = {}) {
 					state.upstream === undefined ? fail : ok(state.upstream),
 				);
 			}
+			// The kernel rail itself: `bash <rail> <owner>/<repo> <n>` → allow.
+			if (cmd === "bash" && args[0] === railPath) return Promise.resolve(ok(""));
+			// The kernel rail's freshness calls (`git -C <clone> …`).
+			const railAnswer = kernelRailExec(cmd, args);
+			if (railAnswer !== null) return Promise.resolve(railAnswer);
 			if (cmd === "gh" && state.lookupFails !== true) {
 				if (args[0] === "repo" && args[1] === "view") {
 					return Promise.resolve(
@@ -316,6 +329,7 @@ describe("day mode — the PR signal: a main-targeted action stays gated", () =>
 		await allowsBash("gh pr merge 818 --squash --admin", {
 			branch: "dev",
 			prBase: "dev",
+			kernelRail: true,
 		});
 	});
 });

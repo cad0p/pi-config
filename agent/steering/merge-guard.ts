@@ -40,10 +40,17 @@
  *     overtaken by a stale allow (the visibility cache is not reused here);
  *   - the KERNEL RAIL must allow it too (owner decisions E3=b/E5, 2026-12-09,
  *     cad0p/pc-renovate#133): `<home>/personal/github/pc-host-dev/tools/
- *     kernel-block.sh`, else the `pc-host` copy, run as
- *     `kernel-block.sh <owner>/<repo> <n>` (60 s bound). A non-zero exit, a
- *     timeout and a spawn error keep the refusal; a MISSING script does not —
- *     that is "not installed on this machine", not "a kernel PR is open".
+ *     kernel-block.sh`, run as `kernel-block.sh <owner>/<repo> <n>` (60 s
+ *     bound) — and only as pc-host `origin/dev` has it (a 10 s fetch, then
+ *     HEAD == origin/dev with the rail file unmodified). EVERY other outcome
+ *     keeps the refusal: a non-zero exit, a timeout, a spawn error, a MISSING
+ *     script (run `pc-wt` once, or clone cad0p/pc-host to
+ *     `~/personal/github/pc-host-dev` on dev), a clone that is behind
+ *     (`git -C ~/personal/github/pc-host-dev merge --ff-only origin/dev`) and
+ *     a fetch that cannot reach origin. "I could not run the rail here" is
+ *     never read as "no kernel PR is open": no rail, no day merge (see the
+ *     KERNEL RAIL block below for why, and for why the night `pc-host`
+ *     primary on `main` is not a fallback).
  * Day-mode exemptions are otherwise listed in ./dev-mode.ts; night mode
  * (`dev` -> `main`) keeps every rail in this file unchanged. The github
  * plugin's foreign-`-R` gate still applies: run the merge from the PR's own
@@ -154,10 +161,13 @@ declare global {
 		prBaseIsDev: PredicateShape<boolean>;
 		/**
 		 * `when.kernelRailAllows` — the kernel rail (pc-host
-		 * `tools/kernel-block.sh`) allows this merge: no open `kernel`-labelled
-		 * PR is blocking it, and, when this PR is that kernel PR, its soak is
-		 * satisfied. True when the rail is not installed or the command is not a
-		 * merge; false when the rail refuses or the call fails (fail closed).
+		 * `tools/kernel-block.sh`, as `origin/dev` has it in the day primary
+		 * `<home>/personal/github/pc-host-dev`) allows this merge: no open
+		 * `kernel`-labelled PR is blocking it, and, when this PR is that kernel
+		 * PR, its soak is satisfied. True when the command is not a merge;
+		 * false when the rail refuses, when it is not installed, when the clone
+		 * is not at `origin/dev` (or its rail file is edited) and when the
+		 * fetch or the call fails — fail closed on every one of them.
 		 */
 		kernelRailAllows: PredicateShape<boolean>;
 	}
@@ -211,34 +221,172 @@ const VISIBILITY_TTL_MS = 3 * 60_000;
  * PR with `gh pr merge` and never reaches the helper: one implementation, two
  * callers (E5).
  *
- * WHICH COPY: the day lane's primary first (`<home>/personal/github/pc-host-dev`),
- * because a day-mode change to the rail is live there the same day, then the night
- * primary (`<home>/personal/github/pc-host`). A MISSING script is not a refusal —
- * it means the rail is not installed on this machine yet, and that is the same
- * answer for every merge, so blocking would say "kernel PR" where the truth is
- * "not installed". Every OTHER outcome refuses: a non-zero exit (the script's own
+ * WHICH COPY — the day lane's primary ONLY (`<home>/personal/github/
+ * pc-host-dev`, on `dev`), and only as pc-host `origin/dev` has it. Both halves
+ * are one decision (owner ruling, 2026-12-09, tightening E3=b/E5): the rail's answer is the only thing
+ * that knows whether a kernel PR is open, so "I cannot run the rail here" must
+ * never read as "no kernel PR is open":
+ *
+ *   - NOT INSTALLED refuses. An absent script used to be "not installed on this
+ *     machine", i.e. an allow — fail-OPEN on the one rule the day lane cannot
+ *     re-check anywhere else (a day merge never reaches the helper). It refuses
+ *     now, and the refusal names the two ways to install it.
+ *   - STALE REFUSES. Whatever the clone happens to have checked out is not the
+ *     rail: an agent that fetched pc-host-dev a week ago would merge past a
+ *     kernel PR opened since. So the guard fetches `origin/dev` (bounded at
+ *     10 s) and requires HEAD == origin/dev, and — because the bytes that RUN
+ *     are the working tree's — that the rail file itself is unmodified and
+ *     tracked at HEAD (`git status --porcelain -- <rail>` empty). A clone that
+ *     is behind refuses with the fast-forward command; a local edit to the rail
+ *     refuses too (it is not origin/dev's rail either).
+ *   - A FETCH THAT FAILS REFUSES (offline, a broken remote, a lock race while
+ *     another agent writes that clone). An unreachable origin proves nothing
+ *     about freshness, and "probably current" is not a rail.
+ *
+ * WHY NOT the night primary (`<home>/personal/github/pc-host`, on `main`): it
+ * is dropped, not kept as a fallback. A `dev` merge is day-lane work, and
+ * `main`'s rail is a different branch's rail — the answer the old lookup
+ * produced whenever pc-host-dev was missing or behind, which is precisely the
+ * staleness hole. Night mode (`dev` -> `main`) is unaffected: it merges through
+ * `tools/merge-pr.sh`, which runs the rail itself.
+ *
+ * Everything else refuses as before: a non-zero exit (the script's own
  * fail-closed refusal), a timeout, a spawn error.
  */
 const KERNEL_RAIL = "tools/kernel-block.sh";
 
+/** The day lane's primary: the ONE clone whose rail this guard trusts. */
+const KERNEL_RAIL_CLONE = "pc-host-dev";
+
+/** The rail fetches exactly this ref, into the clone's remote-tracking one. */
+const KERNEL_RAIL_REFSPEC = "+refs/heads/dev:refs/remotes/origin/dev";
+
 /** The rail curls an Ubuntu index; 5 s (the lookup bound) would be a false refusal. */
 const KERNEL_RAIL_TIMEOUT_MS = 60_000;
 
-/** The rail's path, day primary first, or null when this machine has neither. */
-export function kernelRailPath(): string | null {
+/** A fetch that hangs must not stall the merge; a slow one is not a kernel PR. */
+const KERNEL_RAIL_FETCH_TIMEOUT_MS = 10_000;
+
+/** The day primary's clone directory (it need not exist, or be a clone). */
+export function kernelRailClone(): string {
 	const fromEnv = process.env.HOME;
 	const home = fromEnv !== undefined && fromEnv !== "" ? fromEnv : homedir();
-	for (const repo of ["pc-host-dev", "pc-host"]) {
-		const candidate = join(home, "personal", "github", repo, KERNEL_RAIL);
-		if (existsSync(candidate)) return candidate;
+	return join(home, "personal", "github", KERNEL_RAIL_CLONE);
+}
+
+/** The rail script in that clone, or null when it is not installed there. */
+export function kernelRailPath(): string | null {
+	const candidate = join(kernelRailClone(), KERNEL_RAIL);
+	return existsSync(candidate) ? candidate : null;
+}
+
+/**
+ * The rail's verdict for one merge. Every value but `allowed` refuses; the
+ * distinction is what the refusal is about, and the live harness reads it.
+ *   allowed       — the rail ran as origin/dev has it and allowed the merge
+ *   refused       — the rail ran and refused: an open kernel PR, or a live soak
+ *   not-installed — no <clone>/tools/kernel-block.sh
+ *   stale         — the clone is not at origin/dev, or its rail file is not the
+ *                   committed one
+ *   unreachable   — the fetch failed (offline), or the rail failed to spawn or
+ *                   timed out
+ */
+export type KernelRailVerdict =
+	| "allowed"
+	| "refused"
+	| "not-installed"
+	| "stale"
+	| "unreachable";
+
+/** The slice of `ctx.exec` the rail needs, so a harness can pass a real one. */
+export type RailExec = (
+	cmd: string,
+	args: string[],
+	opts?: { cwd?: string; timeoutMs?: number },
+) => Promise<{ exitCode: number; stdout?: string }>;
+
+/** exit code + trimmed stdout of a bounded exec; null when it threw or timed out. */
+async function railExec(
+	exec: RailExec,
+	cmd: string,
+	args: string[],
+	timeoutMs: number,
+): Promise<{ exitCode: number; stdout: string } | null> {
+	try {
+		const res = await exec(cmd, args, { timeoutMs });
+		return { exitCode: res.exitCode, stdout: (res.stdout ?? "").trim() };
+	} catch {
+		return null;
 	}
-	return null;
+}
+
+/**
+ * The kernel rail's verdict for `<repo>#<pr>` on THIS machine. Fail closed in
+ * every direction but `allowed`: see the KERNEL RAIL block above for why each
+ * "cannot tell" answer refuses.
+ */
+export async function kernelRailVerdict(
+	exec: RailExec,
+	repo: string,
+	pr: string,
+): Promise<KernelRailVerdict> {
+	const clone = kernelRailClone();
+	const rail = kernelRailPath();
+	if (rail === null) return "not-installed";
+	const fetched = await railExec(
+		exec,
+		"git",
+		["-C", clone, "fetch", "-q", "origin", KERNEL_RAIL_REFSPEC],
+		KERNEL_RAIL_FETCH_TIMEOUT_MS,
+	);
+	if (fetched === null || fetched.exitCode !== 0) return "unreachable";
+	const head = await railExec(
+		exec,
+		"git",
+		["-C", clone, "rev-parse", "HEAD"],
+		LOOKUP_TIMEOUT_MS,
+	);
+	const dev = await railExec(
+		exec,
+		"git",
+		["-C", clone, "rev-parse", "origin/dev"],
+		LOOKUP_TIMEOUT_MS,
+	);
+	if (
+		head === null ||
+		dev === null ||
+		head.exitCode !== 0 ||
+		dev.exitCode !== 0 ||
+		head.stdout === "" ||
+		head.stdout !== dev.stdout
+	) {
+		return "stale";
+	}
+	// HEAD == origin/dev still says nothing about the BYTES: the guard execs the
+	// working tree's file. A locally edited (or untracked) rail is not origin/dev's.
+	const status = await railExec(
+		exec,
+		"git",
+		["-C", clone, "status", "--porcelain", "--", KERNEL_RAIL],
+		LOOKUP_TIMEOUT_MS,
+	);
+	if (status === null || status.exitCode !== 0 || status.stdout !== "")
+		return "stale";
+	const ran = await railExec(
+		exec,
+		"bash",
+		[rail, repo, pr],
+		KERNEL_RAIL_TIMEOUT_MS,
+	);
+	if (ran === null) return "unreachable";
+	return ran.exitCode === 0 ? "allowed" : "refused";
 }
 
 /**
  * Does the kernel rail allow this `gh pr merge`? Inert (`true`) for every other
  * command and for the bare disarm form, which merges nothing. Unresolvable
- * inputs are `false`, so the exemption it guards does not fire.
+ * inputs are `false` (so the exemption it guards does not fire), and so is
+ * every verdict but the rail's own allow.
  */
 async function kernelRailAllows(ctx: PredicateContext): Promise<boolean> {
 	if (ctx.input.basename !== "gh") return true;
@@ -249,16 +397,7 @@ async function kernelRailAllows(ctx: PredicateContext): Promise<boolean> {
 	if (selector === undefined || !PR_NUMBER.test(selector)) return false;
 	const repo = await prTargetRepo(ctx);
 	if (repo === null) return false;
-	const rail = kernelRailPath();
-	if (rail === null) return true;
-	try {
-		const res = await ctx.exec("bash", [rail, repo, selector], {
-			timeoutMs: KERNEL_RAIL_TIMEOUT_MS,
-		});
-		return res.exitCode === 0;
-	} catch {
-		return false;
-	}
+	return (await kernelRailVerdict(ctx.exec, repo, selector)) === "allowed";
 }
 
 /** The ref's own text (basename + args), for the token patterns above. */
@@ -869,7 +1008,7 @@ export const mergeGuardPlugin = {
 };
 
 const REASON =
-	"Agents do not merge directly in PRIVATE repos — merge through tools/merge-pr.sh (the sole merge path: it runs the local gate on the head, binds the merge record and performs the merge). This guard refuses gh pr merge in any form except the bare disarm gh pr merge <n> --disable-auto (alone, optionally with -R/--repo), the REST pulls/<n>/merge endpoint, the GraphQL mergePullRequest / enablePullRequestAutoMerge / mergeBranch mutations, a push to a renovate/** branch (explicit refspec, current branch or upstream), and writes to git/refs/heads/renovate/**. Public repos are not gated — merge them normally. Day mode: a gh pr merge <n> whose PR base is exactly 'dev' is allowed, flags included (the check is gh pr view <n> -R <repo> --json baseRefName, and any lookup failure keeps this refusal); a merge into main is never allowed, and a dev merge is refused while the kernel rail refuses it (pc-host tools/kernel-block.sh: an open PR labelled 'kernel' blocks every other merge, and the kernel PR itself waits for its soak — an ABI published in noble-security at once, anything else 24 h after it opened). When the target repo's visibility cannot be resolved the guard fails closed (the repo is treated as private). The owner merges from their own terminal.";
+	"Agents do not merge directly in PRIVATE repos — merge through tools/merge-pr.sh (the sole merge path: it runs the local gate on the head, binds the merge record and performs the merge). This guard refuses gh pr merge in any form except the bare disarm gh pr merge <n> --disable-auto (alone, optionally with -R/--repo), the REST pulls/<n>/merge endpoint, the GraphQL mergePullRequest / enablePullRequestAutoMerge / mergeBranch mutations, a push to a renovate/** branch (explicit refspec, current branch or upstream), and writes to git/refs/heads/renovate/**. Public repos are not gated — merge them normally. Day mode: a gh pr merge <n> whose PR base is exactly 'dev' is allowed, flags included (the check is gh pr view <n> -R <repo> --json baseRefName, and any lookup failure keeps this refusal); a merge into main is never allowed, and a dev merge is refused while the kernel rail refuses it, OR while the rail cannot be trusted on this machine. The rail is pc-host's tools/kernel-block.sh AS origin/dev HAS IT, in ~/personal/github/pc-host-dev (an open PR labelled 'kernel' blocks every other merge, and the kernel PR itself waits for its soak — an ABI published in noble-security at once, anything else 24 h after it opened): the guard fetches origin/dev (10 s bound) and requires that clone's HEAD to be origin/dev with the rail file unmodified. So a non-zero exit, a timeout, a spawn error, a script that is NOT installed ('the kernel rail tools/kernel-block.sh is not installed: run pc-wt once, or clone cad0p/pc-host to ~/personal/github/pc-host-dev on dev'), a clone that is behind ('git -C ~/personal/github/pc-host-dev merge --ff-only origin/dev') and a fetch that cannot reach origin (offline) ALL refuse — none of them means 'no kernel PR is open', and the night pc-host primary on main is not a fallback. To see the rail's own answer: bash ~/personal/github/pc-host-dev/tools/kernel-block.sh <owner>/<repo> <n>. When the target repo's visibility cannot be resolved the guard fails closed (the repo is treated as private). The owner merges from their own terminal.";
 
 export const mergeGuardRules = [
 	{

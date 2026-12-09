@@ -23,11 +23,12 @@
 
 // FIRST: pin the loader to THIS config, whatever $HOME says.
 import "./test-config.ts";
-// SECOND: the fixture home. The kernel rail is located from $HOME (a day-lane
-// `tools/kernel-block.sh` in pc-host-dev first, then pc-host), so the fixture
-// home is what decides whether the guard sees a rail at all. Without it the
-// real checkouts would answer, and every day-mode case below would run against
-// the machine's own copy.
+// SECOND: the fixture home. The kernel rail is located from $HOME — the day
+// primary's `pc-host-dev/tools/kernel-block.sh` and nothing else — so the
+// fixture home is what decides whether the guard sees a rail at all, and the
+// rail's freshness (`git -C <clone> fetch|rev-parse|status`) is stubbed per
+// test. Without it the real checkout would answer, and every day-mode case
+// below would run against the machine's own copy.
 import "./test-home.ts";
 
 import assert from "node:assert/strict";
@@ -41,9 +42,17 @@ import {
 	mockExtensionContext,
 } from "@cad0p/pi-steering/testing";
 import type { ExecResult } from "@earendil-works/pi-coding-agent";
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { HOME } from "./test-home.ts";
+import {
+	installKernelRail,
+	kernelRailExec,
+	RAIL_CLONE,
+	RAIL_FILE,
+	RAIL_HEAD,
+	RAIL_HEAD_OLD,
+	type RailState,
+} from "./test-kernel-rail.ts";
 
 const RULE = "agents-do-not-merge-directly";
 const MESSAGE = /merge through tools\/merge-pr\.sh/;
@@ -98,10 +107,17 @@ interface GitState {
 	 * The kernel rail (`tools/kernel-block.sh` in the fixture home): `allow`
 	 * writes a script that exits 0, `block` one that exits 1 (its own refusal),
 	 * `error` one that exits 2 (a fail-closed refusal). Unset → no script, which
-	 * is "the rail is not installed on this machine". The script is never really
-	 * run: exec is stubbed below, and its answer is the state.
+	 * is "the rail is not installed on this machine" (a REFUSAL since
+	 * 2026-12-09). The script is never really run: exec is stubbed below, and
+	 * its answer is the state.
 	 */
 	kernelRail?: "allow" | "block" | "error";
+	/**
+	 * The day primary (`<home>/personal/github/pc-host-dev`) as the guard reads
+	 * it — the freshness half of the rail (see ./test-kernel-rail.ts): a failing
+	 * fetch, a HEAD that is not origin/dev, a locally edited rail file.
+	 */
+	rail?: RailState;
 }
 
 /**
@@ -130,14 +146,9 @@ function host(state: GitState = {}) {
 	const fail: ExecResult = { stdout: "", stderr: "", code: 1, killed: false };
 	const isPublic = (full: string) => publicRepos.has(full.toLowerCase());
 	// The rail the guard locates: one fixture copy, written for this state only.
-	const railDir = join(HOME, "personal", "github", "pc-host-dev", "tools");
-	const railPath = join(railDir, "kernel-block.sh");
+	const railPath = join(RAIL_CLONE, RAIL_FILE);
 	rmSync(railPath, { force: true });
-	if (state.kernelRail !== undefined) {
-		mkdirSync(railDir, { recursive: true });
-		writeFileSync(railPath, "#!/usr/bin/env bash\nexit 0\n");
-		chmodSync(railPath, 0o755);
-	}
+	if (state.kernelRail !== undefined) installKernelRail();
 	return createRecordingHost({
 		exec: (cmd, args) => {
 			if (
@@ -171,6 +182,9 @@ function host(state: GitState = {}) {
 				}
 				return Promise.resolve(fail);
 			}
+			// The rail's freshness: `git -C <clone> fetch|rev-parse|status …`.
+			const railAnswer = kernelRailExec(cmd, args, state.rail);
+			if (railAnswer !== null) return Promise.resolve(railAnswer);
 			// The kernel rail: `bash <rail> <owner>/<repo> <pr>`.
 			if (cmd === "bash" && args[0] === railPath) {
 				const code =
@@ -258,6 +272,31 @@ async function firedRule(
 	const reason = typeof raw === "string" ? raw : String(raw);
 	const match = reason.match(/(?:^|\n)\[steering:([^@\]]+)(?:@[^\]]+)?\]/);
 	return match?.[1] ?? null;
+}
+
+/** The full block reason text for a call ("" when nothing blocked). */
+async function reasonFor(
+	command: string,
+	state: GitState = {},
+): Promise<string> {
+	const h = host(state);
+	const harness = loadHarness({ config, host: h });
+	const event = {
+		type: "tool_call",
+		toolCallId: "tc1",
+		toolName: "bash",
+		input: { command },
+	} as unknown as Parameters<typeof harness.evaluate>[0];
+	const result = await harness.evaluate(
+		event,
+		mockExtensionContext(CWD, h.entries),
+		1,
+	);
+	if (result === undefined || result === null || result.block !== true) {
+		return "";
+	}
+	const raw = result.reason ?? "";
+	return typeof raw === "string" ? raw : String(raw);
 }
 
 /** Assert the merge guard RELEASED (another rule may still fire). */
@@ -879,20 +918,31 @@ describe("merge guard — visibility gate: the disarm stays visibility-blind", (
 // carved out: main-base merges, the REST/GraphQL routes and every lookup
 // failure keep the refusal.
 describe("merge guard — day mode: the PR base is exactly 'dev'", () => {
+	// Every allow case here needs a usable rail too (kernelRail: "allow" writes
+	// the day primary's script; exec is stubbed, so no rail really runs).
 	it("allows a plain squash merge of a dev-base PR", async () => {
-		await allowed("gh pr merge 818 --squash", { prBase: "dev" });
+		await allowed("gh pr merge 818 --squash", {
+			prBase: "dev",
+			kernelRail: "allow",
+		});
 	});
 
 	it("allows the --admin form", async () => {
-		await allowed("gh pr merge 818 --admin --squash", { prBase: "dev" });
+		await allowed("gh pr merge 818 --admin --squash", {
+			prBase: "dev",
+			kernelRail: "allow",
+		});
 	});
 
 	it("allows the --auto arming form", async () => {
-		await allowed("gh pr merge 818 --auto --squash", { prBase: "dev" });
+		await allowed("gh pr merge 818 --auto --squash", {
+			prBase: "dev",
+			kernelRail: "allow",
+		});
 	});
 
 	it("allows every -R/--repo spelling of the same private repo", async () => {
-		const state: GitState = { prBase: "dev" };
+		const state: GitState = { prBase: "dev", kernelRail: "allow" };
 		await allowed("gh pr merge 818 --squash -R cad0p/pc-host", state);
 		await allowed("gh -R cad0p/pc-host pr merge 818 --squash", state);
 		await allowed("gh pr merge --repo=cad0p/pc-host 818 --squash", state);
@@ -902,12 +952,19 @@ describe("merge guard — day mode: the PR base is exactly 'dev'", () => {
 	it("allows a GH_REPO-scoped merge", async () => {
 		await allowed("GH_REPO=cad0p/pc-host gh pr merge 818 --squash", {
 			prBase: "dev",
+			kernelRail: "allow",
 		});
 	});
 
 	it("allows the bash -c and sh -c wrappers", async () => {
-		await allowed("bash -c 'gh pr merge 818 --squash'", { prBase: "dev" });
-		await allowed("sh -c 'gh pr merge 818 --admin --squash'", { prBase: "dev" });
+		await allowed("bash -c 'gh pr merge 818 --squash'", {
+			prBase: "dev",
+			kernelRail: "allow",
+		});
+		await allowed("sh -c 'gh pr merge 818 --admin --squash'", {
+			prBase: "dev",
+			kernelRail: "allow",
+		});
 	});
 
 	it("blocks a main-base PR: a merge into main is never allowed", async () => {
@@ -979,11 +1036,13 @@ describe("merge guard — day mode: the PR base is exactly 'dev'", () => {
 });
 
 describe("merge guard — day mode: the kernel rail gates the dev merge", () => {
-	// Owner decisions E3=b/E5 (2026-12-09, cad0p/pc-renovate#133): the day-mode
-	// merge never reaches pc-host's helper, so it calls the helper's own
-	// tools/kernel-block.sh. A block there refuses the merge; an absent script is
-	// not a refusal (the rail is not installed), and a failed call is.
-	it("allows the dev merge when the rail allows it", async () => {
+	// Owner decisions E3=b/E5 (2026-12-09, cad0p/pc-renovate#133), fail-closed
+	// since 2026-12-09: the day-mode merge never reaches pc-host's helper, so it
+	// calls the helper's own tools/kernel-block.sh — in the day primary, as
+	// pc-host origin/dev has it. Only the rail's own allow allows: a block, a
+	// missing script, a clone that is behind origin/dev, a locally edited rail,
+	// an unreachable origin and a failed call all refuse.
+	it("allows the dev merge when the clone is at origin/dev and the rail exits 0", async () => {
 		await allowed("gh pr merge 818 --squash", {
 			prBase: "dev",
 			kernelRail: "allow",
@@ -1004,8 +1063,83 @@ describe("merge guard — day mode: the kernel rail gates the dev merge", () => 
 		});
 	});
 
-	it("allows the dev merge when no rail is installed on this machine", async () => {
-		await allowed("gh pr merge 818 --squash", { prBase: "dev" });
+	it("blocks the dev merge when the rail is not installed on this machine", async () => {
+		// The old reading — "not installed" ⇒ allow — was fail-OPEN on the one
+		// rail a day merge never re-checks anywhere else.
+		await blocked("gh pr merge 818 --squash", { prBase: "dev" });
+	});
+
+	it("blocks the dev merge when the clone is behind origin/dev", async () => {
+		// A stale copy is an older rail: the kernel PR opened since would be
+		// invisible, so the merge waits for the fast-forward.
+		await blocked("gh pr merge 818 --squash", {
+			prBase: "dev",
+			kernelRail: "allow",
+			rail: { head: RAIL_HEAD_OLD, originDev: RAIL_HEAD },
+		});
+	});
+
+	it("blocks the dev merge when the fetch fails (offline)", async () => {
+		// An unreachable origin proves nothing about freshness.
+		await blocked("gh pr merge 818 --squash", {
+			prBase: "dev",
+			kernelRail: "allow",
+			rail: { fetchFails: true },
+		});
+	});
+
+	it("blocks the dev merge when the rail file is edited in the clone", async () => {
+		// HEAD == origin/dev is not enough: the bytes that run are the working
+		// tree's, and a local edit is not the rail origin/dev has.
+		await blocked("gh pr merge 818 --squash", {
+			prBase: "dev",
+			kernelRail: "allow",
+			rail: { dirty: true },
+		});
+	});
+
+	it("fetches pc-host-dev's origin/dev, then proves HEAD is it, then runs the rail", async () => {
+		const h = host({ prBase: "dev", kernelRail: "allow" });
+		await firedRule(
+			"gh pr merge 818 --squash",
+			{ prBase: "dev", kernelRail: "allow" },
+			h,
+		);
+		const git = h.execCalls
+			.filter((c) => c.cmd === "git")
+			.map((c) => c.args.join(" "));
+		assert.deepEqual(git, [
+			`-C ${RAIL_CLONE} fetch -q origin +refs/heads/dev:refs/remotes/origin/dev`,
+			`-C ${RAIL_CLONE} rev-parse HEAD`,
+			`-C ${RAIL_CLONE} rev-parse origin/dev`,
+			`-C ${RAIL_CLONE} status --porcelain -- ${RAIL_FILE}`,
+		]);
+		// Nothing runs the rail before the clone is proven current: the rail call
+		// comes after every freshness call. (Other rules in the config exec too,
+		// so only the rail's own order is asserted.)
+		const railCalls = h.execCalls.filter(
+			(c) =>
+				(c.cmd === "git" && c.args[0] === "-C") ||
+				(c.cmd === "bash" && c.args[0] === join(RAIL_CLONE, RAIL_FILE)),
+		);
+		assert.deepEqual(
+			railCalls.map((c) => c.cmd),
+			["git", "git", "git", "git", "bash"],
+			"the rail runs only after the four freshness calls",
+		);
+		assert.deepEqual(railCalls.at(-1)?.args.slice(-2), ["cad0p/pc-host", "818"]);
+	});
+
+	it("names the install and fast-forward fixes, and never 'a kernel PR' alone", async () => {
+		const reason = await reasonFor("gh pr merge 818 --squash", {
+			prBase: "dev",
+		});
+		assert.match(reason, /the kernel rail tools\/kernel-block\.sh is not installed/);
+		assert.match(reason, /pc-wt/);
+		assert.match(reason, /merge --ff-only origin\/dev/);
+		// The four fail-closed causes are named together, so a refusal never
+		// reads as "a kernel PR is open" when the truth is "no usable rail".
+		assert.match(reason, /ALL refuse/);
 	});
 
 	it("does not consult the rail for a main-base PR (the refusal already stands)", async () => {
