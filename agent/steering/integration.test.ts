@@ -323,6 +323,11 @@ describe("global config — shape", () => {
 			"browser-window-guard",
 			// Owner workflow 2026-12-07, incident 2026-12-08 (pc-tenant #915/#917): a day/* branch never PRs into main.
 			"day-pr-base-guard",
+			// Owner 2026-12-09 ("extend dev mode for any pc repo"): ONE rule for
+			// which repos are piercloud's — a pattern over owner + name, never a
+			// list — read by the day-PR base guard and by the exemption that stops
+			// the github foreign -R rail calling a pc repo foreign (piercloud-repos.ts).
+			"piercloud-repos",
 			// Incident 2026-12-09: three day lanes edited /signup/enroll in parallel; the gate lives in
 			// pc-host tools/pc-overlap.sh and refuses a real file overlap (overlap-guard.ts).
 			"overlap-guard",

@@ -2,8 +2,8 @@
 /**
  * Day mode — the two-speed workflow's fast lane (Pier, 2026-12-07).
  *
- * THE RULE. On the `dev` branch of a private repo (cad0p/pc-tenant,
- * cad0p/pc-control, cad0p/pc-host) an agent works in a worktree, opens a PR
+ * THE RULE. On the `dev` branch of a piercloud repo — by pattern, never a
+ * list: ./piercloud-repos.ts — an agent works in a worktree, opens a PR
  * with base `dev` and merges it itself immediately (squash). For that work
  * there are no tests, no CI, no lenses, no design checks, no threat-model
  * lines, no vision review, no hunk approval, no open-work/critical-path
@@ -18,7 +18,7 @@
  *      True when the effective cwd's current branch is exactly `dev` (the
  *      long-lived base) or a `day/<slug>` work item branch. In practice
  *      that is a worktree made with
- *      `pc-wt new <repo> <slug> --branch day/<slug> --from dev`, never the
+ *      `pc-wt new <repo> <slug> --branch day/<slug> --from origin/dev`, never the
  *      primary checkout — ./primary-checkout-guard.ts still refuses git
  *      commands there. When the branch cannot be named (detached HEAD,
  *      walker-unknown cwd after `cd "$X"`) the UPSTREAM is the fallback:

@@ -58,6 +58,13 @@ describe("day-pr-base-guard — the rule", () => {
 		"gh pr create --title t --head pier:day/fix-login -R cad0p/pc-admin",
 		"gh pr create --title t --head day/fix-login -Rcad0p/pc-tenant",
 		"GH_REPO=cad0p/pc-tenant gh pr create --title t --head day/fix-login",
+		// Repos the old five-repo list never named (2026-12-09: pc-renovate
+		// #135 was opened this way, with no dev branch to retarget to).
+		"gh pr create --title t --head day/fix-login -R cad0p/pc-renovate",
+		"gh pr create --title t --head day/bump-x --base main -R cad0p/pc-control-mail",
+		"gh pr create --title t --head day/site -R cad0p/pc-website",
+		"gh pr create --title t --head day/docs -R cad0p/pcad.it-infra",
+		"gh pr create --title t --head day/tf -R cad0p/terraform-piercloud-network",
 	]) {
 		it(`blocks: ${command}`, async () => {
 			await expectBlocks(harness, { command }, { rule: RULE });
@@ -91,7 +98,11 @@ describe("day-pr-base-guard — the rule", () => {
 	for (const command of [
 		"gh pr create --title t --head feat/fix-login -R cad0p/pc-tenant",
 		"gh pr create --title t --head main -R cad0p/pc-tenant",
+		// Outside the piercloud pattern: another codebase, and a piercloud NAME
+		// under another owner (the pattern is owner-scoped).
 		"gh pr create --title t --head day/fix-login --base main -R cad0p/pi-usage",
+		"gh pr create --title t --head day/fix-login --base main -R cad0p/Goldmine",
+		"gh pr create --title t --head day/fix-login --base main -R gnosis/pc-renovate",
 		"gh pr create --title t --head day/fix-login --base main -R gnosis/other",
 		"gh pr view 1 -R cad0p/pc-tenant",
 		"gh issue create --title t --body x",

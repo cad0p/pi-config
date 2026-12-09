@@ -13,10 +13,14 @@
  * repos' default branch is `main`, so an OMITTED `--base` is a main target
  * (the same reading dev-mode.ts's `inDayModePr` uses for the ceremony).
  *
- * SCOPE — the piercloud repos: cad0p/pc-tenant, pc-control, pc-host, pc-mint,
- * pc-admin. The head is the `--head` value (an `owner:` prefix dropped) or,
- * when the flag is absent, the effective cwd's current branch (the walker's
- * tracker first, then `git branch --show-current`).
+ * SCOPE — every piercloud repo, by RULE, never a list (./piercloud-repos.ts:
+ * `cad0p/pc-*`, `cad0p/pcad.it-infra`, `cad0p/terraform-piercloud-*`). The
+ * list this file used to carry named five repos and went stale the day
+ * cad0p/pc-renovate #135 was opened against `main` with no `dev` branch to
+ * retarget to (2026-12-09) — a new pc repo must not need an edit here. The
+ * head is the `--head` value (an `owner:` prefix dropped) or, when the flag
+ * is absent, the effective cwd's current branch (the walker's tracker
+ * first, then `git branch --show-current`).
  *
  * Fail-closed, one step: when the head IS a day branch and the base IS
  * `main`, an unresolvable target repo still blocks. Every other unknown
@@ -26,7 +30,7 @@
  *
  * Allowed: `--base dev` in any spelling (`-B dev`, `--base=dev`, `-Bdev`),
  * any non-`main` base, a head outside `day/`, a `day/*` head into a repo
- * outside the five, and every `gh` subcommand but `pr create|new`.
+ * outside the pattern, and every `gh` subcommand but `pr create|new`.
  *
  * Tests: ./day-pr-base-guard.test.ts (refusals, the `--base dev` allow, and
  * the cwd-branch fallback).
@@ -39,6 +43,7 @@ import {
 	walkerString,
 } from "@cad0p/pi-steering/plugins/git";
 import { baseFlagValues } from "./dev-mode.ts";
+import { isPiercloudRepo } from "./piercloud-repos.ts";
 import { ghRepoEnv, githubRepoFromUrl, repoNamespace, repoFlagValues } from "./merge-guard.ts";
 
 declare global {
@@ -47,15 +52,6 @@ declare global {
 		dayBranchPrTargetsMain: PredicateShape<boolean>;
 	}
 }
-
-/** The repos the day/night workflow runs in (./dev-mode.ts). */
-export const PIERCLOUD_REPOS = [
-	"cad0p/pc-tenant",
-	"cad0p/pc-control",
-	"cad0p/pc-host",
-	"cad0p/pc-mint",
-	"cad0p/pc-admin",
-] as const;
 
 /** A day-mode work item branch: `day/<slug>` (never `dev/<slug>` — see ./dev-mode.ts). */
 export const DAY_BRANCH = /^day\//;
@@ -154,8 +150,8 @@ async function dayBranchPrTargetsMain(ctx: PredicateContext): Promise<boolean> {
 	if (head === "unknown" || !DAY_BRANCH.test(head)) return false;
 	const repo = await targetRepo(ctx);
 	if (repo === null) return true;
-	const lower = repo.toLowerCase();
-	return PIERCLOUD_REPOS.some((r) => r === lower);
+	// The rule, not a list: ./piercloud-repos.ts owns which repos these are.
+	return isPiercloudRepo(repo);
 }
 
 export const dayPrBaseGuardPlugin = {
