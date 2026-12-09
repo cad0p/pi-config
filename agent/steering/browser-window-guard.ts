@@ -20,6 +20,7 @@ import type { PredicateShape } from "@cad0p/pi-steering";
 declare global {
 	interface PiSteeringPredicates {
 		headedBrowserLaunch: PredicateShape<boolean>;
+		sharedCdpProfileSwap: PredicateShape<boolean>;
 	}
 }
 
@@ -42,6 +43,44 @@ export function isHeadedLaunch(words: readonly string[]): boolean {
 	return !words.some((w) => w === "--headless" || w.startsWith("--headless="));
 }
 
+/** The shared CDP port: the instance that holds the Scaleway / Cloudflare / Backblaze sessions. */
+export const SHARED_CDP_PORT = 9333;
+
+/** The profiles that may bind the shared port. A lane with any other profile takes its own port. */
+export const SHARED_CDP_PROFILES = [
+	"$HOME/.piercloud/verification-browser/helium-profile",
+	"/home/pier/.piercloud/verification-browser/helium-profile",
+	"/data/tmp/helium-trust-profile",
+] as const;
+
+/** The ports the launcher allocates to a lane that needs its own profile (pc-host #2441). */
+export const LANE_CDP_PORT_RANGE = [9334, 9400] as const;
+
+/** The value of a flag given as `--flag=value` or `--flag value`, or undefined. */
+function flagValue(words: readonly string[], flag: string): string | undefined {
+	for (let i = 0; i < words.length; i++) {
+		const w = words[i] ?? "";
+		if (w.startsWith(flag + "=")) return w.slice(flag.length + 1);
+		if (w === flag) return words[i + 1];
+	}
+	return undefined;
+}
+
+/**
+ * Exported for tests: a launch that takes the SHARED CDP port with a profile that is not the
+ * shared one. That is the 2026-12-09 01:15:34Z incident — another lane relaunched :9333 with
+ * `--user-data-dir=/data/pc/new-server/browser-profile` and killed a journey walk's page — and it
+ * is the one shape the allocated ports exist for: a lane with its own profile takes its own port
+ * (9334..9400) instead of the shared one.
+ */
+export function isSharedCdpProfileSwap(words: readonly string[]): boolean {
+	const port = flagValue(words, "--remote-debugging-port");
+	if (port === undefined || Number(port) !== SHARED_CDP_PORT) return false;
+	const profile = flagValue(words, "--user-data-dir");
+	if (profile === undefined) return false;
+	return !SHARED_CDP_PROFILES.some((shared) => profile === shared || profile === shared.replace("$HOME", "/home/pier"));
+}
+
 type Ctx = { input?: { args?: ReadonlyArray<{ value?: string; text?: string }> } };
 
 export const browserWindowGuardPlugin = {
@@ -53,11 +92,19 @@ export const browserWindowGuardPlugin = {
 			const words = (ctx?.input?.args ?? []).map((w) => w?.value ?? w?.text ?? "");
 			return isHeadedLaunch(words);
 		},
+		sharedCdpProfileSwap: (args: unknown, ctx: Ctx) => {
+			if (args !== true) return false;
+			const words = (ctx?.input?.args ?? []).map((w) => w?.value ?? w?.text ?? "");
+			return isSharedCdpProfileSwap(words);
+		},
 	},
 };
 
 const REASON =
-	"Never put a browser window on Pier's desktop (owner rule 2026-11-17, incident 2026-12-08). Use the shared headless Helium: /opt/helium-browser-bin/helium --headless=new --ozone-platform=headless --user-data-dir=$HOME/.piercloud/verification-browser/helium-profile --remote-debugging-port=9333 --remote-allow-origins='*' (it holds the Scaleway / Cloudflare / Backblaze sessions; reuse it if :9333 already answers), drive it with pc-host tools/verification-browser/cdp.py, and open and close only your own background tabs. Never xdg-open, never piercloud-browser, never the owner's DISPLAY / WAYLAND_DISPLAY; a step that truly needs a headed browser runs on a virtual display (xvfb-run).";
+	"Never put a browser window on Pier's desktop (owner rule 2026-11-17, incident 2026-12-08). Start a headless browser through pc-host tools/verification-browser/launch-headless.sh, not by hand: it bounds the probe (MemoryHigh/MemoryMax, MemorySwapMax=0, RuntimeMaxSec, CPUQuota), strips DISPLAY, caps renderer processes and refuses to replace a running instance whose profile is not the one you asked for. The SHARED instance on CDP :9333 holds the Scaleway / Cloudflare / Backblaze sessions — reuse it if it answers. A lane that needs its own profile takes its own port: launch-headless.sh --port auto (9334..9400, one unit per port), then set CDP_PORT for the drivers. Drive pages with pc-host tools/verification-browser/cdp.py: it opens each lane's pages in that lane's own BrowserContext, closes the target it opened, and reaps what went stale, so no lane kills another's page. Never xdg-open, never piercloud-browser, never the owner's DISPLAY / WAYLAND_DISPLAY; a step that truly needs a headed browser runs on a virtual display (xvfb-run).";
+
+const REASON_SWAP =
+	"Refusing to take the shared CDP port :9333 with a profile that is not the shared one: that relaunch kills every page another lane has open on :9333 (incident 2026-12-09T01:15:34Z — a journey walk lost its page to exactly this). A lane with its own profile takes its own port: pc-host tools/verification-browser/launch-headless.sh --port auto (9334..9400, one unit per port), and the drivers then read CDP_PORT.";
 
 export const browserWindowRules = [
 	{
@@ -72,5 +119,13 @@ export const browserWindowRules = [
 		tool: "bash" as const,
 		command: ["xdg-open", "piercloud-browser"],
 		reason: REASON,
+	},
+	{
+		// A headless launch is allowed; taking :9333 away from the lanes already using it is not.
+		name: "no-shared-cdp-profile-swap",
+		tool: "bash" as const,
+		command: [...BROWSER_BINARIES],
+		when: { sharedCdpProfileSwap: true },
+		reason: REASON_SWAP,
 	},
 ];
