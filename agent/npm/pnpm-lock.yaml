@@ -36,8 +36,8 @@ importers:
         specifier: 1.4.0-20261102.0
         version: 1.4.0-20261102.0
       '@cad0p/pi-steering':
-        specifier: 0.2.0-20261209.0
-        version: 0.2.0-20261209.0
+        specifier: 0.2.0-20261209.1
+        version: 0.2.0-20261209.1
       '@cad0p/pi-subagents-tintinweb':
         specifier: 0.22.0-20261208.14
         version: 0.22.0-20261208.14
@@ -45,8 +45,8 @@ importers:
         specifier: 0.2.0-20261102.0
         version: 0.2.0-20261102.0
       '@cad0p/pi-tree-navigator':
-        specifier: 0.3.0-20261205.0
-        version: 0.3.0-20261205.0(typebox@1.3.37)
+        specifier: 0.3.0-20261209.0
+        version: 0.3.0-20261209.0(typebox@1.3.37)
       '@cad0p/pi-usage':
         specifier: ^0.11.6-20261207.0
         version: 0.11.6-20261207.0
@@ -134,8 +134,8 @@ packages:
     resolution: {integrity: sha512-YQtcWpltIenRyFyoiK3BimI8SWYMiP5+7nN2+D09mwX+iQMlOcwQiW9rbHAtrhF1IpcyeNCyX8yWPHoKuxuvWw==}
     engines: {node: '>=22.19.0'}
 
-  '@cad0p/pi-steering@0.2.0-20261209.0':
-    resolution: {integrity: sha512-knW40YA9m43SnLZ9aNr7pPgpDisoHFvxeU2BNypiSJ5nO9s5y+t/ULlBXtkPlY0c71Z0B1+4xCZK6tt0NRMBUg==}
+  '@cad0p/pi-steering@0.2.0-20261209.1':
+    resolution: {integrity: sha512-5lzr565kCdXC1KORxIWBMMFyuQKxo8BInneplDufSk3MFZVKWcxzySIM8jtgNSmmxvmCpJX8yTpOD0G53m6p/g==}
     engines: {node: '>=22.19.0'}
     hasBin: true
     peerDependencies:
@@ -156,8 +156,8 @@ packages:
       '@earendil-works/pi-coding-agent': '>=0.80.4'
       '@earendil-works/pi-tui': '>=0.80.4'
 
-  '@cad0p/pi-tree-navigator@0.3.0-20261205.0':
-    resolution: {integrity: sha512-1Wh5+Vwm0+1VkEamPnJmcGVqN5bluX/nTU9/Hzg9xKofjlT2qy7kZOd4PcMQYpOACsZxR815fe1U25IhcrHEQA==}
+  '@cad0p/pi-tree-navigator@0.3.0-20261209.0':
+    resolution: {integrity: sha512-2a46/apfGvd5VslN4xggJdJZVjFDq0cd9tUT1SWOcqy2A3N9z4+lsQH6SSVQaW6yTFW7YiUjpvRBmr1x0kDflg==}
     peerDependencies:
       '@earendil-works/pi-agent-core': '>=0.87.0'
       '@earendil-works/pi-ai': '>=0.87.0'
@@ -348,7 +348,7 @@ snapshots:
 
   '@cad0p/pi-provider-umans@1.4.0-20261102.0': {}
 
-  '@cad0p/pi-steering@0.2.0-20261209.0':
+  '@cad0p/pi-steering@0.2.0-20261209.1':
     dependencies:
       '@cad0p/unbash-walker': 0.1.0-20260904.0
       jiti: 2.7.0
@@ -362,7 +362,7 @@ snapshots:
 
   '@cad0p/pi-timestamps@0.2.0-20261102.0': {}
 
-  '@cad0p/pi-tree-navigator@0.3.0-20261205.0(typebox@1.3.37)':
+  '@cad0p/pi-tree-navigator@0.3.0-20261209.0(typebox@1.3.37)':
     dependencies:
       typebox: 1.3.37
 
