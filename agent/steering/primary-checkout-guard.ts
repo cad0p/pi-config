@@ -1,6 +1,17 @@
 // SPDX-License-Identifier: MIT
 /**
- * Primary-checkout guard - the primary checkout stays on main.
+ * Primary-checkout guard - the primary checkout stays on main (or dev).
+ *
+ * Two primaries per repo (owner 2026-12-09: "one main primary checkout
+ * and one dev primary checkout, so both day and night mode have no
+ * problems"): the MAIN primary <area>/<name> (its .git a directory)
+ * stays on main and fast-forwards to origin/main, exactly as before; the
+ * DEV primary <area>/<name>-dev is a linked worktree of it on the local
+ * `dev` branch (pc-wt creates it) and fast-forwards to origin/dev only.
+ * Each is guarded identically otherwise: no other branch, no commit, no
+ * edit. Day-mode trees (`pc-wt new ... --from origin/dev`) reflink from
+ * the dev primary and night trees from the main one, so neither ever
+ * rewrites the main..dev delta and neither primary changes branch.
  *
  * Owner rule: every repo has ONE primary checkout - the private
  * pc-* repos at /home/pier/personal/github/pc-<name>, and every public
@@ -18,17 +29,19 @@
  * never touches the primaries, so nothing was watching them.
  *
  * Refused, in a primary checkout only:
- *   - checkout / switch to anything but main, and every create form
- *     (-b, -B, -c, -C, --orphan, --detach, --track, --force);
- *   - commit, merge (except --ff-only origin/main while on main),
- *     pull (except --ff-only while on main), rebase, reset,
+ *   - checkout / switch to anything but the primary's own branch (main
+ *     for the main primary, dev for the dev primary), and every create
+ *     form (-b, -B, -c, -C, --orphan, --detach, --track, --force);
+ *   - commit, merge (except --ff-only origin/<own> while on <own>),
+ *     pull (except --ff-only while on <own>, naming no other branch),
+ *     rebase, reset,
  *     cherry-pick, revert, am, stash;
  *   - the edit / write tools on any path inside the primary, except
  *     its .local/ directory (agent scratch, never tracked).
  *
  * Allowed (the primary's read + sync surface): fetch, status, log,
  * show, diff, worktree add/list/remove/prune, branch --show-current,
- * switch/checkout main, merge --ff-only origin/main, pull --ff-only,
+ * switch/checkout <own>, merge --ff-only origin/<own>, pull --ff-only,
  * and everything else git does that does not move HEAD or the index.
  *
  * The allowed sync is unchanged for the public area too: agents may
@@ -70,6 +83,7 @@
 import type { PredicateContext, PredicateShape } from "@cad0p/pi-steering";
 import { NO_CHECKOUT_IN_CHAIN } from "@cad0p/pi-steering/plugins/git";
 import { lstatSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 declare global {
@@ -89,19 +103,39 @@ const PRIVATE_ROOT = "/home/pier/personal/github";
 const PUBLIC_ROOT = "/home/pier/open-source/github";
 
 /**
+ * The same two areas under this machine's home, when it is not
+ * /home/pier (Pier's Mac: /Users/<name>). Without them the guard was
+ * inert there (measured 2026-12-09: a primary at
+ * /Users/piercarlocadoppi/personal/github/pc-host matched no area).
+ */
+const HOME = process.env.HOME ?? homedir();
+
+/**
  * Every place a primary checkout lives, with the directory name it must
  * have. The private area is pc-* only; the public area is every repo.
  */
 export const PRIMARY_AREAS: readonly { root: string; name: RegExp }[] = [
 	{ root: PRIVATE_ROOT, name: PRIMARY_NAME },
 	{ root: PUBLIC_ROOT, name: /^[^/]+$/ },
+	...(HOME !== "" && HOME !== "/home/pier"
+		? [
+				{ root: join(HOME, "personal", "github"), name: PRIMARY_NAME },
+				{ root: join(HOME, "open-source", "github"), name: /^[^/]+$/ },
+			]
+		: []),
 ];
 
 /** The private area - the default placeholder in the block message. */
 export const PRIMARY_ROOT = PRIVATE_ROOT;
 
-/** The default branch every primary must stay on. */
+/** The default branch a primary stays on. */
 const MAIN = "main";
+
+/** The day-mode integration branch a primary may follow instead (2026-12-09). */
+const DEV = "dev";
+
+/** The branches a primary may sit on and fast-forward to origin/<branch>. */
+export const SYNC_BRANCHES: readonly string[] = [MAIN, DEV];
 
 /** The agent's own scratch inside a primary - never tracked, never guarded. */
 const LOCAL_DIR = ".local";
@@ -118,13 +152,40 @@ function isFlag(word: string): boolean {
 	return word.startsWith("-") && word !== "-";
 }
 
-/** Is `dir` a primary checkout? A primary's .git is a DIRECTORY; a worktree's is a file. */
+/** Is `dir` a MAIN primary checkout? Its .git is a DIRECTORY; a worktree's is a file. */
 export function isPrimaryCheckout(dir: string): boolean {
 	try {
 		return lstatSync(join(dir, ".git")).isDirectory();
 	} catch {
 		return false;
 	}
+}
+
+/** The suffix of a repo's dev primary: <area>/<name>-dev. */
+export const DEV_PRIMARY_SUFFIX = "-dev";
+
+/**
+ * Is `dir` a DEV primary? <area>/<name>-dev, with a .git of any kind
+ * (pc-wt makes it a linked worktree, so a file), next to a main primary
+ * <area>/<name>. A worktree that merely ends in -dev with no main
+ * primary beside it is not one.
+ */
+export function isDevPrimary(dir: string): boolean {
+	const name = basename(dir);
+	if (!name.endsWith(DEV_PRIMARY_SUFFIX) || name === DEV_PRIMARY_SUFFIX) return false;
+	const main = join(dirname(dir), name.slice(0, -DEV_PRIMARY_SUFFIX.length));
+	if (!isPrimaryCheckout(main)) return false;
+	try {
+		lstatSync(join(dir, ".git"));
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** The one branch a primary may sit on and fast-forward: main, or dev for a dev primary. */
+export function requiredBranch(primary: string): string {
+	return isDevPrimary(primary) ? DEV : MAIN;
 }
 
 /**
@@ -140,7 +201,7 @@ export function primaryOfPath(path: string): string | null {
 		const first = abs.slice(area.root.length + 1).split("/")[0] ?? "";
 		if (!area.name.test(first)) continue;
 		const repo = join(area.root, first);
-		return isPrimaryCheckout(repo) ? repo : null;
+		return isPrimaryCheckout(repo) || isDevPrimary(repo) ? repo : null;
 	}
 	return null;
 }
@@ -253,11 +314,12 @@ function positionals(rest: readonly string[]): string[] {
 }
 
 /**
- * `git checkout` / `git switch` that only moves HEAD to main. Anything
- * with a create/detach/force flag, a `--` path separator, or a target
- * other than main (a branch, a sha, `-`, `.`) is a mutation.
+ * `git checkout` / `git switch` that only moves HEAD to `own` (the
+ * primary's one branch). Anything with a create/detach/force flag, a `--`
+ * path separator, or any other target (a branch, a sha, `-`, `.`) is a
+ * mutation.
  */
-export function isMainSwitch(rest: readonly string[]): boolean {
+export function isOwnSwitch(rest: readonly string[], own: string = MAIN): boolean {
 	if (rest.includes("--")) return false;
 	for (const word of rest) {
 		if (CHECKOUT_CREATE_FLAGS.has(word)) return false;
@@ -265,23 +327,43 @@ export function isMainSwitch(rest: readonly string[]): boolean {
 		if (/^-[bBcCdt]./.test(word)) return false;
 	}
 	const targets = positionals(rest);
-	return targets.length === 0 || (targets.length === 1 && targets[0] === MAIN);
+	return targets.length === 0 || (targets.length === 1 && targets[0] === own);
 }
 
-/** `git merge --ff-only origin/main` and nothing else. */
-export function isFfOnlyOriginMain(rest: readonly string[]): boolean {
-	if (!rest.includes("--ff-only")) return false;
+/**
+ * The branch a fast-forward sync names: `main` / `dev`, or CURRENT when
+ * it names none (a bare `pull --ff-only` / `pull --ff-only origin`
+ * fast-forwards whatever branch the primary is on).
+ */
+export const CURRENT = "<current>";
+
+/** `git merge --ff-only origin/<main|dev>`: the branch it names, else null. */
+export function ffOnlyMergeTarget(rest: readonly string[]): string | null {
+	if (!rest.includes("--ff-only")) return null;
 	const targets = positionals(rest);
-	return targets.length === 1 && targets[0] === "origin/main";
+	if (targets.length !== 1) return null;
+	const branch = /^origin\/(.+)$/.exec(targets[0] ?? "")?.[1] ?? "";
+	return SYNC_BRANCHES.includes(branch) ? branch : null;
 }
 
-/** `git pull --ff-only` (bare, or with origin / origin main). */
-export function isFfOnlyPull(rest: readonly string[]): boolean {
-	if (!rest.includes("--ff-only")) return false;
+/** `git pull --ff-only` (bare, origin, or origin <main|dev>): the branch, CURRENT, or null. */
+export function ffOnlyPullTarget(rest: readonly string[]): string | null {
+	if (!rest.includes("--ff-only")) return null;
 	const targets = positionals(rest);
-	if (targets.length === 0) return true;
-	if (targets[0] !== "origin") return false;
-	return targets.length === 1 || (targets.length === 2 && targets[1] === MAIN);
+	if (targets.length === 0) return CURRENT;
+	if (targets[0] !== "origin") return null;
+	if (targets.length === 1) return CURRENT;
+	if (targets.length === 2 && SYNC_BRANCHES.includes(targets[1] ?? "")) {
+		return targets[1] ?? null;
+	}
+	return null;
+}
+
+/** The branch a sync verb fast-forwards to (or CURRENT), null when it is not a sync. */
+export function ffTarget(subcommand: string, rest: readonly string[]): string | null {
+	if (subcommand === "merge") return ffOnlyMergeTarget(rest);
+	if (subcommand === "pull") return ffOnlyPullTarget(rest);
+	return null;
 }
 
 /** Subcommands that always move HEAD, the index or the worktree. */
@@ -305,16 +387,14 @@ export type MutationKind = "mutation" | "ff-only";
 export function mutationKind(
 	subcommand: string,
 	rest: readonly string[],
+	own: string = MAIN,
 ): MutationKind | null {
 	if (ALWAYS_MUTATING.has(subcommand)) return "mutation";
 	if (subcommand === "checkout" || subcommand === "switch") {
-		return isMainSwitch(rest) ? null : "mutation";
+		return isOwnSwitch(rest, own) ? null : "mutation";
 	}
-	if (subcommand === "merge") {
-		return isFfOnlyOriginMain(rest) ? "ff-only" : "mutation";
-	}
-	if (subcommand === "pull") {
-		return isFfOnlyPull(rest) ? "ff-only" : "mutation";
+	if (subcommand === "merge" || subcommand === "pull") {
+		return ffTarget(subcommand, rest) !== null ? "ff-only" : "mutation";
 	}
 	return null;
 }
@@ -362,6 +442,8 @@ export interface PayloadScan {
 	mutates: boolean;
 	/** The primary a fast-forward sync targets, when that is all it does. */
 	ffOnly: string | null;
+	/** The branch that sync names (main, dev or CURRENT). */
+	ffBranch: string | null;
 }
 
 /**
@@ -373,7 +455,7 @@ export interface PayloadScan {
  * base and `git <verb>` is classified exactly like a top-level ref.
  */
 export function scanPayload(payload: string, baseCwd: string | null): PayloadScan {
-	const scan: PayloadScan = { primary: null, mutates: false, ffOnly: null };
+	const scan: PayloadScan = { primary: null, mutates: false, ffOnly: null, ffBranch: null };
 	let base = baseCwd;
 	for (const segment of payload.split(/&&|\|\||[;|\n]|&/)) {
 		const words = payloadWords(segment);
@@ -392,17 +474,22 @@ export function scanPayload(payload: string, baseCwd: string | null): PayloadSca
 		if (head !== "git") continue;
 		const call = parseGitCall(words.slice(1), base);
 		if (call === null) continue;
-		const kind = mutationKind(call.subcommand, call.rest);
-		if (kind === null) continue;
 		const primary = call.repo === null ? null : primaryOfPath(call.repo);
+		const own = primary === null ? MAIN : requiredBranch(primary);
+		const kind = mutationKind(call.subcommand, call.rest, own);
+		if (kind === null) continue;
 		if (primary === null) {
 			// Unresolvable repo with a mutating verb: fail closed.
 			if (call.repo === null) scan.mutates = true;
 			continue;
 		}
 		scan.primary ??= primary;
-		if (kind === "ff-only") scan.ffOnly ??= primary;
-		else scan.mutates = true;
+		if (kind === "ff-only") {
+			if (scan.ffOnly === null) {
+				scan.ffOnly = primary;
+				scan.ffBranch = ffTarget(call.subcommand, call.rest);
+			}
+		} else scan.mutates = true;
 	}
 	return scan;
 }
@@ -425,11 +512,11 @@ function gitCallOf(ctx: PredicateContext): GitCall | null {
 }
 
 /**
- * Is the repo on main? The walker's branch tracker answers when the
- * chain itself contains a checkout; otherwise one rev-parse probe
- * decides. Anything unresolvable is "not on main" (fail closed).
+ * The branch the repo is on. The walker's branch tracker answers when
+ * the chain itself contains a checkout; otherwise one rev-parse probe
+ * decides. Anything unresolvable is null (fail closed).
  */
-async function isOnMain(ctx: PredicateContext, repo: string): Promise<boolean> {
+async function currentBranch(ctx: PredicateContext, repo: string): Promise<string | null> {
 	const tracked = ctx.walkerState?.branch;
 	if (
 		typeof tracked === "string" &&
@@ -437,7 +524,7 @@ async function isOnMain(ctx: PredicateContext, repo: string): Promise<boolean> {
 		tracked !== "unknown" &&
 		tracked !== NO_CHECKOUT_IN_CHAIN
 	) {
-		return tracked === MAIN;
+		return tracked;
 	}
 	try {
 		const result = await ctx.exec(
@@ -445,11 +532,28 @@ async function isOnMain(ctx: PredicateContext, repo: string): Promise<boolean> {
 			["-C", repo, "rev-parse", "--abbrev-ref", "HEAD"],
 			{ timeoutMs: 5000 },
 		);
-		if (result.exitCode !== 0) return false;
-		return result.stdout.trim() === MAIN;
+		if (result.exitCode !== 0) return null;
+		return result.stdout.trim();
 	} catch {
-		return false;
+		return null;
 	}
+}
+
+/**
+ * Is a fast-forward to `target` (main, dev or CURRENT) allowed in this
+ * primary? Only while it is on its own branch (main for the main
+ * primary, dev for the dev primary), and only to that same branch.
+ */
+async function syncAllowed(
+	ctx: PredicateContext,
+	repo: string,
+	target: string | null,
+): Promise<boolean> {
+	if (target === null) return false;
+	const branch = await currentBranch(ctx, repo);
+	const own = requiredBranch(repo);
+	if (branch !== own) return false;
+	return target === CURRENT || target === own;
 }
 
 /** The `-c` payload of a shell-wrapper ref, or null when this ref is not one. */
@@ -489,20 +593,24 @@ export const primaryCheckoutGuardPlugin = {
 			if (wrapped !== null) {
 				if (wrapped.mutates) return true;
 				if (wrapped.ffOnly !== null) {
-					return (await isOnMain(ctx, wrapped.ffOnly)) ? false : true;
+					return (await syncAllowed(ctx, wrapped.ffOnly, wrapped.ffBranch)) ? false : true;
 				}
 				return false;
 			}
 			const call = gitCallOf(ctx);
 			if (call === null) return false;
-			const kind = mutationKind(call.subcommand, call.rest);
+			const primary = call.repo === null ? null : primaryOfPath(call.repo);
+			const own = primary === null ? MAIN : requiredBranch(primary);
+			const kind = mutationKind(call.subcommand, call.rest, own);
 			if (kind === null) return false;
 			// Unresolvable repo: fail closed (the walker's onUnknown policy
 			// turns this into a block).
 			if (call.repo === null) return "unknown";
-			const primary = primaryOfPath(call.repo);
 			if (primary === null) return false;
-			if (kind === "ff-only") return (await isOnMain(ctx, primary)) ? false : true;
+			if (kind === "ff-only") {
+				const target = ffTarget(call.subcommand, call.rest);
+				return (await syncAllowed(ctx, primary, target)) ? false : true;
+			}
 			return true;
 		},
 		writesPrimaryCheckout: (args: unknown, ctx: PredicateContext) => {
@@ -528,7 +636,7 @@ function reason(ctx: PredicateContext): string {
 		(ctx.tool === "bash" ? primaryOfCall(ctx) : primaryOfWrite(ctx)) ??
 		`${PRIMARY_ROOT}/pc-<name>`;
 	const name = primary.includes("/") ? basename(primary) : "pc-<name>";
-	return `the primary checkout stays on main: edit in a worktree (pc-wt new ${name} <slug> --branch <branch> places it at ${dirname(primary)}/${name}-<slug>). ${primary} is the primary checkout of ${name}: it is never edited, only fast-forwarded to origin/main after a merge (fetch, then merge --ff-only origin/main while it is on main). Create or reuse a worktree and do the work there.`;
+	return `the primary checkout stays on its branch (main, or dev for <name>-dev): edit in a worktree (pc-wt new ${name} <slug> --branch <branch> places it at ${dirname(primary)}/${name}-<slug>). ${primary} is the primary checkout of ${name}: it is never edited and never changes branch, only fast-forwarded (fetch, then merge --ff-only origin/main in the main primary, or merge --ff-only origin/dev in the dev primary ${name.endsWith(DEV_PRIMARY_SUFFIX) ? name : `${name}-dev`}). Day-mode trees come from the dev primary, night trees from the main one. Create or reuse a worktree and do the work there.`;
 }
 
 export const primaryCheckoutRules = [

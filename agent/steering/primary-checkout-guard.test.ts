@@ -17,7 +17,10 @@
 // shipped git-plugin rails probe the branch too — no test touches a repo.
 
 import assert from "node:assert/strict";
-import { before, describe, it } from "node:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, describe, it } from "node:test";
 import { loadSteeringConfig } from "@cad0p/pi-steering";
 import {
 	createRecordingHost,
@@ -28,19 +31,22 @@ import {
 } from "@cad0p/pi-steering/testing";
 import type { ExecResult } from "@earendil-works/pi-coding-agent";
 import {
-	isFfOnlyOriginMain,
-	isFfOnlyPull,
-	isMainSwitch,
+	CURRENT,
+	ffOnlyMergeTarget,
+	ffOnlyPullTarget,
+	isDevPrimary,
+	isOwnSwitch,
 	isPrimaryCheckout,
 	mutationKind,
 	parseGitCall,
 	primaryOfPath,
+	requiredBranch,
 } from "./primary-checkout-guard.ts";
 
 const RULE_GIT = "no-primary-checkout-git";
 const RULE_WRITE = "no-primary-checkout-write";
 const RULE_EDIT = "no-primary-checkout-edit";
-const MESSAGE = /the primary checkout stays on main: edit in a worktree/;
+const MESSAGE = /the primary checkout stays on its branch \(main, or dev for <name>-dev\): edit in a worktree/;
 
 const ROOT = "/home/pier/personal/github";
 const PRIMARY = `${ROOT}/pc-host`;
@@ -192,25 +198,70 @@ describe("primary-checkout guard — the matcher", () => {
 	});
 
 	it("classifies the switch forms", () => {
-		assert.equal(isMainSwitch(["main"]), true);
-		assert.equal(isMainSwitch(["-q", "main"]), true);
-		assert.equal(isMainSwitch(["feature/x"]), false);
-		assert.equal(isMainSwitch(["-b", "feature/x"]), false);
-		assert.equal(isMainSwitch(["-bmain"]), false);
-		assert.equal(isMainSwitch(["--detach", "main"]), false);
-		assert.equal(isMainSwitch(["--", "README.md"]), false);
-		assert.equal(isMainSwitch(["-"]), false);
+		assert.equal(isOwnSwitch(["main"]), true);
+		assert.equal(isOwnSwitch(["-q", "main"]), true);
+		assert.equal(isOwnSwitch(["feature/x"]), false);
+		assert.equal(isOwnSwitch(["-b", "feature/x"]), false);
+		assert.equal(isOwnSwitch(["-bmain"]), false);
+		assert.equal(isOwnSwitch(["--detach", "main"]), false);
+		assert.equal(isOwnSwitch(["--", "README.md"]), false);
+		assert.equal(isOwnSwitch(["-"]), false);
+		// the main primary never moves to dev; the dev primary never to main
+		assert.equal(isOwnSwitch(["dev"]), false);
+		assert.equal(isOwnSwitch(["dev"], "dev"), true);
+		assert.equal(isOwnSwitch(["main"], "dev"), false);
+		assert.equal(isOwnSwitch(["-b", "dev"], "dev"), false);
 	});
 
 	it("classifies the fast-forward forms", () => {
-		assert.equal(isFfOnlyOriginMain(["--ff-only", "origin/main"]), true);
-		assert.equal(isFfOnlyOriginMain(["origin/main"]), false);
-		assert.equal(isFfOnlyOriginMain(["--ff-only", "feature/x"]), false);
-		assert.equal(isFfOnlyPull(["--ff-only"]), true);
-		assert.equal(isFfOnlyPull(["--ff-only", "origin"]), true);
-		assert.equal(isFfOnlyPull(["--ff-only", "origin", "main"]), true);
-		assert.equal(isFfOnlyPull(["--ff-only", "origin", "feature"]), false);
-		assert.equal(isFfOnlyPull([]), false);
+		assert.equal(ffOnlyMergeTarget(["--ff-only", "origin/main"]), "main");
+		assert.equal(ffOnlyMergeTarget(["--ff-only", "origin/dev"]), "dev");
+		assert.equal(ffOnlyMergeTarget(["origin/main"]), null);
+		assert.equal(ffOnlyMergeTarget(["--ff-only", "feature/x"]), null);
+		assert.equal(ffOnlyMergeTarget(["--ff-only", "origin/day/x"]), null);
+		assert.equal(ffOnlyPullTarget(["--ff-only"]), CURRENT);
+		assert.equal(ffOnlyPullTarget(["--ff-only", "origin"]), CURRENT);
+		assert.equal(ffOnlyPullTarget(["--ff-only", "origin", "main"]), "main");
+		assert.equal(ffOnlyPullTarget(["--ff-only", "origin", "dev"]), "dev");
+		assert.equal(ffOnlyPullTarget(["--ff-only", "origin", "feature"]), null);
+		assert.equal(ffOnlyPullTarget([]), null);
+	});
+
+	describe("the dev primary <name>-dev", () => {
+		const area = mkdtempSync(join(tmpdir(), "pcg-area-"));
+		const main = join(area, "pc-host");
+		const dev = join(area, "pc-host-dev");
+		const orphanDev = join(area, "pc-nomain-dev");
+		const wt = join(area, "pc-host-lens");
+		mkdirSync(join(main, ".git"), { recursive: true });
+		mkdirSync(dev);
+		writeFileSync(join(dev, ".git"), `gitdir: ${main}/.git/worktrees/pc-host-dev\n`);
+		mkdirSync(orphanDev);
+		writeFileSync(join(orphanDev, ".git"), "gitdir: /nowhere\n");
+		mkdirSync(wt);
+		writeFileSync(join(wt, ".git"), `gitdir: ${main}/.git/worktrees/pc-host-lens\n`);
+		after(() => rmSync(area, { recursive: true, force: true }));
+
+		it("is a linked worktree beside a main primary", () => {
+			assert.equal(isDevPrimary(dev), true);
+			assert.equal(isPrimaryCheckout(dev), false);
+			assert.equal(isDevPrimary(main), false);
+			assert.equal(isDevPrimary(wt), false);
+			assert.equal(isDevPrimary(orphanDev), false, "no main primary beside it");
+			assert.equal(isDevPrimary(join(area, "pc-missing-dev")), false);
+		});
+
+		it("owns dev, the main primary owns main", () => {
+			assert.equal(requiredBranch(dev), "dev");
+			assert.equal(requiredBranch(main), "main");
+		});
+
+		it("classifies its switch and sync against dev", () => {
+			assert.equal(mutationKind("switch", ["dev"], "dev"), null);
+			assert.equal(mutationKind("switch", ["main"], "dev"), "mutation");
+			assert.equal(mutationKind("merge", ["--ff-only", "origin/dev"], "dev"), "ff-only");
+			assert.equal(mutationKind("commit", [], "dev"), "mutation");
+		});
 	});
 
 	it("classifies the mutating verbs", () => {
