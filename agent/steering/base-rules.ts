@@ -481,7 +481,7 @@ export type HelperSubcommandProbe =
  *
  * A helper that is THERE and cannot be read is NOT an answer. The read is
  * bounded by core's default cap (1 MiB, through safe-read.ts) and the helper
- * grows in a repo that churns: it was 893,640 bytes — 87% of the cap — at
+ * grows in a repo that churns: it was 893,640 bytes — 85% of the cap — at
  * pc-host 090e65bb on 2026-11-29, before the same-day trim to 693,477. The
  * old `catch { return false }` reported such a file as "this helper has no
  * subcommand", which silently forked the round definition (postedLensRounds

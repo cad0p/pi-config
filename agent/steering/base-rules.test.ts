@@ -281,7 +281,7 @@ describe("base-rules — R4, one round definition (the helper's count)", () => {
 describe("base-rules — an unreadable merge helper refuses, it never reads as 'no subcommand'", () => {
 	// The helper is read, never executed, on pi's main thread and under core's
 	// default read cap (1 MiB, safe-read.ts). It grows in pc-host: 893,640 bytes
-	// at 090e65bb on 2026-11-29 was 87% of that cap before the same-day trim to
+	// at 090e65bb on 2026-11-29 was 85% of that cap before the same-day trim to
 	// 693,477, and it is 762,534 on main today. The old `catch { return false }`
 	// answered "this helper has no rounds arm" for a file it could not read,
 	// which silently forked the round definition (postedLensRounds would count
