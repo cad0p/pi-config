@@ -236,6 +236,9 @@ import githubPlugin from "@cad0p/pi-steering-github";
 import { devShmGuardPlugin, devShmRules } from "./dev-shm-guard.ts";
 import { browserWindowGuardPlugin, browserWindowRules } from "./browser-window-guard.ts";
 import { dayPrBaseGuardPlugin, dayPrBaseRules } from "./day-pr-base-guard.ts";
+// Day-mode overlap: a day PR that changes files another live day item also changes is refused
+// before create and before merge (pc-host tools/pc-overlap.sh; incident 2026-12-09).
+import { overlapGuardPlugin, overlapGuardRules } from "./overlap-guard.ts";
 import { sharedTmpGuardPlugin, sharedTmpRules } from "./shared-tmp-guard.ts";
 import { refWriteGuardPlugin, refWriteGuardRules } from "./ref-write-guard.ts";
 import { gitIdentityGuardPlugin, gitIdentityRules } from "./git-identity-guard.ts";
@@ -474,6 +477,7 @@ export default defineConfig({
 		devShmGuardPlugin,
 		browserWindowGuardPlugin,
 		dayPrBaseGuardPlugin,
+		overlapGuardPlugin,
 		sharedTmpGuardPlugin,
 		refWriteGuardPlugin,
 		gitIdentityGuardPlugin,
@@ -574,6 +578,7 @@ export default defineConfig({
 		...devShmRules,
 		...browserWindowRules,
 		...dayPrBaseRules,
+		...overlapGuardRules,
 		...sharedTmpRules,
 		...refWriteGuardRules,
 		...gitIdentityRules,

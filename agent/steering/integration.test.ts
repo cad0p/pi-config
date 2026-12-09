@@ -302,6 +302,9 @@ describe("global config — shape", () => {
 			"browser-window-guard",
 			// Owner workflow 2026-12-07, incident 2026-12-08 (pc-tenant #915/#917): a day/* branch never PRs into main.
 			"day-pr-base-guard",
+			// Incident 2026-12-09: three day lanes edited /signup/enroll in parallel; the gate lives in
+			// pc-host tools/pc-overlap.sh and refuses a real file overlap (overlap-guard.ts).
+			"overlap-guard",
 			"shared-tmp-guard",
 			"ref-write-guard",
 			"git-identity-guard",
