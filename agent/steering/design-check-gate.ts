@@ -739,12 +739,21 @@ function writeBlockReason(write: BriefWrite): string | null {
 	if (header.kind === "lens") {
 		const greenRuns = greenRunValues(content);
 		const builderSha = builderRunOnSha(header.greenRun, greenRuns);
-		if (builderSha !== null && helperHasRounds() && helperHasRoundsHave()) {
-			const have = roundsList(header.pr ?? "", { have: builderSha });
-			if (!have.ok) {
-				return `the builder run on ${builderSha} could not be made readable in the PR's clone (${have.err}); a lens round reads the tree that run measured, so the brief is refused (fail closed)`;
+		if (builderSha !== null) {
+			// A helper that is PRESENT but unreadable refuses here rather than
+			// answering "no --have": the silent skip is what an over-cap helper
+			// used to look like (base-rules.ts, helperRead).
+			const carriesRounds = helperHasRounds();
+			if (!carriesRounds.ok) return carriesRounds.err;
+			const carriesHave = helperHasRoundsHave();
+			if (!carriesHave.ok) return carriesHave.err;
+			if (carriesRounds.has && carriesHave.has) {
+				const have = roundsList(header.pr ?? "", { have: builderSha });
+				if (!have.ok) {
+					return `the builder run on ${builderSha} could not be made readable in the PR's clone (${have.err}); a lens round reads the tree that run measured, so the brief is refused (fail closed)`;
+				}
+				prefetchedRounds = { ok: true, count: have.heads.length };
 			}
-			prefetchedRounds = { ok: true, count: have.heads.length };
 		}
 		const lens = lensHeadRefusal(header.head, header.greenRun, header.pr, {
 			absorbOf,

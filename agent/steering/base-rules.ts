@@ -462,23 +462,64 @@ export function roundsCount(
 }
 
 /**
+ * A helper subcommand probe: the answer, or the read that could not give one.
+ *
+ * `has: false` is an ANSWER ("this helper has no such arm, keep today's
+ * behaviour"); `ok: false` is a read that failed, and every caller must refuse
+ * the brief naming `err` instead of reading it as `has: false`.
+ */
+export type HelperSubcommandProbe =
+	| { ok: true; has: boolean }
+	| { ok: false; err: string };
+
+/**
+ * Read the helper and answer whether `arm` — one dispatch case — is in it.
+ *
+ * An ABSENT helper is an answer: no operator clone on this machine means no
+ * arm to find, and the pre-#730 fallback (count the PR's own comments) or the
+ * pre-#1968 one (fetch nothing) is exactly what should happen.
+ *
+ * A helper that is THERE and cannot be read is NOT an answer. The read is
+ * bounded by core's default cap (1 MiB, through safe-read.ts) and the helper
+ * grows in a repo that churns: it was 893,640 bytes — 87% of the cap — at
+ * pc-host 090e65bb on 2026-11-29, before the same-day trim to 693,477. The
+ * old `catch { return false }` reported such a file as "this helper has no
+ * subcommand", which silently forked the round definition (postedLensRounds
+ * would count comments) or skipped the design-check gate's builder prefetch.
+ * Fail closed instead, naming the path, the size and the cap — those last two
+ * are safe-read's own words, so the message cannot drift from the limit.
+ */
+function helperRead(arm: RegExp, name: string): HelperSubcommandProbe {
+	const path = mergeHelper();
+	if (!existsSync(path)) return { ok: true, has: false };
+	let text: string;
+	try {
+		text = readRegularFile(path);
+	} catch (err) {
+		const why = err instanceof Error ? err.message : String(err);
+		return {
+			ok: false,
+			err:
+				`the merge helper ${path} cannot be read, so whether it carries the ${name} subcommand is unknown: ${why}. ` +
+				`Refusing rather than answering "no ${name}": a helper over the read cap makes the round count unprovable, not absent. ` +
+				`If it legitimately needs more than the default, pass maxBytes at this call site — do not raise the shared limit.`,
+		};
+	}
+	return { ok: true, has: arm.test(text) };
+}
+
+/**
  * Whether the operator clone's merge helper carries the read-only `rounds`
  * subcommand (pc-host #730): its dispatch case at the bottom of
  * tools/merge-pr.sh. The file is read, never executed, so a helper without
  * the subcommand is an answer ("count the comments instead"), not an error.
  * PI_H4_HELPER_ROUNDS=1|0 forces the answer for the suite and a dry run.
  */
-export function helperHasRounds(): boolean {
+export function helperHasRounds(): HelperSubcommandProbe {
 	const forced = process.env.PI_H4_HELPER_ROUNDS;
-	if (forced === "1") return true;
-	if (forced === "0") return false;
-	let text: string;
-	try {
-		text = readRegularFile(mergeHelper());
-	} catch {
-		return false;
-	}
-	return /^[ \t]*rounds\)/m.test(text);
+	if (forced === "1") return { ok: true, has: true };
+	if (forced === "0") return { ok: true, has: false };
+	return helperRead(/^[ \t]*rounds\)/m, "rounds");
 }
 
 /**
@@ -489,17 +530,11 @@ export function helperHasRounds(): boolean {
  * lets this half be committed before the helper that ships the flag.
  * PI_H4_HELPER_ROUNDS_HAVE=1|0 forces the answer for the suite and a dry run.
  */
-export function helperHasRoundsHave(): boolean {
+export function helperHasRoundsHave(): HelperSubcommandProbe {
 	const forced = process.env.PI_H4_HELPER_ROUNDS_HAVE;
-	if (forced === "1") return true;
-	if (forced === "0") return false;
-	let text: string;
-	try {
-		text = readRegularFile(mergeHelper());
-	} catch {
-		return false;
-	}
-	return /^[ \t]*--have\)/m.test(text);
+	if (forced === "1") return { ok: true, has: true };
+	if (forced === "0") return { ok: true, has: false };
+	return helperRead(/^[ \t]*--have\)/m, "--have");
 }
 
 /**
@@ -656,12 +691,15 @@ export function postedLensHeads(
  * When the operator clone's helper carries the `rounds` subcommand (#730)
  * its list is the answer - the helper and the merge script share one
  * definition - otherwise the PR's own comments are counted here with that
- * same first-line shape. A read that fails is an error (fail closed).
+ * same first-line shape. A read that fails is an error (fail closed): an
+ * over-cap or unreadable helper refuses here, it does not fork the count.
  */
 export function postedLensRounds(
 	ref: string,
 ): { ok: true; heads: string[] } | { ok: false; err: string } {
-	if (helperHasRounds()) return roundsList(ref);
+	const probe = helperHasRounds();
+	if (!probe.ok) return probe;
+	if (probe.has) return roundsList(ref);
 	const posted = postedLensHeads(ref);
 	return posted.ok ? { ok: true, heads: posted.heads } : posted;
 }

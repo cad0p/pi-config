@@ -38,7 +38,13 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { expectAllows, expectBlocks, loadHarness } from "@cad0p/pi-steering/testing";
 import config from "./index.ts";
-import { SOURCE_INVARIANT_ASK, sourceInvariantRefusal } from "./base-rules.ts";
+import {
+	helperHasRounds,
+	helperHasRoundsHave,
+	postedLensRounds,
+	SOURCE_INVARIANT_ASK,
+	sourceInvariantRefusal,
+} from "./base-rules.ts";
 import { splitRestartRecordPath } from "./split-restart.ts";
 import {
 	BLOCKING_HUNKS_ASK,
@@ -268,6 +274,81 @@ describe("base-rules — R4, one round definition (the helper's count)", () => {
 			harness,
 			{ write: { path: brief("p1-r1-lens.md"), content: greenLens(1) }, cwd: "/tmp" },
 			{ rule: "design-check-gate", reason: /the round count of cad0p\/pc-host#650 could not be read/ },
+		);
+	});
+});
+
+describe("base-rules — an unreadable merge helper refuses, it never reads as 'no subcommand'", () => {
+	// The helper is read, never executed, on pi's main thread and under core's
+	// default read cap (1 MiB, safe-read.ts). It grows in pc-host: 893,640 bytes
+	// at 090e65bb on 2026-11-29 was 87% of that cap before the same-day trim to
+	// 693,477, and it is 762,534 on main today. The old `catch { return false }`
+	// answered "this helper has no rounds arm" for a file it could not read,
+	// which silently forked the round definition (postedLensRounds would count
+	// the PR's comments instead) and skipped the gate's builder prefetch.
+	//
+	// The rule the two probes now hold: an ABSENT helper is an answer (no
+	// operator clone = count the comments), a helper that is there and
+	// unreadable is a refusal naming the path, the size and the cap.
+
+	/** A helper that carries both arms but sits over the default read cap. */
+	function overCapHelper(): string {
+		const path = join(stubs, "merge-pr.sh");
+		writeFileSync(
+			path,
+			[
+				'case "$1" in',
+				"  rounds) shift ;;",
+				"  --have) shift ;;",
+				"esac",
+				"",
+			].join("\n") + "#".repeat(1024 * 1024),
+		);
+		process.env.PI_H4_MERGE_HELPER = path;
+		return path;
+	}
+
+	it("postedLensRounds refuses, naming the path, the size and the cap", () => {
+		const path = overCapHelper();
+		const count = postedLensRounds(PR);
+		assert.equal(count.ok, false);
+		const err = count.ok ? "" : count.err;
+		assert.ok(err.includes(path), `the refusal must name the helper: ${err}`);
+		assert.match(err, /over the 1048576-byte read limit/);
+		assert.match(err, /whether it carries the rounds subcommand is unknown/);
+	});
+
+	it("the --have probe refuses the same way instead of skipping the prefetch", () => {
+		const path = overCapHelper();
+		const probe = helperHasRoundsHave();
+		assert.equal(probe.ok, false);
+		const err = probe.ok ? "" : probe.err;
+		assert.ok(err.includes(path), `the refusal must name the helper: ${err}`);
+		assert.match(err, /over the 1048576-byte read limit/);
+		assert.match(err, /whether it carries the --have subcommand is unknown/);
+	});
+
+	it("still answers 'no subcommand' when the helper is not installed at all", () => {
+		process.env.PI_H4_MERGE_HELPER = join(stubs, "absent", "merge-pr.sh");
+		assert.deepEqual(helperHasRounds(), { ok: true, has: false });
+		assert.deepEqual(helperHasRoundsHave(), { ok: true, has: false });
+	});
+
+	it("refuses a builder-run lens brief rather than skipping the prefetch", async () => {
+		overCapHelper();
+		const path = mluxRemoteSummary(state);
+		await expectBlocks(
+			harness,
+			{
+				write: {
+					path: brief("p1-over-cap-lens.md"),
+					content: lensHeader(1, `head: ${LENS_HEAD}\ngreen-run: ${path}\n`),
+				},
+				cwd: "/tmp",
+			},
+			// The gate asks the `rounds` arm first, so that is the arm its refusal
+			// names; the `--have` arm's own refusal is pinned by the unit test above.
+			{ rule: "design-check-gate", reason: /cannot be read, so whether it carries the rounds subcommand is unknown/ },
 		);
 	});
 });
