@@ -25,24 +25,31 @@ execFileSync("git", ["init", "-q", clone]);
 execFileSync("git", ["-C", clone, "remote", "add", "origin", "https://github.com/cad0p/pc-host.git"]);
 
 const readers = new Set<string>();
+/** Frames that are the safe-read plumbing, not the rule-side reader. */
+const PLUMBING = /^(read-regular-file\.[jt]s|safe-read\.ts|context\.[jt]s):/;
+function record(p: unknown): void {
+	if (String(p) !== fifo) return;
+	const frames = (new Error().stack ?? "").split("\n").slice(3).map(frameName);
+	readers.add(frames.find((f) => f !== "" && !PLUMBING.test(f) && !f.startsWith("node:")) ?? "unknown");
+}
 for (const name of ["openSync", "readFileSync"] as const) {
 	const orig = fs[name] as (...args: unknown[]) => unknown;
 	(fs as unknown as Record<string, unknown>)[name] = function (this: unknown, p: unknown, ...rest: unknown[]) {
-		if (String(p) === fifo) {
-			const stack = new Error().stack ?? "";
-			const own = frameName(stack, 2);
-			readers.add(own.endsWith(":readRegularFile") ? frameName(stack, 3) : own);
-		}
+		record(p);
 		return orig.call(this, p, ...rest);
 	};
 }
+const origOpen = fs.promises.open;
+fs.promises.open = function (this: unknown, p: Parameters<typeof origOpen>[0], ...rest: unknown[]) {
+	record(p);
+	return (origOpen as (...args: unknown[]) => ReturnType<typeof origOpen>).call(this, p, ...rest);
+} as typeof origOpen;
 syncBuiltinESMExports();
 
-/** `<file>:<function>` of one stack frame (safe-read's caller when the read went through it). */
-function frameName(stack: string, index: number): string {
-	const frame = stack.split("\n")[index] ?? "";
-	const m = /at (?:async )?([\w$.]+) \(.*\/([^/]+?):\d+:\d+\)/.exec(frame);
-	return m ? `${m[2]}:${m[1]}` : frame.trim();
+/** `<file>:<function>` of one stack frame line, or "" when it has no file/function. */
+function frameName(frame: string): string {
+	const m = /at (?:async )?([\w$.<>]+) \(.*\/([^/]+?):\d+:\d+\)/.exec(frame);
+	return m ? `${m[2]}:${m[1]}` : "";
 }
 
 const { expectAllows, loadHarness } = await import("@cad0p/pi-steering/testing");

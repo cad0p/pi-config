@@ -1,41 +1,31 @@
 /**
  * Read a path a tool call names, without ever blocking the pi process.
  *
- * Steering rules run synchronously on pi's main thread, inside the same
- * process as the TUI and every in-process subagent. A rule that calls
- * `readFileSync` on a path taken from a command (`--body-file`, `-F
- * body=@`, `--input`, a brief's green-run path, an edited file) hands
- * the agent a way to freeze all of pi: `/dev/stdin` (and `/dev/fd/0`,
- * `/proc/self/fd/0`, `/dev/tty`) is pi's own raw-mode terminal, where
- * a read-to-EOF never returns, and a FIFO with no writer blocks in
- * `open` itself. Both happened on 2026-12-08/09: `gh … --body-file
- * /dev/stdin <<EOF` froze the pc-tenant session twice.
+ * Thin wrapper over pi-steering core's `readRegularFile` (S4: rules never
+ * block pi's main thread — cad0p/pi-steering#133). Core opens
+ * O_NONBLOCK|O_NOCTTY, fstats the descriptor and reads only a regular file,
+ * so `/dev/stdin` (pi's raw-mode terminal), `/dev/fd/0`, `/dev/tty` and a
+ * writer-less FIFO throw instead of freezing pi — the 2026-12-08/09
+ * pc-tenant freezes (`gh … --body-file /dev/stdin <<EOF`).
  *
- * So: open non-blocking (a FIFO opens at once instead of waiting for a
- * writer), `fstat` the opened descriptor (no stat/open race, symlinks
- * already followed) and read only a regular file. Anything else throws,
- * which every caller already treats as "unreadable".
+ * The one local difference is the size cap: core defaults to 1 MiB, and
+ * these rules read files that legitimately approach it (pc-host's
+ * tools/merge-pr.sh was 762 KB on 2026-12-09), so the local cap is 16 MiB.
  */
-import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
+import {
+	readRegularFile as coreReadRegularFile,
+	readRegularFileOrNull as coreReadRegularFileOrNull,
+} from "@cad0p/pi-steering";
 
-/** The contents of a regular file; throws for anything else (device, FIFO, socket, directory). */
+/** Size cap for the files local rules read (core's default is 1 MiB). */
+export const LOCAL_MAX_FILE_BYTES = 16 * 1024 * 1024;
+
+/** The contents of a regular file; throws for anything else (device, FIFO, socket, directory, too large). */
 export function readRegularFile(path: string): string {
-	const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY);
-	try {
-		if (!fstatSync(fd).isFile()) {
-			throw new Error(`${path} is not a regular file; steering reads only regular files`);
-		}
-		return readFileSync(fd, "utf8");
-	} finally {
-		closeSync(fd);
-	}
+	return coreReadRegularFile(path, { maxBytes: LOCAL_MAX_FILE_BYTES });
 }
 
 /** {@link readRegularFile}, or null when the path cannot be read as a regular file. */
 export function readRegularFileOrNull(path: string): string | null {
-	try {
-		return readRegularFile(path);
-	} catch {
-		return null;
-	}
+	return coreReadRegularFileOrNull(path, { maxBytes: LOCAL_MAX_FILE_BYTES });
 }
