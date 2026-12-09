@@ -21,8 +21,8 @@ importers:
         specifier: 0.1.5-20261020.7
         version: 0.1.5-20261020.7
       '@cad0p/pi-fallback-provider':
-        specifier: 0.2.0-20261203.1
-        version: 0.2.0-20261203.1
+        specifier: 0.2.0-20261209.0
+        version: 0.2.0-20261209.0
       '@cad0p/pi-heartbeat':
         specifier: 0.0.1-20261113.1
         version: 0.0.1-20261113.1
@@ -36,8 +36,8 @@ importers:
         specifier: 1.4.0-20261102.0
         version: 1.4.0-20261102.0
       '@cad0p/pi-steering':
-        specifier: 0.2.0-20261121.0
-        version: 0.2.0-20261121.0
+        specifier: 0.2.0-20261209.0
+        version: 0.2.0-20261209.0
       '@cad0p/pi-subagents-tintinweb':
         specifier: 0.22.0-20261208.14
         version: 0.22.0-20261208.14
@@ -107,8 +107,8 @@ packages:
       '@earendil-works/pi-ai': '*'
       '@earendil-works/pi-coding-agent': '*'
 
-  '@cad0p/pi-fallback-provider@0.2.0-20261203.1':
-    resolution: {integrity: sha512-T2sxZ9CLBxhrDuIeLwU19CJZ318N3NN8VAzSt11vG38j7UXCGWECtKsfumESlVsoh3fJdDOIln0TY2AbkvF+bA==}
+  '@cad0p/pi-fallback-provider@0.2.0-20261209.0':
+    resolution: {integrity: sha512-SKvwU2qTgR0RB4N6iWUJdPg79ro6ZQB1ny4XceIAbpnBhMvv7QCy/qzs7fPSt6a7mScn7EXbDrtF8aLsBpx3JQ==}
     engines: {node: '>=22.19.0'}
 
   '@cad0p/pi-heartbeat@0.0.1-20261113.1':
@@ -134,8 +134,8 @@ packages:
     resolution: {integrity: sha512-YQtcWpltIenRyFyoiK3BimI8SWYMiP5+7nN2+D09mwX+iQMlOcwQiW9rbHAtrhF1IpcyeNCyX8yWPHoKuxuvWw==}
     engines: {node: '>=22.19.0'}
 
-  '@cad0p/pi-steering@0.2.0-20261121.0':
-    resolution: {integrity: sha512-uoPzVSTfFMkCip4EnYO9DiFCSAamdnIk70CwdCmRY73Dg7xhq19WP3w2pettXqfS2hhpsBLyM4HoWqABEeUJ/g==}
+  '@cad0p/pi-steering@0.2.0-20261209.0':
+    resolution: {integrity: sha512-knW40YA9m43SnLZ9aNr7pPgpDisoHFvxeU2BNypiSJ5nO9s5y+t/ULlBXtkPlY0c71Z0B1+4xCZK6tt0NRMBUg==}
     engines: {node: '>=22.19.0'}
     hasBin: true
     peerDependencies:
@@ -332,7 +332,7 @@ snapshots:
 
   '@cad0p/pi-deepinfra-provider@0.1.5-20261020.7': {}
 
-  '@cad0p/pi-fallback-provider@0.2.0-20261203.1': {}
+  '@cad0p/pi-fallback-provider@0.2.0-20261209.0': {}
 
   '@cad0p/pi-heartbeat@0.0.1-20261113.1':
     dependencies:
@@ -348,7 +348,7 @@ snapshots:
 
   '@cad0p/pi-provider-umans@1.4.0-20261102.0': {}
 
-  '@cad0p/pi-steering@0.2.0-20261121.0':
+  '@cad0p/pi-steering@0.2.0-20261209.0':
     dependencies:
       '@cad0p/unbash-walker': 0.1.0-20260904.0
       jiti: 2.7.0
