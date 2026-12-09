@@ -636,7 +636,14 @@ function reason(ctx: PredicateContext): string {
 		(ctx.tool === "bash" ? primaryOfCall(ctx) : primaryOfWrite(ctx)) ??
 		`${PRIMARY_ROOT}/pc-<name>`;
 	const name = primary.includes("/") ? basename(primary) : "pc-<name>";
-	return `the primary checkout stays on its branch (main, or dev for <name>-dev): edit in a worktree (pc-wt new ${name} <slug> --branch <branch> places it at ${dirname(primary)}/${name}-<slug>). ${primary} is the primary checkout of ${name}: it is never edited and never changes branch, only fast-forwarded (fetch, then merge --ff-only origin/main in the main primary, or merge --ff-only origin/dev in the dev primary ${name.endsWith(DEV_PRIMARY_SUFFIX) ? name : `${name}-dev`}). Day-mode trees come from the dev primary, night trees from the main one. Create or reuse a worktree and do the work there.`;
+	// pc-wt takes the repo, never the dev primary's directory name: a dev
+	// primary <name>-dev points at `pc-wt new <name> ... --from origin/dev`.
+	const dev = primary.includes("/") && isDevPrimary(primary);
+	const repo = dev ? name.slice(0, -DEV_PRIMARY_SUFFIX.length) : name;
+	const wt = dev
+		? `pc-wt new ${repo} <slug> --branch day/<slug> --from origin/dev`
+		: `pc-wt new ${repo} <slug> --branch <branch>`;
+	return `the primary checkout stays on its branch (main, or dev for <name>-dev): edit in a worktree (${wt} places it at ${dirname(primary)}/${repo}-<slug>). ${primary} is the primary checkout of ${repo}${dev ? " (its dev primary)" : ""}: it is never edited and never changes branch, only fast-forwarded (fetch, then merge --ff-only origin/main in the main primary, or merge --ff-only origin/dev in the dev primary ${name.endsWith(DEV_PRIMARY_SUFFIX) ? name : `${name}-dev`}). Day-mode trees come from the dev primary, night trees from the main one. Create or reuse a worktree and do the work there.`;
 }
 
 export const primaryCheckoutRules = [
