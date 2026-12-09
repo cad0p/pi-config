@@ -33,6 +33,21 @@ describe("readRegularFile", () => {
 		}
 	});
 
+	it("takes core's default 1 MiB cap, with no local override", () => {
+		const dir = mkdtempSync(join(tmpdir(), "safe-read-"));
+		try {
+			const under = join(dir, "under.md");
+			writeFileSync(under, "x".repeat(1024 * 1024));
+			assert.equal(readRegularFile(under).length, 1024 * 1024);
+			const over = join(dir, "over.md");
+			writeFileSync(over, "x".repeat(1024 * 1024 + 1));
+			assert.throws(() => readRegularFile(over), /over the 1048576-byte read limit/);
+			assert.equal(readRegularFileOrNull(over), null);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
 	it("refuses a FIFO with no writer at once instead of blocking", () => {
 		const dir = mkdtempSync(join(tmpdir(), "safe-read-"));
 		try {
