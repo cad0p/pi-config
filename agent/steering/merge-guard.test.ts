@@ -23,6 +23,12 @@
 
 // FIRST: pin the loader to THIS config, whatever $HOME says.
 import "./test-config.ts";
+// SECOND: the fixture home. The kernel rail is located from $HOME (a day-lane
+// `tools/kernel-block.sh` in pc-host-dev first, then pc-host), so the fixture
+// home is what decides whether the guard sees a rail at all. Without it the
+// real checkouts would answer, and every day-mode case below would run against
+// the machine's own copy.
+import "./test-home.ts";
 
 import assert from "node:assert/strict";
 import { before, describe, it } from "node:test";
@@ -35,6 +41,9 @@ import {
 	mockExtensionContext,
 } from "@cad0p/pi-steering/testing";
 import type { ExecResult } from "@earendil-works/pi-coding-agent";
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { HOME } from "./test-home.ts";
 
 const RULE = "agents-do-not-merge-directly";
 const MESSAGE = /merge through tools\/merge-pr\.sh/;
@@ -85,6 +94,14 @@ interface GitState {
 	 * input every pre-existing case rides on.
 	 */
 	prBase?: string | ((pr: string, repo: string) => string | undefined);
+	/**
+	 * The kernel rail (`tools/kernel-block.sh` in the fixture home): `allow`
+	 * writes a script that exits 0, `block` one that exits 1 (its own refusal),
+	 * `error` one that exits 2 (a fail-closed refusal). Unset → no script, which
+	 * is "the rail is not installed on this machine". The script is never really
+	 * run: exec is stubbed below, and its answer is the state.
+	 */
+	kernelRail?: "allow" | "block" | "error";
 }
 
 /**
@@ -112,6 +129,15 @@ function host(state: GitState = {}) {
 	});
 	const fail: ExecResult = { stdout: "", stderr: "", code: 1, killed: false };
 	const isPublic = (full: string) => publicRepos.has(full.toLowerCase());
+	// The rail the guard locates: one fixture copy, written for this state only.
+	const railDir = join(HOME, "personal", "github", "pc-host-dev", "tools");
+	const railPath = join(railDir, "kernel-block.sh");
+	rmSync(railPath, { force: true });
+	if (state.kernelRail !== undefined) {
+		mkdirSync(railDir, { recursive: true });
+		writeFileSync(railPath, "#!/usr/bin/env bash\nexit 0\n");
+		chmodSync(railPath, 0o755);
+	}
 	return createRecordingHost({
 		exec: (cmd, args) => {
 			if (
@@ -144,6 +170,12 @@ function host(state: GitState = {}) {
 					return Promise.resolve(ok(state.branchRemote ?? "origin"));
 				}
 				return Promise.resolve(fail);
+			}
+			// The kernel rail: `bash <rail> <owner>/<repo> <pr>`.
+			if (cmd === "bash" && args[0] === railPath) {
+				const code =
+					state.kernelRail === "allow" ? 0 : state.kernelRail === "block" ? 1 : 2;
+				return Promise.resolve({ stdout: "", stderr: "", code, killed: false });
 			}
 			if (cmd === "gh" && state.lookupFails !== true) {
 				// The named-repo probe: `gh api repos/<o>/<r> --jq .private`.
@@ -249,6 +281,18 @@ async function ghCalls(
 	await firedRule(command, state, h);
 	return h.execCalls
 		.filter((c) => c.cmd === "gh")
+		.map((c) => c.args.join(" "));
+}
+
+/** The `bash` exec calls one evaluation made (the kernel rail), args joined. */
+async function bashCalls(
+	command: string,
+	state: GitState,
+): Promise<string[]> {
+	const h = host(state);
+	await firedRule(command, state, h);
+	return h.execCalls
+		.filter((c) => c.cmd === "bash")
 		.map((c) => c.args.join(" "));
 }
 
@@ -931,5 +975,66 @@ describe("merge guard — day mode: the PR base is exactly 'dev'", () => {
 			prBase: "main",
 		});
 		assert.equal(rule, "pr-merge-needs-closing-keywords");
+	});
+});
+
+describe("merge guard — day mode: the kernel rail gates the dev merge", () => {
+	// Owner decisions E3=b/E5 (2026-12-09, cad0p/pc-renovate#133): the day-mode
+	// merge never reaches pc-host's helper, so it calls the helper's own
+	// tools/kernel-block.sh. A block there refuses the merge; an absent script is
+	// not a refusal (the rail is not installed), and a failed call is.
+	it("allows the dev merge when the rail allows it", async () => {
+		await allowed("gh pr merge 818 --squash", {
+			prBase: "dev",
+			kernelRail: "allow",
+		});
+	});
+
+	it("blocks the dev merge when the rail refuses it (an open kernel PR)", async () => {
+		await blocked("gh pr merge 818 --squash", {
+			prBase: "dev",
+			kernelRail: "block",
+		});
+	});
+
+	it("blocks the dev merge when the rail fails closed", async () => {
+		await blocked("gh pr merge 818 --admin --squash", {
+			prBase: "dev",
+			kernelRail: "error",
+		});
+	});
+
+	it("allows the dev merge when no rail is installed on this machine", async () => {
+		await allowed("gh pr merge 818 --squash", { prBase: "dev" });
+	});
+
+	it("does not consult the rail for a main-base PR (the refusal already stands)", async () => {
+		const calls = await ghCalls("gh pr merge 818 --squash", {
+			prBase: "main",
+			kernelRail: "allow",
+		});
+		assert.equal(
+			calls.filter((c) => c.startsWith("pr merge")).length,
+			0,
+			"no merge probe is made for a refused main-base merge",
+		);
+	});
+
+	it("does not consult the rail for the bare disarm (it merges nothing)", async () => {
+		await allowed("gh pr merge 818 --disable-auto", {
+			prBase: "dev",
+			kernelRail: "block",
+		});
+	});
+
+	it("runs the rail with the repo it resolved and the PR number", async () => {
+		const calls = await bashCalls("gh pr merge 818 --squash -R cad0p/pc-host", {
+			prBase: "dev",
+			kernelRail: "allow",
+		});
+		assert.equal(calls.length, 1);
+		const [railPath = ""] = (calls[0] ?? "").split(" ");
+		assert.equal(railPath.endsWith("/pc-host-dev/tools/kernel-block.sh"), true);
+		assert.deepEqual(calls[0]?.split(" ").slice(-2), ["cad0p/pc-host", "818"]);
 	});
 });

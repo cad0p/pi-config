@@ -37,7 +37,13 @@
  *     renovate pushes and `git/refs/heads/renovate/**` stay refused whatever
  *     the base is — none of them can name a base in the call;
  *   - the base answer is NEVER cached, so a PR retargeted to `main` cannot be
- *     overtaken by a stale allow (the visibility cache is not reused here).
+ *     overtaken by a stale allow (the visibility cache is not reused here);
+ *   - the KERNEL RAIL must allow it too (owner decisions E3=b/E5, 2026-12-09,
+ *     cad0p/pc-renovate#133): `<home>/personal/github/pc-host-dev/tools/
+ *     kernel-block.sh`, else the `pc-host` copy, run as
+ *     `kernel-block.sh <owner>/<repo> <n>` (60 s bound). A non-zero exit, a
+ *     timeout and a spawn error keep the refusal; a MISSING script does not —
+ *     that is "not installed on this machine", not "a kernel PR is open".
  * Day-mode exemptions are otherwise listed in ./dev-mode.ts; night mode
  * (`dev` -> `main`) keeps every rail in this file unchanged. The github
  * plugin's foreign-`-R` gate still applies: run the merge from the PR's own
@@ -123,6 +129,9 @@
  * any non-pi harness. The reconciler detects what this guard misses.
  */
 
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import type { PredicateContext, PredicateShape } from "@cad0p/pi-steering";
 import {
 	getBranch,
@@ -143,6 +152,14 @@ declare global {
 		 * fires".
 		 */
 		prBaseIsDev: PredicateShape<boolean>;
+		/**
+		 * `when.kernelRailAllows` — the kernel rail (pc-host
+		 * `tools/kernel-block.sh`) allows this merge: no open `kernel`-labelled
+		 * PR is blocking it, and, when this PR is that kernel PR, its soak is
+		 * satisfied. True when the rail is not installed or the command is not a
+		 * merge; false when the rail refuses or the call fails (fail closed).
+		 */
+		kernelRailAllows: PredicateShape<boolean>;
 	}
 }
 
@@ -179,6 +196,70 @@ const LOOKUP_TIMEOUT_MS = 5_000;
 
 /** Successful visibility answers are reused for a few minutes. */
 const VISIBILITY_TTL_MS = 3 * 60_000;
+
+/**
+ * KERNEL RAIL — the day-mode half of the kernel block (owner decisions E3=b and
+ * E5, 2026-12-09, cad0p/pc-renovate#133).
+ *
+ * pc-host's `tools/kernel-block.sh` is the ONE implementation: it refuses a
+ * merge while an open PR labelled `kernel` exists in that repo (merging the
+ * kernel PR itself is how the block clears, and only an owner-authored
+ * `kernel-unblock`/`security` PR naming it may bypass), and it applies the
+ * kernel PR's own soak (an ABI published in Ubuntu's `noble-security` pocket
+ * merges at once, anything else 24 h after the PR opened). This file calls those
+ * same bytes instead of restating the rule, because day mode merges a `dev`-base
+ * PR with `gh pr merge` and never reaches the helper: one implementation, two
+ * callers (E5).
+ *
+ * WHICH COPY: the day lane's primary first (`<home>/personal/github/pc-host-dev`),
+ * because a day-mode change to the rail is live there the same day, then the night
+ * primary (`<home>/personal/github/pc-host`). A MISSING script is not a refusal —
+ * it means the rail is not installed on this machine yet, and that is the same
+ * answer for every merge, so blocking would say "kernel PR" where the truth is
+ * "not installed". Every OTHER outcome refuses: a non-zero exit (the script's own
+ * fail-closed refusal), a timeout, a spawn error.
+ */
+const KERNEL_RAIL = "tools/kernel-block.sh";
+
+/** The rail curls an Ubuntu index; 5 s (the lookup bound) would be a false refusal. */
+const KERNEL_RAIL_TIMEOUT_MS = 60_000;
+
+/** The rail's path, day primary first, or null when this machine has neither. */
+export function kernelRailPath(): string | null {
+	const fromEnv = process.env.HOME;
+	const home = fromEnv !== undefined && fromEnv !== "" ? fromEnv : homedir();
+	for (const repo of ["pc-host-dev", "pc-host"]) {
+		const candidate = join(home, "personal", "github", repo, KERNEL_RAIL);
+		if (existsSync(candidate)) return candidate;
+	}
+	return null;
+}
+
+/**
+ * Does the kernel rail allow this `gh pr merge`? Inert (`true`) for every other
+ * command and for the bare disarm form, which merges nothing. Unresolvable
+ * inputs are `false`, so the exemption it guards does not fire.
+ */
+async function kernelRailAllows(ctx: PredicateContext): Promise<boolean> {
+	if (ctx.input.basename !== "gh") return true;
+	const p = ctx.command.positionals();
+	if (p[0] !== "pr" || p[1] !== "merge") return true;
+	if (isDisableAutoOnly(ctx)) return true;
+	const selector = p[2];
+	if (selector === undefined || !PR_NUMBER.test(selector)) return false;
+	const repo = await prTargetRepo(ctx);
+	if (repo === null) return false;
+	const rail = kernelRailPath();
+	if (rail === null) return true;
+	try {
+		const res = await ctx.exec("bash", [rail, repo, selector], {
+			timeoutMs: KERNEL_RAIL_TIMEOUT_MS,
+		});
+		return res.exitCode === 0;
+	} catch {
+		return false;
+	}
+}
 
 /** The ref's own text (basename + args), for the token patterns above. */
 function refText(ctx: PredicateContext): string {
@@ -766,6 +847,11 @@ export const mergeGuardPlugin = {
 			if (args !== true) return false;
 			return prBaseIsDev(ctx);
 		},
+		// The kernel rail, for the day-mode merge the helper never sees.
+		kernelRailAllows: async (args: unknown, ctx: PredicateContext) => {
+			if (args !== true) return true;
+			return kernelRailAllows(ctx);
+		},
 	},
 	// The github plugin merge-time rules (closing keyword, -R placement)
 	// police merges carrying a squash subject; a disarm merges nothing.
@@ -774,13 +860,16 @@ export const mergeGuardPlugin = {
 	exemptions: [
 		{ rule: "pr-merge-needs-closing-keywords", when: { isAutoDisarm: true } },
 		{ rule: "gh-repo-flag-before-subcommand", when: { isAutoDisarm: true } },
-		{ rule: "agents-do-not-merge-directly", when: { prBaseIsDev: true } },
+		{
+			rule: "agents-do-not-merge-directly",
+			when: { prBaseIsDev: true, kernelRailAllows: true },
+		},
 		{ rule: "pr-merge-needs-closing-keywords", when: { prBaseIsDev: true } },
 	],
 };
 
 const REASON =
-	"Agents do not merge directly in PRIVATE repos — merge through tools/merge-pr.sh (the sole merge path: it runs the local gate on the head, binds the merge record and performs the merge). This guard refuses gh pr merge in any form except the bare disarm gh pr merge <n> --disable-auto (alone, optionally with -R/--repo), the REST pulls/<n>/merge endpoint, the GraphQL mergePullRequest / enablePullRequestAutoMerge / mergeBranch mutations, a push to a renovate/** branch (explicit refspec, current branch or upstream), and writes to git/refs/heads/renovate/**. Public repos are not gated — merge them normally. Day mode: a gh pr merge <n> whose PR base is exactly 'dev' is allowed, flags included (the check is gh pr view <n> -R <repo> --json baseRefName, and any lookup failure keeps this refusal); a merge into main is never allowed. When the target repo's visibility cannot be resolved the guard fails closed (the repo is treated as private). The owner merges from their own terminal.";
+	"Agents do not merge directly in PRIVATE repos — merge through tools/merge-pr.sh (the sole merge path: it runs the local gate on the head, binds the merge record and performs the merge). This guard refuses gh pr merge in any form except the bare disarm gh pr merge <n> --disable-auto (alone, optionally with -R/--repo), the REST pulls/<n>/merge endpoint, the GraphQL mergePullRequest / enablePullRequestAutoMerge / mergeBranch mutations, a push to a renovate/** branch (explicit refspec, current branch or upstream), and writes to git/refs/heads/renovate/**. Public repos are not gated — merge them normally. Day mode: a gh pr merge <n> whose PR base is exactly 'dev' is allowed, flags included (the check is gh pr view <n> -R <repo> --json baseRefName, and any lookup failure keeps this refusal); a merge into main is never allowed, and a dev merge is refused while the kernel rail refuses it (pc-host tools/kernel-block.sh: an open PR labelled 'kernel' blocks every other merge, and the kernel PR itself waits for its soak — an ABI published in noble-security at once, anything else 24 h after it opened). When the target repo's visibility cannot be resolved the guard fails closed (the repo is treated as private). The owner merges from their own terminal.";
 
 export const mergeGuardRules = [
 	{
