@@ -18,6 +18,17 @@
  * dashboard. Every step was invisible to the rules below, which matched Linux binary names
  * only, and `open` - the macOS xdg-open - was not a command they knew.
  *
+ * 2026-12-10 ~01:00Z, the design this file now serves (ADR Goldmine
+ * personal/github/pc-host/decisions/2026-12-10-agent-browser-default.md): Cloudflare Turnstile
+ * refused the headless probe's login POST, so ":9333 must be headless" became ":9333 is the
+ * AGENT BROWSER" - pc-host tools/verification-browser/agent-browser.sh, a HEADED Helium on a
+ * private headless wayland output (sway WLR_BACKENDS=headless: a systemd-run unit on alarm, a
+ * Docker Desktop container on the Mac), profile ~/.piercloud/agent-browser/profile. The intent is
+ * unchanged: no window on the owner's screen, no focus steal, none of his profiles. What changed
+ * is HOW: an agent never starts a headed browser by hand (still blocked below); it runs the
+ * launcher, whose headed browser has no route to the owner's display. Its owner-only half,
+ * `agent-browser.sh view` (and wayvnc itself), is refused to agents: watching is Pier's.
+ *
  * Blocked: launching a browser binary without a --headless flag; xdg-open (hands a URL to the
  * owner's default browser); piercloud-browser (the headed scratchpad launcher); the macOS app
  * bundles, `open` and `osascript` spellings of the same act; and every command or written
@@ -32,7 +43,11 @@
  */
 
 import type { PredicateShape } from "@cad0p/pi-steering";
+import { join } from "node:path";
 import { BROWSER_PROFILE, HOME } from "./home.ts";
+
+/** The agent browser's profile on this machine (agent-browser.sh, both OSes). */
+export const AGENT_BROWSER_PROFILE = join(HOME, ".piercloud", "agent-browser", "profile");
 
 declare global {
 	interface PiSteeringPredicates {
@@ -46,6 +61,8 @@ declare global {
 		ownerBrowserProfile: PredicateShape<boolean>;
 		/** A write/edit that would create one. */
 		ownerBrowserProfileWrite: PredicateShape<boolean>;
+		/** `agent-browser.sh view`: the owner-only VNC view of the agent browser. */
+		agentBrowserView: PredicateShape<boolean>;
 	}
 }
 
@@ -91,6 +108,9 @@ export const SHARED_CDP_PROFILES = [
 	"$HOME/.piercloud/verification-browser/helium-profile",
 	BROWSER_PROFILE,
 	"/data/tmp/helium-trust-profile",
+	// The agent browser (2026-12-10): the profile agent-browser.sh binds to :9333 on both OSes.
+	"$HOME/.piercloud/agent-browser/profile",
+	AGENT_BROWSER_PROFILE,
 ] as const;
 
 /** The ports the launcher allocates to a lane that needs its own profile (pc-host #2441). */
@@ -165,11 +185,19 @@ export const OWNER_BROWSER_PROFILE_DIRS: readonly string[] = [
 	"library/application support/microsoft edge",
 	"library/application support/bravesoftware",
 	"library/cookies",
+	// alarm (Linux): the same browsers' XDG profiles. Pier's daily Helium there runs from
+	// ~/.config/net.imput.helium (measured 2026-12-10, its crashpad --database path).
+	".config/net.imput.helium",
+	".config/google-chrome",
+	".config/chromium",
+	".config/microsoft-edge",
+	".config/bravesoftware",
+	".mozilla/firefox",
 ];
 
 /** `<dir>` anywhere in a path, or the whole path ending at it (or at a glob off it). */
 const OWNER_PROFILE_RE =
-	/(^|\/)(library\/(application support\/(google\/chrome( canary)?|chromium|helium|microsoft edge|bravesoftware)|cookies))(\/|$|\*)/i;
+	/(^|\/)(library\/(application support\/(google\/chrome( canary)?|chromium|helium|microsoft edge|bravesoftware)|cookies)|\.config\/(net\.imput\.helium|google-chrome(-beta|-unstable)?|chromium|microsoft-edge(-beta|-dev)?|bravesoftware)|\.mozilla\/firefox)(\/|$|\*)/i;
 
 /** `NAME.app/Contents/MacOS/` -> `name`. Undefined when the text has no bundle path. */
 export function bundleAppName(text: string): string | undefined {
@@ -263,6 +291,15 @@ type Ctx = {
 	};
 };
 
+/**
+ * `agent-browser.sh view` (first positional word "view"). The launcher's other verbs - start,
+ * status, stop, build - are what an agent is meant to run.
+ */
+export function isAgentBrowserView(words: readonly string[]): boolean {
+	const first = words.map(stripQuotes).find((w) => w !== "" && !w.startsWith("-"));
+	return first === "view";
+}
+
 /** Commands whose words may name one of the owner's browser profiles. */
 export const OWNER_PROFILE_CONSUMERS = [
 	"cat",
@@ -348,6 +385,8 @@ export const browserWindowGuardPlugin = {
 			"piercloud-browser",
 			"open",
 			"osascript",
+			"agent-browser.sh",
+			"wayvnc",
 			...OWNER_PROFILE_CONSUMERS.filter((c) => !DECLARED_ELSEWHERE.has(c)),
 		].map((b) => [b, {}]),
 	),
@@ -380,6 +419,11 @@ export const browserWindowGuardPlugin = {
 			const flat = (ctx?.input?.command ?? "").replace(/\\/g, "");
 			return words.some((w) => isOwnerBrowserProfilePath(w)) || isOwnerBrowserProfilePath(flat);
 		},
+		agentBrowserView: (args: unknown, ctx: Ctx) => {
+			if (args !== true) return false;
+			const words = (ctx?.input?.args ?? []).map((w) => w?.value ?? w?.text ?? "");
+			return isAgentBrowserView(words);
+		},
 		ownerBrowserProfileWrite: (args: unknown, ctx: Ctx) => {
 			if (args !== true) return false;
 			const input = ctx?.input;
@@ -389,17 +433,28 @@ export const browserWindowGuardPlugin = {
 	},
 };
 
+const LAUNCHER =
+	"Start the AGENT BROWSER instead: pc-host tools/verification-browser/agent-browser.sh (no-op when CDP :9333 already answers; reuse it). It is a HEADED Helium on a private headless wayland output - a systemd-run unit with MemoryMax/CPUQuota/TasksMax/RuntimeMaxSec on alarm, a Docker Desktop container with --memory/--cpus/--pids-limit on the Mac - so bot walls (Cloudflare Turnstile) see a desktop browser while nothing reaches Pier's screen or takes focus; profile ~/.piercloud/agent-browser/profile, never one of his own. Drive it with tools/verification-browser/cdp.py; sign in with the *_login.py helpers, which read username/password/TOTP from Bitwarden (~/.bw-session) and never print them. A lane that needs its own profile: agent-browser.sh --port auto (9334..9400), then CDP_PORT for the drivers. Guide: Goldmine personal/github/pcad.it-infra/guides/2026-12-10-drive-a-dashboard-with-the-agent-browser.md.";
+
 const REASON =
-	"Never put a browser window on Pier's desktop (owner rule 2026-11-17, incident 2026-12-08). Start a headless browser through pc-host tools/verification-browser/launch-headless.sh, not by hand: it bounds the probe (MemoryHigh/MemoryMax, MemorySwapMax=0, RuntimeMaxSec, CPUQuota), strips DISPLAY, caps renderer processes and refuses to replace a running instance whose profile is not the one you asked for. The SHARED instance on CDP :9333 holds the Scaleway / Cloudflare / Backblaze sessions — reuse it if it answers. A lane that needs its own profile takes its own port: launch-headless.sh --port auto (9334..9400, one unit per port), then set CDP_PORT for the drivers. Drive pages with pc-host tools/verification-browser/cdp.py: it opens each lane's pages in that lane's own BrowserContext, closes the target it opened, and reaps what went stale, so no lane kills another's page. Never xdg-open, never piercloud-browser, never the owner's DISPLAY / WAYLAND_DISPLAY; a step that truly needs a headed browser runs on a virtual display (xvfb-run).";
+	"Never put a browser window on Pier's desktop and never start a browser by hand (owner rule 2026-11-17, incidents 2026-12-08 and 2026-12-10). " +
+	LAUNCHER +
+	" Never xdg-open, never piercloud-browser, never the owner's DISPLAY / WAYLAND_DISPLAY.";
 
 const REASON_SWAP =
-	"Refusing to take the shared CDP port :9333 with a profile that is not the shared one: that relaunch kills every page another lane has open on :9333 (incident 2026-12-09T01:15:34Z — a journey walk lost its page to exactly this). A lane with its own profile takes its own port: pc-host tools/verification-browser/launch-headless.sh --port auto (9334..9400, one unit per port), and the drivers then read CDP_PORT.";
+	"Refusing to take the shared CDP port :9333 with a profile that is not the shared one: that relaunch kills every page another lane has open on :9333 (incident 2026-12-09T01:15:34Z). :9333 is the agent browser (pc-host tools/verification-browser/agent-browser.sh, profile ~/.piercloud/agent-browser/profile). A lane with its own profile takes its own port: agent-browser.sh --port auto (9334..9400), and the drivers then read CDP_PORT.";
 
 const REASON_MACOS_OPEN =
-	"`open` hands its argument to the owner's default browser (or activates an app), which puts a window on his desktop - the macOS form of xdg-open, and the 2026-12-10 incident. Never `open -a <browser>`, never `open -b <bundle id>`, never `open <url>`, never `osascript` that names a browser. The shared headless Helium answers on CDP :9333: drive it with pc-host tools/verification-browser/cdp.py (newtab/nav/eval/text/shot), and if :9333 does not answer start it with tools/verification-browser/launch-headless.sh (Helium.app + ~/.piercloud/verification-browser/helium-profile on macOS). Opening a local document with `open file.pdf` stays allowed.";
+	"`open` hands its argument to the owner's default browser (or activates an app), which puts a window on his desktop - the macOS form of xdg-open, and the 2026-12-10 incident. Never `open -a <browser>`, never `open -b <bundle id>`, never `open <url>`, never `osascript` that names a browser. " +
+	LAUNCHER +
+	" Opening a local document with `open file.pdf` stays allowed.";
 
 const REASON_PROFILE =
-	"That path is one of Pier's OWN browser profiles (Chrome / Chromium / Helium / Edge / Brave under ~/Library/Application Support, or ~/Library/Cookies): his cookies, history and saved logins live there. Reading, copying or driving it is the 2026-12-10 incident and an absolute no. Use the shared probe instead - the profile ~/.piercloud/verification-browser/helium-profile on CDP :9333, driven by pc-host tools/verification-browser/cdp.py - and if a site needs a session, sign it in THERE (the *_login.py helpers beside cdp.py read credentials from the secret store and never print them). A script that needs a browser path names the probe launcher (launch-headless.sh, which passes --headless) and never an app bundle by hand.";
+	"That path is one of Pier's OWN browser profiles (Chrome / Chromium / Helium / Edge / Brave under ~/Library/Application Support or ~/Library/Cookies on the Mac; ~/.config/net.imput.helium, google-chrome, chromium, microsoft-edge, BraveSoftware or ~/.mozilla/firefox on alarm): his cookies, history and saved logins live there. Reading, copying or driving it is the 2026-12-10 incident and an absolute no. " +
+	LAUNCHER;
+
+const REASON_VIEW =
+	"`agent-browser.sh view` (and wayvnc) is the OWNER's window into the agent browser: it serves the private output over VNC so Pier can watch, or finish the one step Bitwarden cannot supply (a captcha the session still fails, a new-device email, a security key). An agent never runs it - that is a window for nobody, or one an agent then opens on his screen. Look at the page with tools/verification-browser/cdp.py shot/text instead, and when a login helper exits 4 (NEEDS-OWNER: ...), stop and tell main exactly what it said.";
 
 export const browserWindowRules = [
 	{
@@ -447,6 +502,20 @@ export const browserWindowRules = [
 		command: [...OWNER_PROFILE_CONSUMERS],
 		when: { ownerBrowserProfile: true },
 		reason: REASON_PROFILE,
+	},
+	{
+		// The owner-only half of the agent browser (ADR 2026-12-10-agent-browser-default).
+		name: "no-agent-browser-view",
+		tool: "bash" as const,
+		command: ["agent-browser.sh"],
+		when: { agentBrowserView: true },
+		reason: REASON_VIEW,
+	},
+	{
+		name: "no-agent-wayvnc",
+		tool: "bash" as const,
+		command: ["wayvnc"],
+		reason: REASON_VIEW,
 	},
 	{
 		name: "no-owner-browser-profile-write",
