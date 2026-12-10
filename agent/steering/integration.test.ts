@@ -393,6 +393,11 @@ describe("global config — shape", () => {
 			// Owner rule inv (2026-11-29): impl/fold briefs carry a
 			// 'Source invariant:' line, lens briefs ask for its check.
 			"source-invariant",
+			// 2026-12-10: session state for the truncation guard's second
+			// shape (a write that shrinks a file this session only read
+			// truncated) — the observer records what the read tool returned,
+			// `when.onlySawTruncatedRead` decides (truncation-guard.ts).
+			"truncation-guard",
 		]);
 	});
 

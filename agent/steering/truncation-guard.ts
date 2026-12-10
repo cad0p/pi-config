@@ -25,30 +25,53 @@
  * to the end first: read with offset=<the marker's continue value> until a
  * read returns no marker, then write the full content).
  *
- * Declarative on purpose — the two rules are a `pattern` over the content
- * field, with no plugin, no predicate key and no observer. That is not a
- * stylistic choice: this global config is exactly at TypeScript's
- * instantiation-depth limit around `defineConfig(`, and one more plugin entry
- * or predicate key turns it into TS2589 "Type instantiation is excessively
- * deep and possibly infinite". Measured 2026-12-10 on the pristine config: a
- * bare `{ name: "scratch-empty" }` appended to `plugins:` is enough to break
- * `npm run typecheck`, and so is one extra `PiSteeringPredicates` key.
+ * Two shapes, because the loss arrives in two shapes:
  *
- * What that costs: the second shape — the marker dropped, but the write still
- * loses the tail (a write to a file this session only saw truncated, much
- * smaller than the copy on disk) — needs session state and a disk read, i.e. a
- * predicate, so it cannot ship until the config's type budget is fixed. The
- * measured incidents all shipped the marker, so this guard closes them; the
- * marker-free shrink is caught on the git side instead (the day-mode merge
- * path refuses a PR diff that adds the marker, and a review sees a huge
- * one-shot deletion in the diff).
+ *   1. the marker travelled with the view (`no-write-truncated-notice`,
+ *      `no-edit-truncated-notice`) — pure `pattern` rules over the content
+ *      field, no state;
+ *   2. the marker was dropped but the tail is still gone
+ *      (`no-write-shrink-truncated-file`) — the write is much smaller than
+ *      the copy on disk AND the last thing this session read of that path was
+ *      a truncated view. That needs session state (an observer recording what
+ *      the read tool actually returned per path) plus a disk read (the size
+ *      to compare against), i.e. a predicate.
+ *
+ * Shape 2 was deferred for a day: this global config sat exactly at
+ * TypeScript's instantiation-depth limit around `defineConfig(`, and the one
+ * extra plugin entry + predicate key it needs failed `npm run typecheck` with
+ * TS2589 "Type instantiation is excessively deep and possibly infinite"
+ * (pi-steering #139 fixed the walkers behind that limit; a scratch plugin and
+ * a scratch predicate key both typecheck now).
+ *
+ * Thresholds for shape 2, chosen to make a false positive expensive to
+ * construct: the state must say the LAST read of this exact resolved path
+ * returned a truncated view (paging to the end, or any later full read,
+ * clears it), the write must be at most 80% of the on-disk size, and at least
+ * 4 KiB must be missing. A missing/unreadable/oversized (>8 MiB) disk copy, an
+ * unreadable path, or no recorded read at all all allow the write — shape 1
+ * still guards the marker, and this half never guesses.
  *
  * Known gaps, same class as the other local guards:
  *   - a marker smuggled through a shell write (heredoc, sed -i, python3 -c) is
  *     not gated: pi-steering rules cover bash/write/edit, and both rules here
  *     are write/edit rules.
  *   - a marker quoted as a bare column-0 line is refused too; indent it.
+ *   - shape 2 only knows what the `read` tool returned this session: a file
+ *     read through `bash` (cat/head/sed) is invisible to it, and a session
+ *     that never read the file at all is not guessed at.
  */
+
+import { homedir } from "node:os";
+import { isAbsolute, join, resolve } from "node:path";
+import { definePredicate, unwrapBooleanLeafArg } from "@cad0p/pi-steering";
+import type {
+	BooleanLeafArgs,
+	Observer,
+	Plugin,
+	PredicateShape,
+} from "@cad0p/pi-steering";
+
 
 /**
  * The bodies pi appends to a truncated result — one alternative per tool and
@@ -124,12 +147,204 @@ export const TRUNCATION_REASON =
 	"2) page to the end first (read the file with offset=<the marker's continue value>, repeating until a read returns no marker) and then write the full content.";
 
 /**
- * The guard. Both rules test the content field:
+ * Shape 2 — the marker dropped, the tail still gone.
+ *
+ * Session state: one entry per (path, truncation state) transition. The
+ * observer records what the `read` tool ACTUALLY returned, so "this session
+ * only ever saw the head of this file" is a fact, not an inference. The wire
+ * format is deliberately tiny — the compare needs the last state, the reason
+ * needs nothing.
+ */
+export const TRUNCATED_READ_EVENT = "truncated-read-view";
+
+/** One recorded read of a path: was its result truncated, and where did it stop? */
+export interface TruncatedReadView {
+	/** Fully-resolved target path (absolute; `~` expanded). */
+	path: string;
+	/** True when the read result carried a truncation marker. */
+	truncated: boolean;
+	/** Last line the truncated view showed (from the marker's range). */
+	shownEnd?: number;
+	/** Lines the whole file had, per the marker. */
+	totalLines?: number;
+}
+
+/**
+ * The text of a `read` result. pi hands the observer pi's `content` array
+ * (TextContent blocks); a string or a bare `{ text }` is accepted too so the
+ * guard survives a schema change instead of silently recording nothing.
+ */
+export function readResultText(output: unknown): string {
+	if (typeof output === "string") return output;
+	if (Array.isArray(output)) {
+		const parts: string[] = [];
+		for (const block of output) {
+			if (block === null || typeof block !== "object") continue;
+			const { type, text } = block as { type?: unknown; text?: unknown };
+			if (type === "text" && typeof text === "string") parts.push(text);
+		}
+		return parts.join("\n");
+	}
+	if (output !== null && typeof output === "object") {
+		const { text } = output as { text?: unknown };
+		if (typeof text === "string") return text;
+	}
+	return "";
+}
+
+/**
+ * The path a tool call names, resolved the way the write will land: absolute
+ * paths kept, `~` expanded to the home dir, everything else joined onto the
+ * session cwd. Both the observer and the predicate go through this, so a read
+ * of `a.txt` and a write of `/abs/wt/a.txt` meet at the same key.
+ */
+export function resolveToolPath(raw: string, cwd: string): string {
+	if (raw === "~") return homedir();
+	if (raw.startsWith("~/")) return join(homedir(), raw.slice(2));
+	return isAbsolute(raw) ? raw : resolve(cwd, raw);
+}
+
+/** The entry array's last state for `target`, or undefined when never read. */
+export function lastReadView(
+	entries: ReadonlyArray<{ data: unknown }>,
+	target: string,
+): TruncatedReadView | undefined {
+	let last: TruncatedReadView | undefined;
+	for (const entry of entries) {
+		const data = entry.data as Partial<TruncatedReadView> | null;
+		if (data === null || typeof data !== "object") continue;
+		if (data.path !== target) continue;
+		last = {
+			path: data.path,
+			truncated: data.truncated === true,
+			...(typeof data.shownEnd === "number" ? { shownEnd: data.shownEnd } : {}),
+			...(typeof data.totalLines === "number"
+				? { totalLines: data.totalLines }
+				: {}),
+		};
+	}
+	return last;
+}
+
+/**
+ * Records, per path, whether the LAST read of it was truncated.
+ *
+ * Writes an entry only on a transition — truncated (fresh, or the marker's
+ * numbers moved) and cured (a read came back whole) — so a session that pages
+ * through a big file leaves one entry, not one per page. The cure entry is
+ * what makes shape 2 quiet after the agent does the right thing: read to the
+ * end, then write.
+ */
+export const truncatedReadObserver = {
+	name: "truncation-guard-truncated-read",
+	// NO `writes:` on purpose. The engine prunes an observer whose declared
+	// writes no rule consumes via `when.missing.event` (it cannot see a
+	// predicate reading the same entries with `findEntries`), and declaring
+	// `writes: [TRUNCATED_READ_EVENT]` here gets the observer dropped with
+	// "its writes (truncated-read-view) are not consumed by any rule" — the
+	// rule then silently never fires. `onlySawTruncatedRead` is the consumer;
+	// undeclared writes are kept unconditionally (pi-steering
+	// internal/drop-unused-observers.ts).
+	watch: { toolName: "read" },
+	onResult: (event, ctx) => {
+		const input = event.input as { path?: unknown } | null | undefined;
+		const rawPath = typeof input?.path === "string" ? input.path : "";
+		if (rawPath === "") return;
+		const target = resolveToolPath(rawPath, ctx.cwd);
+		const notice = findTruncationNotice(readResultText(event.output));
+		const known = lastReadView(
+			ctx.findEntries<TruncatedReadView>(TRUNCATED_READ_EVENT),
+			target,
+		);
+		if (notice !== null) {
+			const unchanged =
+				known?.truncated === true &&
+				known.shownEnd === notice.shownEnd &&
+				known.totalLines === notice.totalLines;
+			if (unchanged) return;
+			ctx.appendEntry(TRUNCATED_READ_EVENT, {
+				path: target,
+				truncated: true,
+				...(notice.shownEnd !== undefined ? { shownEnd: notice.shownEnd } : {}),
+				...(notice.totalLines !== undefined
+					? { totalLines: notice.totalLines }
+					: {}),
+			} satisfies TruncatedReadView);
+			return;
+		}
+		if (known?.truncated === true) {
+			ctx.appendEntry(TRUNCATED_READ_EVENT, {
+				path: target,
+				truncated: false,
+			} satisfies TruncatedReadView);
+		}
+	},
+} as const satisfies Observer;
+
+/** Loss below this is not "the tail is gone" — it is a normal edit. */
+const MIN_LOST_BYTES = 4096;
+
+/** Kept-content ceiling: a write at 80% or less of the disk copy is a shrink. */
+const MAX_KEPT_RATIO = 0.8;
+
+/** Read budget for the comparison — bigger than any file a tail-loss matters in. */
+const COMPARE_MAX_BYTES = 8 * 1024 * 1024;
+
+/**
+ * `when.onlySawTruncatedRead` — true when this write replaces a file whose
+ * last read this session came back truncated, with much less content than the
+ * copy on disk. Never "unknown": every branch that cannot compare (no state,
+ * missing file, oversized file, unreadable) answers `false`, and shape 1's
+ * marker rules stay the fail-closed half.
+ */
+export const onlySawTruncatedRead = definePredicate<BooleanLeafArgs>(
+	async (args, ctx) => {
+		if (unwrapBooleanLeafArg(args) !== true) return false;
+		if (ctx.input?.tool !== "write") return false;
+		const rawPath = typeof ctx.input.path === "string" ? ctx.input.path : "";
+		if (rawPath === "") return false;
+		const target = resolveToolPath(rawPath, ctx.cwd);
+		const known = lastReadView(
+			ctx.findEntries<TruncatedReadView>(TRUNCATED_READ_EVENT),
+			target,
+		);
+		if (known?.truncated !== true) return false;
+		// The safe read (S4): never a sync read on pi's main thread, never a
+		// FIFO/device, capped, and null for anything it declines to open.
+		const onDisk = await ctx.readFile(target, { maxBytes: COMPARE_MAX_BYTES });
+		if (onDisk === null) return false;
+		const content =
+			typeof ctx.input.content === "string" ? ctx.input.content : "";
+		const diskBytes = Buffer.byteLength(onDisk, "utf8");
+		const newBytes = Buffer.byteLength(content, "utf8");
+		if (diskBytes - newBytes < MIN_LOST_BYTES) return false;
+		return newBytes <= diskBytes * MAX_KEPT_RATIO;
+	},
+);
+
+/**
+ * Shape 2's message: name the shape, name the numbers the guard actually has
+ * (the marker's range when it was recorded), and give the cure — the same two
+ * moves as shape 1.
+ */
+export const TRUNCATION_SHRINK_REASON =
+	"This write would replace a file that this session has only ever read TRUNCATED, with much less content than the copy on disk — " +
+	"the shape where the truncation marker was cleaned up but the tail is still gone (pc-tenant #1255 wrote ansible/tests/pocketid.py from 197 KB down to 51 KB). " +
+	"Nothing was written. The read tool stops at 2000 lines / 50 KB, so a view you paged into is not the whole file. Instead: " +
+	"1) change the file with the edit tool (targeted oldText/newText) — it never rewrites the parts you did not read; or " +
+	"2) read the file to the end first (repeat with offset=<the marker's continue value> until a read returns no marker) and then write the full content — " +
+	"a whole read clears this check; or " +
+	"3) if the shrink is the intent, read the file to the end (same as 2) and then write it.";
+
+/**
+ * The guard. The two marker rules test the content field:
  *
  *   - `write.content` is the whole file the agent is about to write;
  *   - `edit.content` is the joined `newText` of every edit in the call.
  *
- * A match means a marker would land in the file, so the call is refused.
+ * The third rule is shape 2: `field: "path"` + `pattern: /./` (every write
+ * names a non-empty path — the predicate does the deciding), gated on the
+ * session state `truncation-guard-truncated-read` recorded.
  */
 export const truncationGuardRules = [
 	{
@@ -146,4 +361,34 @@ export const truncationGuardRules = [
 		pattern: TRUNCATION_NOTICE,
 		reason: TRUNCATION_REASON,
 	},
+	{
+		name: "no-write-shrink-truncated-file",
+		tool: "write",
+		field: "path",
+		pattern: /./,
+		when: { onlySawTruncatedRead: true },
+		reason: TRUNCATION_SHRINK_REASON,
+	},
 ] as const;
+
+/**
+ * The plugin: the observer that records what the read tool returned, and the
+ * predicate shape 2 gates on. Registering it is also what puts
+ * `onlySawTruncatedRead` in `defineConfig`'s typed `when` surface.
+ */
+export const truncationGuardPlugin = {
+	name: "truncation-guard",
+	predicates: { onlySawTruncatedRead },
+	observers: [truncatedReadObserver],
+} as const satisfies Plugin;
+
+declare global {
+	interface PiSteeringPredicates {
+		/**
+		 * `when.onlySawTruncatedRead` — the target file's last read this
+		 * session was truncated AND the write carries much less than the
+		 * on-disk copy. Fail-quiet: every uncomparable case is `false`.
+		 */
+		onlySawTruncatedRead: PredicateShape<boolean>;
+	}
+}

@@ -271,7 +271,10 @@ import { refWriteGuardPlugin, refWriteGuardRules } from "./ref-write-guard.ts";
 // #2482): a write may not commit a truncated read — no content carrying pi's
 // truncation marker, and no shrink of a file this session only saw truncated
 // (./truncation-guard.ts).
-import { truncationGuardRules } from "./truncation-guard.ts";
+import {
+	truncationGuardPlugin,
+	truncationGuardRules,
+} from "./truncation-guard.ts";
 import { gitIdentityGuardPlugin, gitIdentityRules } from "./git-identity-guard.ts";
 import { mergeGuardPlugin, mergeGuardRules } from "./merge-guard.ts";
 // 2026-12-10: the night gate runs inside a Lima VM on this Mac, so a merge
@@ -555,6 +558,10 @@ export default defineConfig({
 		noBareCitationPlugin,
 		hunkApprovalPlugin,
 		sourceInvariantPlugin,
+		// Session state for the truncation guard's shape 2: what the read
+		// tool actually returned, per path (pi-steering #139 bought the
+		// type budget this plugin entry needs).
+		truncationGuardPlugin,
 	],
 	rules: [
 		...mergeGuardRules,

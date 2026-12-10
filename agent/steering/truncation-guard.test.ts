@@ -11,9 +11,22 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { expectAllows, expectBlocks, loadHarness } from "@cad0p/pi-steering/testing";
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+	createRecordingHost,
+	expectAllows,
+	expectBlocks,
+	loadHarness,
+	mockExtensionContext,
+} from "@cad0p/pi-steering/testing";
 import config from "./index.ts";
-import { findTruncationNotice } from "./truncation-guard.ts";
+import {
+	TRUNCATED_READ_EVENT,
+	findTruncationNotice,
+	resolveToolPath,
+} from "./truncation-guard.ts";
 
 const NL = String.fromCharCode(10);
 const OPEN = "[";
@@ -178,5 +191,183 @@ describe("truncation-guard", () => {
 		await expectAllows(harness, {
 			write: { path: "/tmp/wt/tasks.yml", content: lines.join(NL) + NL },
 		});
+	});
+});
+
+// ---------------------------------------------------------------------------
+// Shape 2 — the marker dropped, the tail still gone (session state + disk)
+// ---------------------------------------------------------------------------
+
+/**
+ * A file whose size makes a marker-free tail loss unambiguous: 3000 lines,
+ * ~200 KB — far past the read tool's 2000-line / 50 KB budget, so any read of
+ * it in a session comes back truncated.
+ */
+function bigFileContent(): string {
+	const lines: string[] = [];
+	for (let i = 1; i <= 3000; i += 1) {
+		lines.push(`insert into t (id, name) values (${i}, 'row-${i}-${"x".repeat(40)}');`);
+	}
+	return lines.join(NL) + NL;
+}
+
+describe("truncation-guard: a write may not shrink a file this session only saw truncated", () => {
+	const root = mkdtempSync(join(tmpdir(), "trunc-guard-"));
+	const big = bigFileContent();
+	const files: Record<string, string> = {};
+
+	/** A real file under the scratch root; returns its absolute path. */
+	function file(name: string, content: string): string {
+		const path = join(root, name);
+		mkdirSync(join(path, ".."), { recursive: true });
+		writeFileSync(path, content);
+		files[name] = path;
+		return path;
+	}
+
+	/** The read tool's result shape as pi hands it to an observer. */
+	function readResult(path: string, text: string) {
+		return {
+			toolName: "read",
+			input: { path },
+			content: [{ type: "text", text }],
+		};
+	}
+
+	function writeEvent(path: string, content: string) {
+		return { toolName: "write", input: { path, content } };
+	}
+
+	/**
+	 * The stateful rules need the observer's entries visible to the evaluator,
+	 * so the test drives dispatch and evaluation against ONE host and passes
+	 * its entry log in as the session's entries — the same wiring
+	 * `createRecordingHost` + `mockExtensionContext` documents for
+	 * "writes are visible to subsequent reads".
+	 */
+	async function scenario() {
+		const host = createRecordingHost();
+		const harness = loadHarness({ config, host });
+		const ctx = () => mockExtensionContext(root, host.entries);
+		return {
+			host,
+			harness,
+			read: (path: string, text: string) =>
+				harness.dispatch(readResult(path, text) as never, ctx(), 0),
+			evaluate: (path: string, content: string) =>
+				harness.evaluate(writeEvent(path, content) as never, ctx(), 0),
+			state: () =>
+				host.entries.filter((e) => e.customType === TRUNCATED_READ_EVENT),
+		};
+	}
+
+	it("blocks the marker-free shrink of a file only read truncated", async () => {
+		const target = file("grants.sql", big);
+		const s = await scenario();
+		await s.read(target, truncatedView(MARK_BYTES));
+		const kept = big.split(NL).slice(0, 60).join(NL) + NL;
+		const result = (await s.evaluate(target, kept)) as { block?: boolean; reason?: string };
+		assert.equal(result?.block, true);
+		assert.match(String(result?.reason ?? ""), /no-write-shrink-truncated-file/);
+		assert.match(String(result?.reason ?? ""), /TRUNCATED/);
+	});
+
+	it("blocks when the read named the file relatively and the write names it absolutely", async () => {
+		const target = file("nested/rel.sql", big);
+		const s = await scenario();
+		await s.read("nested/rel.sql", truncatedView(MARK_BYTES));
+		const result = (await s.evaluate(target, "select 1;" + NL)) as { block?: boolean };
+		assert.equal(result?.block, true);
+	});
+
+	it("allows the same write once the file was read to the end", async () => {
+		const target = file("cured.sql", big);
+		const s = await scenario();
+		await s.read(target, truncatedView(MARK_BYTES));
+		// Page to the end: the LAST read of the path came back whole.
+		await s.read(target, big);
+		const kept = big.split(NL).slice(0, 60).join(NL) + NL;
+		assert.equal(await s.evaluate(target, kept), undefined);
+	});
+
+	it("allows a write that grows the file", async () => {
+		const target = file("grown.sql", big);
+		const s = await scenario();
+		await s.read(target, truncatedView(MARK_BYTES));
+		assert.equal(await s.evaluate(target, big + "select 2;" + NL), undefined);
+	});
+
+	it("allows a write within 20% of the on-disk copy", async () => {
+		const target = file("trimmed.sql", big);
+		const s = await scenario();
+		await s.read(target, truncatedView(MARK_BYTES));
+		const kept = big.slice(0, Math.floor(big.length * 0.9));
+		assert.equal(await s.evaluate(target, kept), undefined);
+	});
+
+	it("allows a write to a file no read recorded", async () => {
+		file("unread.sql", big);
+		const s = await scenario();
+		assert.equal(await s.evaluate(join(root, "unread.sql"), "select 1;" + NL), undefined);
+	});
+
+	it("allows a write whose truncated read was of a DIFFERENT path", async () => {
+		const truncatedPath = file("other-big.sql", big);
+		const target = file("other-small.sql", big);
+		const s = await scenario();
+		await s.read(truncatedPath, truncatedView(MARK_BYTES));
+		assert.equal(await s.evaluate(target, "select 1;" + NL), undefined);
+	});
+
+	it("allows when the file vanished from disk after the truncated read", async () => {
+		const target = file("gone.sql", big);
+		const s = await scenario();
+		await s.read(target, truncatedView(MARK_BYTES));
+		rmSync(target, { force: true });
+		assert.equal(await s.evaluate(target, "select 1;" + NL), undefined);
+	});
+
+	it("records one entry per state change, not one per read", async () => {
+		const target = file("state.sql", big);
+		const s = await scenario();
+		await s.read(target, truncatedView(MARK_BYTES));
+		await s.read(target, truncatedView(MARK_BYTES));
+		await s.read(target, truncatedView(MARK_BYTES));
+		assert.equal(s.state().length, 1);
+		// A full read is the cure: exactly one more entry, with truncated false.
+		await s.read(target, big);
+		assert.equal(s.state().length, 2);
+		const last = s.state().at(-1)?.data as { truncated?: boolean };
+		assert.equal(last.truncated, false);
+		// A later full read of an already-cured path writes nothing.
+		await s.read(target, big);
+		assert.equal(s.state().length, 2);
+	});
+
+	it("records nothing for a file it only ever read whole", async () => {
+		const target = file("small.sql", "select 1;" + NL);
+		const s = await scenario();
+		await s.read(target, "select 1;" + NL);
+		assert.equal(s.state().length, 0);
+	});
+
+	it("keeps the marker rule and the shrink rule separate", async () => {
+		const target = file("both.sql", big);
+		const s = await scenario();
+		await s.read(target, truncatedView(MARK_BYTES));
+		// A write that ships the marker belongs to shape 1's rule, which fires
+		// first (it is declared first) with its own message.
+		const result = (await s.evaluate(target, truncatedView(MARK_BYTES))) as {
+			block?: boolean;
+			reason?: string;
+		};
+		assert.equal(result?.block, true);
+		assert.match(String(result?.reason ?? ""), /no-write-truncated-notice/);
+	});
+
+	it("resolves ~ the way the write will land", () => {
+		assert.equal(resolveToolPath("~/x.sql", "/tmp/wt"), join(process.env.HOME ?? "", "x.sql"));
+		assert.equal(resolveToolPath("a.sql", "/tmp/wt"), "/tmp/wt/a.sql");
+		assert.equal(resolveToolPath("/abs/a.sql", "/tmp/wt"), "/abs/a.sql");
 	});
 });
