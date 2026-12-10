@@ -34,6 +34,8 @@
 		"secret-file-read-guard.test.ts",
 		"bw-cli-guard.test.ts",
 		"pnpm-lockfile-guard.test.ts",
-		"prelaunch-compat-guard.test.ts"
+		"prelaunch-compat-guard.test.ts",
+		"agent-launch-gate.ts",
+		"agent-launch-gate.test.ts"
 	]
 }

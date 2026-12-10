@@ -33,6 +33,17 @@
  *     their own basename (`./tools/ci.sh`) or as a script argument to
  *     `bash` / `sh` / `python` / `python3`.
  *
+ * CARVED OUT, the gate client's read-only verbs (pc-host #2591, tools/
+ *   gate-client.sh on dev since aa84521f): `status`, `disk`, `log q<id>`,
+ *   `replies q<id>` and `heartbeat` only read the dial-out runner's queue
+ *   and heartbeat; they start nothing, so a day-mode session may run them
+ *   (as `tools/gate-client.sh <verb>` or `bash tools/gate-client.sh <verb>`,
+ *   after the client's own options). The verb that RUNS a gate (`gate`),
+ *   any verb the carve-out does not know, and a missing verb stay refused,
+ *   and so does `tools/gate-runner.sh` itself. Both scripts are also
+ *   refused by their own basename now, so a direct
+ *   `tools/gate-client.sh gate ...` meets the rule a `bash`-wrapped one did.
+ *
  * ALLOWED, always: `--help` / `-h` / `--version` / `-V` as the FIRST
  * argument (it prints and exits; it is how a session reads a runner's
  * usage without running anything) and every non-suite verb of the same
@@ -134,6 +145,10 @@ export const DAY_MODE_SUITE_ROUTED = [
 	"ci-run.sh",
 	"ci-jobs.sh",
 	"lens-classes.sh",
+	// The dial-out gate runner and its client (pc-host #2591): the client's
+	// read-only verbs are carved out in runsSuite.
+	"gate-client.sh",
+	"gate-runner.sh",
 ] as const;
 
 /**
@@ -231,7 +246,39 @@ const ENTRY_POINT_BASENAMES = new Set([
 	"ci-run.sh",
 	"ci-jobs.sh",
 	"lens-classes.sh",
+	"gate-client.sh",
+	"gate-runner.sh",
 ]);
+
+/** The gate client (pc-host #2591): its read-only verbs are not a gate run. */
+const GATE_CLIENT = "gate-client.sh";
+
+/** The client's verbs that only read the queue / heartbeat (start nothing). */
+const GATE_CLIENT_READ_ONLY = new Set(["status", "disk", "log", "replies", "heartbeat"]);
+
+/** The client's options that take a value (before the verb). */
+const GATE_CLIENT_VALUE_OPTIONS = new Set(["--runner", "--queue", "--timeout"]);
+
+/**
+ * Does this gate-client.sh argument list only READ (a read-only verb, or
+ * the usage)? The client's options come first, then the verb; `gate`, an
+ * unknown option or verb, and no verb at all are not read-only.
+ */
+export function gateClientReadOnly(words: readonly string[]): boolean {
+	for (let i = 0; i < words.length; i++) {
+		const w = unquote(words[i] ?? "");
+		if (w === "-h" || w === "--help") return true;
+		if (GATE_CLIENT_VALUE_OPTIONS.has(w)) {
+			i++;
+			continue;
+		}
+		if (w === "--no-wait" || w === "--follow") continue;
+		if (w === "--") return GATE_CLIENT_READ_ONLY.has(unquote(words[i + 1] ?? ""));
+		if (w.startsWith("-")) return false;
+		return GATE_CLIENT_READ_ONLY.has(w);
+	}
+	return false;
+}
 
 /** Anything under `tools/tests/` is a suite. */
 const TEST_SCRIPT_PATH = /(?:^|\/)tools\/tests\/[\w.-]+\.(?:sh|py|mjs|cjs|js|ts)$/;
@@ -305,8 +352,13 @@ export function runsSuite(
 			words,
 			basename === "bash" || basename === "sh" ? SHELL_VALUE_FLAGS : [],
 		);
-		return i !== null && isSuiteEntryPoint(words[i] ?? "");
+		if (i === null || !isSuiteEntryPoint(words[i] ?? "")) return false;
+		if (baseName(unquote(words[i] ?? "")) === GATE_CLIENT) {
+			return !gateClientReadOnly(words.slice(i + 1));
+		}
+		return true;
 	}
+	if (basename === GATE_CLIENT) return !gateClientReadOnly(words);
 	if (ENTRY_POINT_BASENAMES.has(basename)) return true;
 	return false;
 }

@@ -31,6 +31,7 @@ import {
 } from "@cad0p/pi-steering/testing";
 import type { ExecResult } from "@earendil-works/pi-coding-agent";
 import {
+	gateClientReadOnly,
 	isSuiteEntryPoint,
 	REASON,
 	runsSuite,
@@ -159,6 +160,14 @@ const BLOCKED_ON_DEV = [
 	"tools/ci-jobs.sh --list",
 	"tools/lens-classes.sh functional",
 	"bash tools/tests/test-lens-classes.sh",
+	// the dial-out gate runner (pc-host #2591): the verb that runs a gate,
+	// by the client's basename or wrapped, and the runner itself
+	"tools/gate-client.sh gate cad0p/pc-host 2600 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	"tools/gate-client.sh --follow gate cad0p/pc-host 2600 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa note personal/github/pc-host/prs/x.md",
+	"bash tools/gate-client.sh --runner alarm gate cad0p/pc-host 2600 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	"tools/gate-client.sh",
+	"tools/gate-client.sh --bogus status",
+	"tools/gate-runner.sh once",
 	// the ansible test runners
 	"python3 ansible/tests/dev_zone.py",
 	"ansible-test units --python 3.12",
@@ -275,6 +284,36 @@ describe("day-mode-no-tests — the classifier", () => {
 		for (const path of ["tools/scan.sh", "tools/plan.py", "src/main.go"]) {
 			assert.equal(isSuiteEntryPoint(path), false, path);
 		}
+	});
+});
+
+describe("day-mode-no-tests — the gate client's read-only verbs (pc-host #2591)", () => {
+	const READ_ONLY = [
+		"tools/gate-client.sh status",
+		"./tools/gate-client.sh disk",
+		"tools/gate-client.sh log q123 tail 200",
+		"tools/gate-client.sh replies q123",
+		"tools/gate-client.sh heartbeat",
+		"tools/gate-client.sh --runner alarm --timeout 30 status",
+		"bash tools/gate-client.sh status",
+		"bash /home/pier/personal/github/pc-host/tools/gate-client.sh --no-wait disk",
+		"tools/gate-client.sh --help",
+	];
+	for (const command of READ_ONLY) {
+		it(`allows on a day-mode checkout: ${command}`, async () => {
+			await expectAllows(harnessFor({ branch: "dev" }), { command, cwd: DEV_WT });
+		});
+	}
+
+	it("reads only the verb after the client's options", () => {
+		assert.equal(gateClientReadOnly(["status"]), true);
+		assert.equal(gateClientReadOnly(["--queue", "cad0p/pc-gate-queue", "heartbeat"]), true);
+		assert.equal(gateClientReadOnly(["--", "log", "q1"]), true);
+		assert.equal(gateClientReadOnly(["gate", "cad0p/pc-host", "1", "a".repeat(40)]), false);
+		// '--runner status' is the option's value: the verb is 'gate'.
+		assert.equal(gateClientReadOnly(["--runner", "status", "gate", "x", "1", "a"]), false);
+		assert.equal(gateClientReadOnly([]), false);
+		assert.equal(gateClientReadOnly(["--bogus", "status"]), false);
 	});
 });
 
