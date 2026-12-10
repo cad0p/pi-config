@@ -92,8 +92,16 @@ export interface ShellPayloadCommand {
  * refuses too little or too much on that boundary.
  */
 const LIMACTL_VALUE_FLAGS = new Set([
+	// `limactl shell`'s own (--help): the workdir and the shell it runs, the
+	// host→guest sync pairs, and the global logging flags that may sit before
+	// the subcommand.
 	"--workdir",
 	"--shell",
+	"--sync",
+	"--sync-exclude",
+	"--preserve-env",
+	"--reconnect",
+	"--start",
 	"--log-level",
 	"--log-format",
 	"--timeout",

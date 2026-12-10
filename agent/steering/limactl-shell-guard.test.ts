@@ -153,6 +153,13 @@ describe("limactl-shell-guard — the payload", () => {
 			["git", "push"],
 		);
 	});
+	it("reads past a shell's sync pair before the instance", () => {
+		assert.deepEqual(
+			limactlShellPayload(["shell", "--sync", "/tmp/x", "pc-gate", "gh", "pr", "merge", "1"]),
+			["gh", "pr", "merge", "1"],
+		);
+	});
+
 	it("names no payload for a login shell, another instance's work, or another subcommand", () => {
 		assert.equal(limactlShellPayload(["shell", "pc-gate"]), null);
 		assert.equal(limactlShellPayload(["shell"]), null);
