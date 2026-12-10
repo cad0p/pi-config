@@ -163,6 +163,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { VAULT } from "./home.ts";
 import type { PredicateContext } from "@cad0p/pi-steering";
 import type { BriefWrite, DesignCheckStatus } from "./brief-gates.ts";
 import {
@@ -170,6 +171,7 @@ import {
 	builderRunOnSha,
 	commitParents,
 	helperHasRounds,
+	helperMissingReason,
 	helperHasRoundsHave,
 	lensHeadRefusal,
 	mergeHelper,
@@ -236,7 +238,15 @@ export const SPLIT_TEMPLATE = fileURLToPath(
  * Lives in the state dir; the refusal names it only when it exists.
  */
 export function splitAddendumPath(): string {
-	return join(stateDir(), "templates", "split-addendum.md");
+	const local = join(stateDir(), "templates", "split-addendum.md");
+	if (existsSync(local) || process.env.PI_H4_STATE_DIR) return local;
+	// A host whose state dir was never seeded (the Mac, 2026-12-10) reads
+	// the addendum from the vault, where the state-dir file is a symlink to.
+	const vault = join(
+		VAULT,
+		"personal/github/pc-host/guides/2026-11-09-split-brief-private-addendum.md",
+	);
+	return existsSync(vault) ? vault : local;
 }
 
 /** The round-cap message: an instruction with the next action, not a question. */
@@ -412,6 +422,8 @@ function helperRoundsAndAbsorbOnly(header: BriefHeader):
 	}
 	const clone = repoClone(parts.repo);
 	if (!clone.ok) return { ok: false, err: clone.err };
+	const missing = helperMissingReason();
+	if (missing !== null) return { ok: false, err: missing };
 	const drops = spawnSync(
 		mergeHelper(),
 		[

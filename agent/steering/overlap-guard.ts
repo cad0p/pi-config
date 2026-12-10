@@ -64,6 +64,9 @@ async function scriptOf(ctx: PredicateContext): Promise<string | null> {
 		named,
 		typeof cwd === "string" && cwd !== "unknown" ? join(cwd, "tools", "pc-overlap.sh") : null,
 		join(home, "personal", "github", "pc-host", "tools", "pc-overlap.sh"),
+		// day mode's primary: pc-overlap.sh is on dev before it reaches main, and
+		// on the Mac only pc-host-dev carried it (2026-12-10), so the rail was off.
+		join(home, "personal", "github", "pc-host-dev", "tools", "pc-overlap.sh"),
 		join(home, "open-source", "github", "pc-host", "tools", "pc-overlap.sh"),
 	];
 	// An installed copy (tools/pc-overlap.sh on PATH) covers repos whose own tools/ does not carry it.

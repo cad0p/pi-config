@@ -2004,3 +2004,22 @@ describe("base-rules — owner rule inv, the source-invariant line", () => {
 		);
 	});
 });
+
+describe("helperMissingReason — a host with no operator clone (the Mac, 2026-12-10)", () => {
+	it("names the clone command instead of a bare ENOENT, and roundsList refuses with it", async () => {
+		const { helperMissingReason, roundsList } = await import("./base-rules.ts");
+		const saved = { h: process.env.PI_H4_MERGE_HELPER, c: process.env.PI_H4_CLONE };
+		process.env.PI_H4_CLONE = join(tmpdir(), "no-such-operator-clone");
+		process.env.PI_H4_MERGE_HELPER = join(process.env.PI_H4_CLONE, "tools", "merge-pr.sh");
+		try {
+			const why = helperMissingReason();
+			assert.ok(why !== null && why.includes("git clone https://github.com/cad0p/pc-host.git"), String(why));
+			const list = roundsList("cad0p/pc-host#2403");
+			assert.equal(list.ok, false);
+			assert.ok(!list.ok && list.err.includes("Do not move the brief out of the briefs directory"));
+		} finally {
+			if (saved.h === undefined) delete process.env.PI_H4_MERGE_HELPER; else process.env.PI_H4_MERGE_HELPER = saved.h;
+			if (saved.c === undefined) delete process.env.PI_H4_CLONE; else process.env.PI_H4_CLONE = saved.c;
+		}
+	});
+});

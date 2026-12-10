@@ -17,13 +17,14 @@
 // PI_H4_STATE_DIR points every case at a fresh temp state root, so the
 // suite never reads or writes the real ~/.local/state/h4-orchestration.
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { expectAllows, expectBlocks, loadHarness } from "@cad0p/pi-steering/testing";
 import config from "./index.ts";
 import { SPLIT_TEMPLATE } from "./design-check-gate.ts";
+import { LENS_TEMPLATE } from "./brief-location-guard.ts";
 
 const harness = loadHarness({ config });
 
@@ -369,6 +370,84 @@ Lesson: the gate keys on the briefs directory.
 		await expectAllows(harness, {
 			cwd: "/tmp",
 			write: { path: "/data/tmp/briefs-lesson.md", content: note },
+		});
+	});
+});
+
+describe("brief-location — a brief written as a vault note (pc-host #2403, 2026-12-10)", () => {
+	/** Round 5's red-team brief of #2403, header verbatim: no kind:, a type: "review-brief". */
+	const VAULT_BRIEF = `---
+date: "2026-12-10"
+type: "review-brief"
+repo: "pc-host"
+pr: "2403"
+lens: "red-team"
+head: "efac456384c87b2b4228008f304305269eb665ad"
+base: "cad0p/pc-host@main"
+role: "lens"
+round: "5"
+delta: true
+threat-model: "verification-base#host-admin"
+tags: [pc-host, review-brief, lens, "2403", "round-5", "delta", night-mode]
+---
+
+# Lens brief — red-team — pc-host #2403, round 5 (DELTA)
+
+Role: **lens**. Read docs/verification.md at the base commit.
+`;
+
+	it("blocks the measured #2403 r5 brief written into the vault's reviews/ folder", async () => {
+		await expectBlocks(harness, {
+			rule: RULE,
+			cwd: "/home/u/pc-tenant",
+			write: {
+				path: "/home/u/personal/github/Goldmine/personal/github/pc-host/reviews/2026-12-10-pr2403-r5-lens-red-team.md",
+				content: VAULT_BRIEF,
+			},
+			reason: /frontmatter names it a brief/,
+		});
+	});
+
+	it("blocks a role: fold vault note with no type at all", async () => {
+		await expectBlocks(harness, {
+			rule: RULE,
+			cwd: "/home/u/pc-tenant",
+			write: {
+				path: "/home/u/notes/fold.md",
+				content: "---\ndate: 2026-12-10\nrole: fold\npr: 2403\n---\n# Fold\n",
+			},
+			reason: /frontmatter names it a brief/,
+		});
+	});
+
+	it("still allows a review note (type: review, lens: functional)", async () => {
+		await expectAllows(harness, {
+			cwd: "/home/u/pc-tenant",
+			write: {
+				path: "/home/u/personal/github/Goldmine/personal/github/pc-host/reviews/2026-12-10-pr2403-r5-functional.md",
+				content: "---\ndate: 2026-12-10\ntype: review\npr: 2403\nlens: functional\n---\n# verdict\n",
+			},
+		});
+	});
+
+	it("blocks a brief-named file in this machine's mktemp dir ($TMPDIR, /var/folders on macOS)", async () => {
+		await expectBlocks(harness, {
+			rule: RULE,
+			cwd: "/home/u/pc-tenant",
+			write: { path: join(tmpdir(), "x", "pr2403-r6-lens-functional.md"), content: COMMON_BRIEF },
+		});
+	});
+
+	it("names the lens-brief template, which exists and carries the three verdict-line asks", async () => {
+		const text = readFileSync(LENS_TEMPLATE, "utf8");
+		for (const ask of ["Blocking-hunks:", "Vision:", "Merge-bar blocking:"]) {
+			if (!text.includes(ask)) throw new Error("template lacks " + ask);
+		}
+		await expectBlocks(harness, {
+			rule: RULE,
+			cwd: "/home/u/pc-tenant",
+			write: { path: "/home/u/notes/b.md", content: VAULT_BRIEF },
+			reason: new RegExp(LENS_TEMPLATE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
 		});
 	});
 });

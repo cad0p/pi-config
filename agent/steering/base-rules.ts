@@ -195,6 +195,26 @@ export function repoClone(
 	return { ok: false, err: `no clone of ${ownerRepo} at ${path}` };
 }
 
+/**
+ * The refusal when the merge helper is not on this machine, or null when
+ * it is. Every round read (the cap, the design check, the fold rules)
+ * runs the helper; without it the read fails closed. Before 2026-12-10 the
+ * failure said only "spawnSync <path> ENOENT", which names no fix: on the
+ * Mac (no operator clone under ~/.local/share/pc-merge) every gated brief
+ * in the briefs dir was refused that way, and the night runs wrote their
+ * briefs to the vault instead, where no gate reads (pc-host #2403, six
+ * rounds). The refusal names the one-line bootstrap.
+ */
+export function helperMissingReason(): string | null {
+	const path = mergeHelper();
+	if (existsSync(path)) return null;
+	return (
+		`the merge helper ${path} is not on this machine, so the PR's round count cannot be read and the brief is refused (fail closed). ` +
+		`Create the operator clone once: git clone https://github.com/cad0p/pc-host.git ${operatorClone()} ` +
+		`(pc-host docs/operator-host-bootstrap.md), then write the brief again here. Do not move the brief out of the briefs directory: no gate reads it anywhere else.`
+	);
+}
+
 /** The merge helper the operator clone runs (read-only subcommands only). */
 export function mergeHelper(): string {
 	return env("PI_H4_MERGE_HELPER", join(operatorClone(), "tools", "merge-pr.sh"));
@@ -394,6 +414,8 @@ export function roundsList(
 ): { ok: true; heads: string[] } | { ok: false; err: string } {
 	const parts = splitPr(ref);
 	if (parts === null) return { ok: false, err: `not a PR ref: ${ref}` };
+	const missing = helperMissingReason();
+	if (missing !== null) return { ok: false, err: missing };
 	// --have is the ONE write a read-only subcommand may make: the helper
 	// fetches that commit into the operator clone (pcm_have_commit, the call
 	// and the clone-git lock `hunks` already makes), which is the clone this

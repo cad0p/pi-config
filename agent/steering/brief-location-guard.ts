@@ -33,6 +33,17 @@
  *      leading lines, so a note, a PR body or an issue body that QUOTES
  *      a brief is not itself a brief.
  *
+ *   3. Vault-note identity (pc-host #2403, measured 2026-12-10). A note
+ *      whose YAML frontmatter names itself a brief — 'type:' carrying the
+ *      word 'brief' (the night runs wrote 'type: "review-brief"') or
+ *      'role: lens|fold|impl' — is a brief whatever else it carries, so the
+ *      vault-note allowance below does not cover it. All 18 lens briefs of
+ *      #2403 (rounds 1-6) were written as such notes into the vault's
+ *      reviews/ folder: none carried 'kind:', so identity 1 missed them,
+ *      and the vault-note allowance exempted them from identity 2. The
+ *      round cap, the design check from round 3 and the Blocking-hunks
+ *      ask never read one, and the PR reached a sixth round.
+ *
  * Never refused here, because they are not briefs: a posted lens verdict
  * ('Lens: <lens>: CLEAN|FINDINGS(<n>) @ <40-hex>' on its first line), a
  * vault note (YAML frontmatter carrying date:/type: — the lane writes
@@ -52,7 +63,8 @@
  * rules (documented in brief-gates.ts).
  */
 
-import { homedir } from "node:os";
+import { realpathSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { basename, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { PredicateContext } from "@cad0p/pi-steering";
@@ -82,6 +94,9 @@ declare global {
 /** The config dir this module ships in (the templates live next to it). */
 const CONFIG_DIR = fileURLToPath(new URL(".", import.meta.url));
 
+/** The canonical lens-brief template (asks for the Blocking-hunks line). */
+export const LENS_TEMPLATE = join(CONFIG_DIR, "templates", "lens-brief.md");
+
 /** How many leading lines the shape markers are read from. */
 const SHAPE_HEAD_LINES = 40;
 
@@ -104,6 +119,26 @@ export function briefHeaderIdentity(content: string): boolean {
 	const header = parseBriefHeader(content);
 	if (header.kind === null || !BRIEF_KINDS.includes(header.kind)) return false;
 	return header.pr !== null || header.round !== null;
+}
+
+/**
+ * Vault-note brief identity (identity 3 in the header): YAML frontmatter
+ * whose 'type:' carries the word 'brief' (review-brief, lens-brief,
+ * fold-brief, brief) or whose 'role:' is lens / fold / impl. A review
+ * NOTE ('type: review', 'lens: functional', 'pr: 900') is not one.
+ */
+export function vaultBriefIdentity(content: string): boolean {
+	const lines = content.split(/\r?\n/);
+	if (lines[0]?.trim() !== "---") return false;
+	for (const line of headerBlock(content)) {
+		const match = /^([A-Za-z][A-Za-z0-9 _-]*):\s*(.*)$/.exec(line);
+		if (match === null) continue;
+		const key = (match[1] ?? "").trim().toLowerCase();
+		const value = (match[2] ?? "").trim().replace(/^["']|["']$/g, "").toLowerCase();
+		if (key === "type" && /(?:^|[-_\s])brief(?:$|[-_\s])/.test(value)) return true;
+		if (key === "role" && BRIEF_KINDS.includes(value)) return true;
+	}
+	return false;
 }
 
 /** The brief SHAPE markers, each as the line shape the corpus shows. */
@@ -148,7 +183,35 @@ export function briefShapeMarkers(content: string): string[] {
 /** The scratch roots a stray brief is scribbled into. */
 function scratchRoots(): string[] {
 	const home = process.env.HOME ?? homedir();
-	return ["/data/tmp", "/tmp", "/var/tmp", join(home, ".cache"), stateDir()];
+	return [
+		"/data/tmp",
+		"/tmp",
+		"/var/tmp",
+		join(home, ".cache"),
+		stateDir(),
+		...machineTmpRoots(),
+	];
+}
+
+/**
+ * This machine's own temp roots beyond the literal ones: $TMPDIR / the
+ * OS temp dir and its real path. On macOS that is /var/folders/<..>/T
+ * (where every 'mktemp -d' lands) and /private/tmp behind /tmp; without
+ * them a brief-named file in a mktemp dir on the Mac matched no root
+ * (measured 2026-12-10, pc-host #2403 night runs).
+ */
+export function machineTmpRoots(): string[] {
+	const out = new Set<string>(["/private/tmp", "/private/var/tmp"]);
+	const base = tmpdir().replace(/\/+$/, "");
+	if (base !== "") {
+		out.add(base);
+		try {
+			out.add(realpathSync(base));
+		} catch {
+			// an unresolvable temp dir keeps its spelled path only
+		}
+	}
+	return [...out];
 }
 
 /** A PR round workspace directory segment: pr900-r12, pcc270-r1. */
@@ -233,6 +296,9 @@ export function briefLocationOffence(write: BriefWrite): string | null {
 		if (briefHeaderIdentity(content)) {
 			return "its leading header block is a brief header ('kind: lens|fold|impl' with 'pr:' or 'round:')";
 		}
+		if (vaultBriefIdentity(content)) {
+			return "its frontmatter names it a brief ('type: ...brief...' or 'role: lens|fold|impl'): a brief written as a vault note is still a brief, and no gate reads the vault (pc-host #2403 reached round 6 with all 18 of its lens briefs in the vault's reviews/ folder)";
+		}
 		const shapes = briefShapeMarkers(content);
 		if (shapes.length > 0 && !isReviewOutput(content)) {
 			const sink = briefSink(write.path);
@@ -284,7 +350,9 @@ function locationReason(write: BriefWrite | null, why: string): string {
 		why +
 		". Write the brief to " +
 		join(dir, "<pr>-r<round>-<kind>.md") +
-		" with its header on the first lines: 'pr: <owner>/<repo>#<n>', 'round: <n>', 'kind: lens|fold|impl', 'consumers: none — pre-launch: no tenant slices run; no compatibility window is owed' (or a running consumer plus 'evidence: <path:line or URL>'), and 'head: <40-hex>' for a lens / 'fold-of: <40-hex>' (or 'absorb-of: <40-hex>') for a fold. " +
+		" (start from the template " +
+		LENS_TEMPLATE +
+		" for a lens brief) with its header on the first lines: 'pr: <owner>/<repo>#<n>', 'round: <n>', 'kind: lens|fold|impl', 'consumers: none — pre-launch: no tenant slices run; no compatibility window is owed' (or a running consumer plus 'evidence: <path:line or URL>'), and 'head: <40-hex>' for a lens / 'fold-of: <40-hex>' (or 'absorb-of: <40-hex>') for a fold. " +
 		"Every brief gate reads ONLY that directory — the design check from round 3, the round cap (split at round 5), the Blocking-hunks and Partial-merge rulings, the consumers line, the threat model and the vision review — so a brief written anywhere else is ungated: measured 2026-12-04, the gates' input stopped on 2026-11-30 when briefs moved to /data/tmp and pc-control #900 reached round 14."
 	);
 }

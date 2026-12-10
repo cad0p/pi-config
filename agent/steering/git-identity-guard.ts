@@ -38,6 +38,7 @@
 
 import type { PredicateShape } from "@cad0p/pi-steering";
 import { homedir } from "node:os";
+import { machineTmpRoots } from "./brief-location-guard.ts";
 import { join } from "node:path";
 
 declare global {
@@ -223,7 +224,7 @@ export const OWNER_EMAIL = "dev@pcad.it";
 /** git subcommands that write a commit object with the configured identity. */
 const COMMIT_WRITERS = new Set(["commit", "merge", "cherry-pick", "revert", "am", "rebase", "commit-tree", "pull", "stash", "tag"]);
 /** Scratch roots where test repos may use any identity. */
-const SCRATCH_ROOTS = ["/tmp/", "/data/tmp/"];
+const SCRATCH_ROOTS = ["/tmp/", "/data/tmp/", ...machineTmpRoots().map((r) => r + "/")];
 
 function emailOf(s: string): string {
 	const m = /<([^>]*)>/.exec(s);
