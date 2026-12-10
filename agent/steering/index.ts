@@ -241,6 +241,12 @@ import { devShmGuardPlugin, devShmRules } from "./dev-shm-guard.ts";
 import { dockerCacheGuardRules } from "./docker-cache-guard.ts";
 import { browserWindowGuardPlugin, browserWindowRules } from "./browser-window-guard.ts";
 import { dayPrBaseGuardPlugin, dayPrBaseRules } from "./day-pr-base-guard.ts";
+// Owner rule (night-mode guide step 2, restated 2026-12-10): "dev must always
+// contain main". A merge into a piercloud repo's dev is refused while
+// origin/main is not an ancestor of origin/dev, with the sync PR named as the
+// cure — and the sync PR (day/sync-main-*) must itself be merged with
+// --merge, or the cure does not cure (./dev-main-sync.ts).
+import { devMainSyncRules } from "./dev-main-sync.ts";
 // ONE rule for "which repos are piercloud's" (owner 2026-12-09: "extend dev
 // mode for any pc repo"): a pattern over the owner + repo name, read by the
 // day-PR base guard and by the exemption that stops the github plugin's
@@ -599,6 +605,9 @@ export default defineConfig({
 		...dockerCacheGuardRules,
 		...browserWindowRules,
 		...dayPrBaseRules,
+		// dev must contain main: a merge into dev is refused while it does not,
+		// and the sync PR that fixes it must be merged with --merge.
+		...devMainSyncRules,
 		...overlapGuardRules,
 		...sharedTmpRules,
 		...refWriteGuardRules,

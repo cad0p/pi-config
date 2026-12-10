@@ -92,6 +92,17 @@ interface GitState {
 	upstream?: string;
 	/** The PR base `gh pr view` answers (default: `main`). */
 	prBase?: string;
+	/**
+	 * `gh pr view`'s `headRefName` — ./dev-main-sync.ts's exemption read (the
+	 * sync PR). A missing head is an unreadable PR, which that rule refuses.
+	 */
+	head?: string;
+	/**
+	 * `gh api repos/<o>/<r>/compare/dev...main --jq .status` — ./dev-main-sync.ts's
+	 * ancestry read. Default `behind` (dev contains main), so the day merges
+	 * these cases allow stay allowed.
+	 */
+	devStatus?: string;
 	/** Every gh lookup fails (not logged in / offline). */
 	lookupFails?: boolean;
 	/**
@@ -143,9 +154,18 @@ function host(state: GitState = {}) {
 						),
 					);
 				}
+				// The dev/main sync probe (./dev-main-sync.ts).
+				if (args[0] === "api" && String(args[1] ?? "").includes("/compare/")) {
+					return Promise.resolve(ok(state.devStatus ?? "behind"));
+				}
 				if (args[0] === "pr" && args[1] === "view") {
 					return Promise.resolve(
-						ok(JSON.stringify({ baseRefName: state.prBase ?? "main" })),
+						ok(
+							JSON.stringify({
+								baseRefName: state.prBase ?? "main",
+								headRefName: state.head ?? "day/fixture",
+							}),
+						),
 					);
 				}
 			}

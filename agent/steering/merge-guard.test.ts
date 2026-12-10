@@ -104,6 +104,18 @@ interface GitState {
 	 */
 	prBase?: string | ((pr: string, repo: string) => string | undefined);
 	/**
+	 * `gh pr view`'s `headRefName` — ./dev-main-sync.ts's exemption read, so its
+	 * absence is no longer free: a missing head is an unreadable PR, which that
+	 * rule refuses. Default: an ordinary day branch.
+	 */
+	head?: string;
+	/**
+	 * `gh api repos/<o>/<r>/compare/dev...main --jq .status` — ./dev-main-sync.ts's
+	 * ancestry read. Default `behind` (dev contains main), so the merges these
+	 * cases allow stay allowed; a case that wants the refusal sets it.
+	 */
+	devStatus?: string;
+	/**
 	 * The kernel rail (`tools/kernel-block.sh` in the fixture home): `allow`
 	 * writes a script that exits 0, `block` one that exits 1 (its own refusal),
 	 * `error` one that exits 2 (a fail-closed refusal). Unset → no script, which
@@ -210,6 +222,11 @@ function host(state: GitState = {}) {
 						),
 					);
 				}
+				// The dev/main sync probe: `gh api repos/<o>/<r>/compare/dev...main --jq .status`
+				// (./dev-main-sync.ts). "behind" is a dev that contains main.
+				if (args[0] === "api" && String(args[1] ?? "").includes("/compare/")) {
+					return Promise.resolve(ok(state.devStatus ?? "behind"));
+				}
 				// The day-mode base probe: `gh pr view <n> -R <repo>`.
 				if (args[0] === "pr" && args[1] === "view") {
 					const pr = args[2] ?? "";
@@ -219,8 +236,16 @@ function host(state: GitState = {}) {
 						typeof state.prBase === "function"
 							? state.prBase(pr, repo)
 							: state.prBase;
+					// `headRefName` is ./dev-main-sync.ts's exemption read (the sync PR).
 					return Promise.resolve(
-						base === undefined ? fail : ok(JSON.stringify({ baseRefName: base })),
+						base === undefined
+							? fail
+							: ok(
+									JSON.stringify({
+										baseRefName: base,
+										headRefName: state.head ?? "day/fixture",
+									}),
+								),
 					);
 				}
 			}
@@ -1105,8 +1130,11 @@ describe("merge guard — day mode: the kernel rail gates the dev merge", () => 
 			{ prBase: "dev", kernelRail: "allow" },
 			h,
 		);
+		// Only the clone's own calls (`-C`): the cwd's remote is read by other
+		// rails too (./dev-main-sync.ts asks `git config --get remote.origin.url`
+		// to know which repo it is judging), and that is not this rail's order.
 		const git = h.execCalls
-			.filter((c) => c.cmd === "git")
+			.filter((c) => c.cmd === "git" && c.args[0] === "-C")
 			.map((c) => c.args.join(" "));
 		assert.deepEqual(git, [
 			`-C ${RAIL_CLONE} fetch -q origin +refs/heads/dev:refs/remotes/origin/dev`,
