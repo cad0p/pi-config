@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# tsh-prompt-watch — name the caller of a tsh Touch ID popup the moment it
+# happens.
+#
+# 2026-12-10: a popup on the owner's screen used to be anonymous — the only
+# way to name its caller was 'log show --last 30m | grep evaluateAccessControl'
+# after the fact and match the timestamp against agent tool calls (that is how
+# the 18:04:19Z incident was traced, by hand, an hour later). This script is
+# the same query, live: it reads 'log stream --style compact --predicate
+# "process == \"tsh\""' on stdin, and for every evaluateAccessControl line
+# appends ONE line to $HOME/.local/state/tsh-prompts.log with the time, tsh's
+# pid and argv, and its parent's pid and argv — i.e. the command that started
+# tsh (ssh's ProxyCommand, an agent's shell, a tool script).
+#
+# Installed at ~/.local/bin/tsh-prompt-watch (a symlink to this file) and
+# run as a user LaunchAgent (net.piercloud.tsh-prompt-watch), so it
+# starts at login and restarts if it dies. 'log stream' with a single process
+# predicate is the cheap form of this: no polling, no file scan, one
+# long-lived reader that the kernel feeds.
+#
+# Env:
+#   TSH_PROMPT_LOG   where to append (default ~/.local/state/tsh-prompts.log)
+#
+# Test hook: 'tsh-prompt-watch --line "<one log line>"' runs the parser on a
+# line you hand it, so the extraction is provable without causing a popup.
+set -Eeuo pipefail
+
+LOG="${TSH_PROMPT_LOG:-$HOME/.local/state/tsh-prompts.log}"
+
+ps_field() {  # pid field -> first line, empty when the process is gone
+  ps -o "$2=" -p "$1" 2>/dev/null | head -1 | sed 's/^ *//' || true
+}
+
+handle() {  # one log line
+  local line="$1" pid ppid cmd pcmd
+  if [ -n "${TSH_PROMPT_ALL:-}" ]; then
+    printf '%s\n' "$line" >>"$LOG.all" 2>/dev/null || true   # wiring check
+  fi
+  case "$line" in
+    *evaluateAccessControl*) ;;
+    *) return 0 ;;
+  esac
+  # 'tsh[96187:da2e07]' — the pid is the first field inside the brackets.
+  pid="$(printf '%s\n' "$line" | sed -n 's/.*tsh\[\([0-9][0-9]*\):[^]]*\].*/\1/p' | head -1)"
+  if [ -z "$pid" ]; then
+    pid="$(printf '%s\n' "$line" | sed -n 's/^.*tsh\[\([0-9][0-9]*\)\].*/\1/p' | head -1)"
+  fi
+  cmd=""; pcmd=""; ppid=""
+  if [ -n "$pid" ]; then
+    cmd="$(ps_field "$pid" command)"
+    ppid="$(ps_field "$pid" ppid)"
+    [ -n "$ppid" ] && pcmd="$(ps_field "$ppid" command)"
+  fi
+  {
+    printf '%s pid=%s cmd=%s parent_pid=%s parent_cmd=%s\n' \
+      "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${pid:-?}" "${cmd:-<gone>}" "${ppid:-?}" "${pcmd:-<gone>}"
+  } >>"$LOG" 2>/dev/null || true
+}
+
+if [ "${1:-}" = "--line" ]; then
+  handle "${2:-}"
+  exit 0
+fi
+
+while IFS= read -r line; do
+  handle "$line"
+done

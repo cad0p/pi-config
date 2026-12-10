@@ -20,7 +20,7 @@ import { AGENT_DIR, cleanupTestHome, HOME, TSH_HOME } from "./test-home.ts";
 
 after(cleanupTestHome);
 
-const LOGIN = "no-shared-tsh-login";
+const LOGIN = "tsh-login-owner-only";
 const LOGOUT = "no-shared-tsh-logout";
 const WRITE = "no-shared-tsh-profile-write";
 const EDIT = "no-shared-tsh-profile-edit";
@@ -28,6 +28,14 @@ const BASH_WRITE = "no-shared-tsh-bash-write";
 const PROXY = "tsh-needs-proxy";
 const DISCOVERY = "tsh-discovery-all-clusters";
 const WRONG_CLUSTER = "tsh-node-wrong-cluster";
+const OPT_IN = "tsh-interactive-optin";
+const HOME_CLUSTER = "tsh-home-wrong-cluster";
+
+// The two day-mode homes on the operator Mac, derived from the fixture HOME
+// (./test-home.ts): each serves ONE cluster, which is why a command carrying
+// one of them to the other cluster's node has no certificate to dial with.
+const CTL_HOME = join(HOME, ".local/state/tsh-control/.tsh");
+const DAY_HOME = join(HOME, ".local/state/tsh-day-fallback/.tsh");
 
 const SHARED = TSH_HOME;
 const PROXY_HOST = "teleport-admin.piercloud.net:443";
@@ -38,7 +46,7 @@ const CONTROL_HOST = "teleport-control.piercloud.net:443";
 describe("tsh-guard", () => {
 	const harness = loadHarness({ config });
 
-	// ---- rule 1: no-shared-tsh-login ----
+	// ---- rule 1: tsh-login-owner-only ----
 
 	it("blocks plain tsh login", async () => {
 		await expectBlocks(harness, { command: "tsh login" }, { rule: LOGIN });
@@ -98,19 +106,22 @@ describe("tsh-guard", () => {
 		await expectBlocks(harness, { command: "timeout 30 tsh logout" }, { rule: LOGOUT });
 	});
 
-	// ---- rules 1/2 allows: isolated TELEPORT_HOME ----
+	// ---- rule 1 (2026-12-10): an isolated home is no longer an allow ----
 
-	it("allows TELEPORT_HOME=/data/tmp/tshhome-574/.tsh tsh login", async () => {
-		await expectAllows(harness, {
+	it("blocks an isolated TELEPORT_HOME login (a login anywhere is a prompt)", async () => {
+		await expectBlocks(harness, {
 			command: `TELEPORT_HOME=/data/tmp/tshhome-574/.tsh tsh login --proxy=${PROXY_HOST}`,
-		});
+		}, { rule: LOGIN });
 	});
-	it("allows a plain isolated TELEPORT_HOME login", async () => {
-		await expectAllows(harness, { command: "TELEPORT_HOME=/data/tmp/x tsh login" });
+	it("blocks a plain isolated TELEPORT_HOME login", async () => {
+		await expectBlocks(harness, { command: "TELEPORT_HOME=/data/tmp/x tsh login" }, { rule: LOGIN });
 	});
-	it("allows an in-chain exported isolated TELEPORT_HOME", async () => {
-		await expectAllows(harness, { command: "export TELEPORT_HOME=/data/tmp/x && tsh login" });
+	it("blocks an in-chain exported isolated TELEPORT_HOME login", async () => {
+		await expectBlocks(harness, { command: "export TELEPORT_HOME=/data/tmp/x && tsh login" }, { rule: LOGIN });
 	});
+
+	// ---- rule 2 allows: an isolated logout stays legal ----
+
 	it("allows an isolated TELEPORT_HOME logout", async () => {
 		await expectAllows(harness, { command: "TELEPORT_HOME=/data/tmp/x tsh logout" });
 	});
@@ -528,6 +539,99 @@ describe("tsh-guard — cross-cluster discovery", () => {
 		await expectBlocks(harness, {
 			command: "tsh ssh --user=pier deploy@pc-control",
 		}, { rule: PROXY });
+	});
+
+	// ---- rule 7: the owner-only login opt-in ----
+
+	it("blocks PC_TSH_INTERACTIVE=1 on an ssh ref", async () => {
+		await expectBlocks(harness, {
+			command: "PC_TSH_INTERACTIVE=1 ssh deploy@pc-host-01 true",
+		}, { rule: OPT_IN });
+	});
+	it("blocks an exported PC_TSH_INTERACTIVE=1", async () => {
+		await expectBlocks(harness, {
+			command: "export PC_TSH_INTERACTIVE=1 && ssh deploy@pc-host-01 true",
+		}, { rule: OPT_IN });
+	});
+	it("blocks PC_TSH_INTERACTIVE=1 tsh login (both rails, no rule pinned)", async () => {
+		await expectBlocks(harness, { command: "PC_TSH_INTERACTIVE=1 tsh login" });
+	});
+	it("blocks PC_TSH_INTERACTIVE=1 tsh login in a TTY wrapper shape", async () => {
+		await expectBlocks(harness, {
+			command: "PC_TSH_INTERACTIVE=1 timeout 60 tsh login",
+		});
+	});
+	it("allows an ssh with no opt-in", async () => {
+		await expectAllows(harness, { command: "ssh deploy@pc-host-01 true" });
+	});
+	it("allows an unrelated variable that merely starts with PC_TSH", async () => {
+		await expectAllows(harness, { command: "PC_TSH_LOGIN_TTL=60 tsh status" });
+	});
+
+	// ---- rule 8: one day home, the other cluster's node ----
+
+	it("blocks the 18:04Z shape: tsh-control home + ssh to pc-host-01", async () => {
+		await expectBlocks(harness, {
+			command: `TELEPORT_HOME=${CTL_HOME} ssh deploy@pc-host-01 true`,
+		}, { rule: HOME_CLUSTER });
+	});
+	it("blocks an exported tsh-control home + ssh to pc-host-01", async () => {
+		await expectBlocks(harness, {
+			command: `export TELEPORT_HOME=${CTL_HOME} && ssh deploy@pc-host-01 true`,
+		}, { rule: HOME_CLUSTER });
+	});
+	it("blocks a tsh-control home + ssh to pc-host-02", async () => {
+		await expectBlocks(harness, {
+			command: `TELEPORT_HOME=${CTL_HOME} ssh -o BatchMode=yes deploy@pc-host-02 true`,
+		}, { rule: HOME_CLUSTER });
+	});
+	it("blocks a tsh-control home + scp to pc-host-02", async () => {
+		await expectBlocks(harness, {
+			command: `TELEPORT_HOME=${CTL_HOME} scp ./x.tgz deploy@pc-host-02:/tmp/`,
+		}, { rule: HOME_CLUSTER });
+	});
+	it("blocks a tsh-control home + rsync to pc-host-01", async () => {
+		await expectBlocks(harness, {
+			command: `TELEPORT_HOME=${CTL_HOME} rsync -a -e ssh ./x.tgz deploy@pc-host-01:/tmp/`,
+		}, { rule: HOME_CLUSTER });
+	});
+	it("blocks a day-fallback home + ssh to pc-control", async () => {
+		await expectBlocks(harness, {
+			command: `TELEPORT_HOME=${DAY_HOME} ssh deploy@pc-control true`,
+		}, { rule: HOME_CLUSTER });
+	});
+	it("blocks a day-fallback home + ssh to pc-control-mail", async () => {
+		await expectBlocks(harness, {
+			command: `TELEPORT_HOME=${DAY_HOME} ssh deploy@pc-control-mail true`,
+		}, { rule: HOME_CLUSTER });
+	});
+	it("allows a day-fallback home + ssh to pc-host-01 (the right home)", async () => {
+		await expectAllows(harness, {
+			command: `TELEPORT_HOME=${DAY_HOME} ssh deploy@pc-host-01 true`,
+		});
+	});
+	it("allows a tsh-control home + ssh to pc-control (the right home)", async () => {
+		await expectAllows(harness, {
+			command: `TELEPORT_HOME=${CTL_HOME} ssh deploy@pc-control true`,
+		});
+	});
+	it("allows the shared home + ssh to pc-host-01 (it holds all clusters)", async () => {
+		await expectAllows(harness, { command: "ssh deploy@pc-host-01 true" });
+	});
+	it("allows a scratch home + ssh to pc-host-01 (not one of the day homes)", async () => {
+		await expectAllows(harness, {
+			command: "TELEPORT_HOME=/data/tmp/x/.tsh ssh deploy@pc-host-01 true",
+		});
+	});
+	it("allows a tsh-control home + ssh to a non-cluster host", async () => {
+		await expectAllows(harness, {
+			command: `TELEPORT_HOME=${CTL_HOME} ssh alarm true`,
+		});
+	});
+	it("allows a tsh-control home + a raw ssh with no target node", async () => {
+		await expectAllows(harness, {
+			command: `TELEPORT_HOME=${CTL_HOME} ssh -V`,
+		});
 	});
 });
 

@@ -17,11 +17,12 @@
  * logins himself, in his own terminal, not through pi.
  *
  * Rules (all fail-closed: an unresolvable TELEPORT_HOME counts as shared):
- *   1. no-shared-tsh-login          — 'tsh login' in ANY form is refused
- *      unless the same command points TELEPORT_HOME at a path other than
- *      the shared home ('TELEPORT_HOME=/data/tmp/x tsh login',
- *      'export TELEPORT_HOME=...; tsh login'). The owner logs in himself:
- *      ask him for a tap.
+ *   1. tsh-login-owner-only         — 'tsh login' in ANY form is refused,
+ *      isolated TELEPORT_HOME included (2026-12-10, second incident: a
+ *      login from an agent in a home without the cluster's cert is exactly
+ *      the Touch ID popup; the isolated-home allow of 2026-11-08 dropped).
+ *      The owner logs in himself, in his terminal, with the wrapper's
+ *      PC_TSH_INTERACTIVE=1 opt-in — which agents never set (see rule 7).
  *   2. no-shared-tsh-logout         — same condition, same message family.
  *   3. no-shared-tsh-profile-write  — write/edit tools on a path under the
  *      shared home, and bash writers whose DESTINATION is under it
@@ -58,6 +59,23 @@
  *      (ls/status left this set: a bare ls is refused by rule 4, a bare
  *      status is read-only and shows every profile, and 'ls --all' spans
  *      profiles, so a pin is moot for all three.)
+ *   7. tsh-interactive-optin        — the wrapper's 'tsh login' opt-in
+ *      (PC_TSH_INTERACTIVE=1, in the prefix, an export, or the ref text)
+ *      is refused on a tsh/ssh/timeout ref: it exists so the OWNER can
+ *      permit an interactive login in his own terminal, so an agent
+ *      setting it is the one thing it must never do.
+ *   8. tsh-home-wrong-cluster      — the OTHER half of the 2026-12-10
+ *      incident, and the reason a per-tool guard was not enough: the two
+ *      day-mode homes on the operator Mac serve one cluster each
+ *      (<home>/.local/state/tsh-control/.tsh -> teleport-control;
+ *      <home>/.local/state/tsh-day-fallback/.tsh -> teleport-admin, the
+ *      home pc-host-01/02 live in). An ssh/scp/rsync that runs with one
+ *      of those homes and names a node of the other cluster is refused,
+ *      whatever tool wrote the command — this is the 18:04Z shape
+ *      ('export TELEPORT_HOME=.../tsh-control/.tsh; ssh deploy@pc-host-01',
+ *      whose ProxyCommand then started a passwordless login). The wrapper
+ *      (/usr/local/bin/tsh, and ~/.local/bin/tsh) is the rail that catches
+ *      callers steering cannot see; this one catches the intent earlier.
  *
  * Cross-cluster discovery is native: 'tsh ls --all' lists the nodes of
  * every cluster in the home, 'tsh status' the profiles. No wrapper.
@@ -141,6 +159,17 @@ declare global {
 		 * the OTHER cluster. Boolean leaf.
 		 */
 		tshNodeWrongCluster: PredicateShape<boolean>;
+		/**
+		 * when.tshInteractiveOptIn — the command sets the wrapper's
+		 * owner-only login opt-in (PC_TSH_INTERACTIVE=1). Boolean leaf.
+		 */
+		tshInteractiveOptIn: PredicateShape<boolean>;
+		/**
+		 * when.tshHomeClusterMismatch — the command runs with ONE day home
+		 * (tsh-control or tsh-day-fallback) and reaches a node of the
+		 * OTHER cluster. Boolean leaf.
+		 */
+		tshHomeClusterMismatch: PredicateShape<boolean>;
 	}
 }
 
@@ -484,6 +513,7 @@ const NODE_CLUSTERS: Readonly<
 	Record<string, { cluster: string; plane: string }>
 > = {
 	"pc-host-01": { cluster: ADMIN_PROXY_HOST, plane: "host" },
+	"pc-host-02": { cluster: ADMIN_PROXY_HOST, plane: "host" },
 	"pc-admin": { cluster: ADMIN_PROXY_HOST, plane: "admin" },
 	"pc-control": { cluster: CONTROL_PROXY_HOST, plane: "control" },
 	"pc-control-mail": { cluster: CONTROL_PROXY_HOST, plane: "mail" },
@@ -621,9 +651,143 @@ export const tshNodeWrongCluster = definePredicate<BooleanLeafArgs>(
 	},
 );
 
-/** The owner's message, verbatim (brief tsh-guard-impl, rule 1). */
+/**
+ * The day-mode homes on the operator Mac, and the cluster each one LACKS
+ * (2026-12-10): tsh-control holds teleport-control only, tsh-day-fallback
+ * (the home pc-host-01/02 live in) holds teleport-admin. A command that
+ * carries one of them while reaching the other cluster has no certificate
+ * for what it dials — tsh answers by starting a login.
+ */
+export const DAY_CONTROL_HOME = join(HOME, ".local/state/tsh-control/.tsh");
+export const DAY_ADMIN_HOME = join(HOME, ".local/state/tsh-day-fallback/.tsh");
+
+const DAY_HOME_FORBIDS: Readonly<Record<string, string>> = {
+	[DAY_CONTROL_HOME]: ADMIN_PROXY_HOST,
+	[DAY_ADMIN_HOME]: CONTROL_PROXY_HOST,
+};
+
+/** The wrapper's owner-only login opt-in, as a value that turns it on. */
+const OPT_IN_ON = /^(?:1|true|yes|on)$/i;
+
+/**
+ * when.tshInteractiveOptIn — the command sets PC_TSH_INTERACTIVE=1 (prefix
+ * assignment, an exported value the walker carries, or the ref text for the
+ * shapes the walker keeps whole). That variable is the owner's gate on an
+ * interactive 'tsh login' in the wrapper; an agent may never set it.
+ */
+export const tshInteractiveOptIn = definePredicate<BooleanLeafArgs>(
+	(args, ctx) => {
+		const expected = unwrapBooleanLeafArg(args);
+		if (expected === undefined) return false;
+		const raw =
+			prefixValue(ctx, "PC_TSH_INTERACTIVE") ??
+			ctx.walkerState?.env?.get?.("PC_TSH_INTERACTIVE");
+		const text =
+			typeof ctx.input?.command === "string" ? ctx.input.command : "";
+		const on =
+			(typeof raw === "string" && OPT_IN_ON.test(raw.trim())) ||
+			/(?:^|[\s;&|(])PC_TSH_INTERACTIVE=(?:1|true|yes|on)\b/i.test(text);
+		return on === expected;
+	},
+);
+
+/**
+ * Node names an ssh/scp/rsync operand reaches: 'user@' dropped, ':path'
+ * dropped for the copy verbs (a local path is not a host), flags skipped.
+ */
+function reachedNodes(
+	positionals: readonly string[],
+	basename: string,
+): string[] {
+	const out: string[] = [];
+	for (const raw of positionals) {
+		let t = (raw ?? "").trim().replace(/^["']+|["']+$/g, "");
+		if (t === "" || t.startsWith("-")) continue;
+		if (basename !== "ssh") {
+			const colon = t.indexOf(":");
+			if (colon <= 0) continue; // a local path
+			t = t.slice(0, colon);
+		}
+		const at = t.lastIndexOf("@");
+		if (at >= 0) t = t.slice(at + 1);
+		t = t.replace(/\.$/, "").toLowerCase();
+		if (t !== "") out.push(t);
+	}
+	return out;
+}
+
+/** Node this ref reaches that its day home cannot certify; undefined when fine. */
+function homeClusterMismatch(ctx: {
+	input?: {
+		tool?: string;
+		basename?: string;
+		envAssignments?: ReadonlyArray<{ value?: string; text?: string }>;
+		args?: ReadonlyArray<{ value?: string; text?: string }>;
+	};
+	command: { positionals: () => string[] };
+	walkerState?: {
+		cwd?: unknown;
+		env?: { get?: (key: string) => string | undefined };
+	};
+}):
+	| { home: string; homeServes: string; node: string; nodeCluster: string }
+	| undefined {
+	if (ctx.input?.tool !== "bash") return undefined;
+	const basename = ctx.input?.basename;
+	if (basename !== "ssh" && basename !== "scp" && basename !== "rsync")
+		return undefined;
+	const raw =
+		prefixValue(ctx, "TELEPORT_HOME") ??
+		ctx.walkerState?.env?.get?.("TELEPORT_HOME");
+	if (typeof raw !== "string" || raw.trim() === "") return undefined;
+	const placed = resolveOperand(raw, effectiveCwd(ctx));
+	if (placed === null) return undefined;
+	const forbidden = DAY_HOME_FORBIDS[placed];
+	if (forbidden === undefined) return undefined;
+	const serves =
+		forbidden === ADMIN_PROXY_HOST ? CONTROL_PROXY_HOST : ADMIN_PROXY_HOST;
+	const words = (ctx.input?.args ?? []).map(
+		(w) => (w?.value ?? w?.text ?? "").trim(),
+	);
+	for (const node of reachedNodes(words, basename)) {
+		const where = NODE_CLUSTERS[node];
+		if (where !== undefined && where.cluster === forbidden)
+			return {
+				home: placed,
+				homeServes: serves,
+				node,
+				nodeCluster: where.cluster,
+			};
+	}
+	return undefined;
+}
+
+/**
+ * when.tshHomeClusterMismatch — the command runs with ONE day-mode home and
+ * reaches a node of the cluster that home does not serve.
+ */
+export const tshHomeClusterMismatch = definePredicate<BooleanLeafArgs>(
+	(args, ctx) => {
+		const expected = unwrapBooleanLeafArg(args);
+		if (expected === undefined) return false;
+		const hit = homeClusterMismatch(ctx);
+		return (hit !== undefined) === expected;
+	},
+);
+
+/**
+ * The login message, rewritten 2026-12-10: an isolated TELEPORT_HOME is no
+ * longer an allow (a login anywhere is the popup), and the variable that
+ * does permit one belongs to the owner.
+ */
 const LOGIN_REASON =
-	"tsh login changes the shared Teleport client state (~/.tsh: current-profile, per-proxy yaml user: field, keys) that every session on this laptop uses. The owner does the logins himself — ask him (one question) for a tap. To work against an isolated home instead, set TELEPORT_HOME to a path other than ~/.tsh (e.g. TELEPORT_HOME=/data/tmp/tshhome-x/.tsh tsh login).";
+	"tsh login is the owner's, always. A login started by an agent is the Touch ID popup this rail exists to prevent (2026-12-10 18:04Z: an agent exported TELEPORT_HOME on the tsh-control home and reached pc-host-01, whose ProxyCommand started a passwordless login on the owner's screen). An isolated TELEPORT_HOME does not make it safe — a home without the cluster's certificate is exactly what prompts. The owner logs in himself, in his own terminal, with PC_TSH_INTERACTIVE=1. If a certificate is missing or expired, stop and report it (one line: the cluster, the home you used, the home that has it) instead of logging in.";
+
+const OPT_IN_REASON =
+	"PC_TSH_INTERACTIVE=1 is the wrapper's owner-only switch: it is what lets 'tsh login' open an interactive prompt, so an agent setting it is the one thing it must never do. The owner sets it himself, in his own terminal. An agent that needs a certificate reports the gap (the cluster, the home it used, the home that has it) and lets him log in.";
+
+const MISMATCH_REASON =
+	"A day-mode Teleport home on this Mac serves ONE cluster, and the other cluster's nodes have no certificate in it: tsh then starts an interactive login (Touch ID) instead of failing. ~/.local/state/tsh-day-fallback/.tsh serves teleport-admin (pc-host-01, pc-host-02, pc-admin); ~/.local/state/tsh-control/.tsh serves teleport-control (pc-control, pc-control-mail). Use the home that matches the node, or the shared ~/.tsh which holds all three.";
 
 const LOGOUT_REASON =
 	"tsh logout changes the shared Teleport client state (~/.tsh: current-profile, per-proxy yaml user: field, keys) that every session on this laptop uses — another session's pinned command loses its identity. The owner handles logouts himself — ask him (one question) for a tap. To work against an isolated home instead, set TELEPORT_HOME to a path other than ~/.tsh.";
@@ -647,12 +811,24 @@ const nodeWrongClusterReason = (ctx: Parameters<typeof wrongClusterNode>[0]) => 
 	return `'${hit.node}' is a node in ${hit.cluster}:443 (plane ${hit.plane}), not in the cluster you pinned — a wrong-cluster lookup fails as 'not found' and reads like an unreachable machine (incident 2026-11-22: 'tsh ls --proxy=teleport-admin.piercloud.net' listed pc-host-01 only, and the missing pc-control was taken as 'no access'). Re-pin: tsh --proxy=${hit.cluster}:443 ssh --user=pier deploy@${hit.node} ... (or the matching scp form), and drop the wrong --proxy / TELEPORT_PROXY value. List every cluster first: tsh ls --all.`;
 };
 
+/** Names the node and both homes when the mismatch can be pinned. */
+const mismatchReason = (ctx: Parameters<typeof homeClusterMismatch>[0]) => {
+	const hit = homeClusterMismatch(ctx);
+	if (hit === undefined) return MISMATCH_REASON;
+	const rightHome =
+		hit.homeServes === ADMIN_PROXY_HOST ? DAY_ADMIN_HOME : DAY_CONTROL_HOME;
+	return `'${hit.node}' is a ${hit.nodeCluster} node, and the command runs with TELEPORT_HOME=${hit.home} — the day home that serves ${hit.homeServes}, so it holds no certificate for ${hit.nodeCluster}: tsh would answer with an interactive login (Touch ID) instead of an error. Re-run with TELEPORT_HOME=${rightHome} (the home for ${hit.homeServes}), or drop TELEPORT_HOME to use ~/.tsh, which holds all three clusters.`;
+};
+
 export const tshGuardRules = [
 	{
-		name: "no-shared-tsh-login",
+		// 2026-12-10: no home makes an agent-started login safe. An isolated
+		// home without the cluster's cert is the prompt, and the shared home
+		// is the owner's state. Refused in every form.
+		name: "tsh-login-owner-only",
 		tool: "bash" as const,
 		command: ["tsh", "timeout"] as const,
-		when: { tshSubcommandIs: "login", usesSharedTshHome: true },
+		when: { tshSubcommandIs: "login" },
 		reason: LOGIN_REASON,
 	},
 	{
@@ -719,6 +895,22 @@ export const tshGuardRules = [
 		},
 		reason: nodeWrongClusterReason,
 	},
+	{
+		// The one variable that can turn a refusal back into a prompt.
+		name: "tsh-interactive-optin",
+		tool: "bash" as const,
+		command: ["tsh", "ssh", "timeout"] as const,
+		when: { tshInteractiveOptIn: true },
+		reason: OPT_IN_REASON,
+	},
+	{
+		// The 2026-12-10 18:04Z shape: one day home, the other cluster's node.
+		name: "tsh-home-wrong-cluster",
+		tool: "bash" as const,
+		command: ["ssh", "scp", "rsync"] as const,
+		when: { tshHomeClusterMismatch: true },
+		reason: mismatchReason,
+	},
 ];
 
 export const tshGuardPlugin = {
@@ -747,6 +939,10 @@ export const tshGuardPlugin = {
 		// 'plugins:' tuple is at the engine's BasenameWalk instantiation
 		// limit (a 46th element is TS2589 on defineConfig, measured
 		// 2026-12-10) and this element is the ssh/host-reach surface.
+		// 'scp' and 'rsync' are declared elsewhere (browser-window-guard,
+		// dev-shm-guard) — re-declaring only produces a descriptor-collision
+		// warning — but tsh-home-wrong-cluster routes them too: a wrong home
+		// on 'scp x deploy@pc-host-01:/tmp' prompts like the ssh form.
 		ssh: {},
 		// Not a walker wrapper — the rules route it so a wrapped
 		// 'tsh login' / 'tsh ssh' cannot slip through. Declared so the
@@ -767,5 +963,7 @@ export const tshGuardPlugin = {
 		writesSharedTsh,
 		tshSingleClusterListing,
 		tshNodeWrongCluster,
+		tshInteractiveOptIn,
+		tshHomeClusterMismatch,
 	},
 } as const satisfies Plugin;
