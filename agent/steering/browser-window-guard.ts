@@ -26,8 +26,17 @@
  * Docker Desktop container on the Mac), profile ~/.piercloud/agent-browser/profile. The intent is
  * unchanged: no window on the owner's screen, no focus steal, none of his profiles. What changed
  * is HOW: an agent never starts a headed browser by hand (still blocked below); it runs the
- * launcher, whose headed browser has no route to the owner's display. Its owner-only half,
- * `agent-browser.sh view` (and wayvnc itself), is refused to agents: watching is Pier's.
+ * launcher, whose headed browser has no route to the owner's display.
+ *
+ * Watching it (Pier, 2026-12-10 ~02:30Z: "the constraint is that they should not open a viewer
+ * in front of me. But they can view the screen of course"): an agent MAY start the VNC server
+ * (`agent-browser.sh view`, loopback only, private output only), connect to it headlessly
+ * (vncsnapshot, vncdo), take CDP screenshots (cdp.py shot) or grab the private output
+ * (`agent-browser.sh screenshot`, grim on that sway's own socket). It may NOT launch a viewer
+ * app or window (vncviewer, remmina, Screen Sharing, `open vnc://...`): that is a window in
+ * front of Pier. A hand-run wayvnc stays refused for a safety reason, not a watching one: it
+ * inherits the agent's WAYLAND_DISPLAY, which on alarm is Pier's own Hyprland, and would serve
+ * his whole desktop unauthenticated; the launcher's `view` serves only the private output.
  *
  * Blocked: launching a browser binary without a --headless flag; xdg-open (hands a URL to the
  * owner's default browser); piercloud-browser (the headed scratchpad launcher); the macOS app
@@ -61,8 +70,8 @@ declare global {
 		ownerBrowserProfile: PredicateShape<boolean>;
 		/** A write/edit that would create one. */
 		ownerBrowserProfileWrite: PredicateShape<boolean>;
-		/** `agent-browser.sh view`: the owner-only VNC view of the agent browser. */
-		agentBrowserView: PredicateShape<boolean>;
+		/** A VNC viewer app started for a window (not `--help` / `-version`). */
+		vncViewerWindow: PredicateShape<boolean>;
 	}
 }
 
@@ -237,14 +246,48 @@ export function namesBrowserApp(text: string): boolean {
 	const t = text.toLowerCase();
 	if (namesBrowserBundle(t)) return true;
 	if (MAC_BROWSER_BUNDLE_IDS.some((id) => t.includes(id))) return true;
+	if (MAC_VIEWER_APPS.some((app) => t.includes(app))) return true;
 	return MAC_BROWSER_APPS.some((app) => t.includes(app));
 }
 
-/** Is this value a browser, as `open -a` / `open -b` / `open` takes it? */
+/**
+ * Viewer apps: each one is a window on the owner's screen. Agents watch the agent browser
+ * headlessly instead (vncsnapshot, vncdo, cdp.py shot, agent-browser.sh screenshot).
+ */
+export const VNC_VIEWER_BINARIES = [
+	"vncviewer",
+	"xvncviewer",
+	"xtigervncviewer",
+	"tigervncviewer",
+	"realvnc-vncviewer",
+	"ssvncviewer",
+	"gvncviewer",
+	"wlvncc",
+	"remmina",
+	"vinagre",
+	"krdc",
+	"Screen", // an UNQUOTED .../Screen Sharing.app/Contents/MacOS/Screen Sharing splits here
+] as const;
+
+/** macOS viewer apps as `open -a` / `open -b` / AppleScript name them (lowercase). */
+export const MAC_VIEWER_APPS: readonly string[] = ["screen sharing", "com.apple.screensharing", "vnc viewer", "realvnc", "tigervnc viewer", "remmina"];
+
+/** Exported for tests: a viewer binary's words that still open its window. */
+export function isViewerWindow(words: readonly string[]): boolean {
+	const info = ["--help", "-help", "-h", "--version", "-version", "-v"];
+	return !words.some((w) => info.includes(stripQuotes(w).toLowerCase()));
+}
+
+/** Is this value a browser (or a viewer app), as `open -a` / `open -b` / `open` takes it? */
 function isBrowserTarget(value: string): boolean {
 	const v = stripQuotes(value).toLowerCase().replace(/\.app$/, "");
 	const base = v.slice(v.lastIndexOf("/") + 1);
-	return MAC_BROWSER_APPS.includes(base) || MAC_BROWSER_BUNDLE_IDS.includes(v);
+	return (
+		MAC_BROWSER_APPS.includes(base) ||
+		MAC_BROWSER_BUNDLE_IDS.includes(v) ||
+		MAC_VIEWER_APPS.includes(base) ||
+		MAC_VIEWER_APPS.includes(v)
+	);
 }
 
 /**
@@ -291,14 +334,6 @@ type Ctx = {
 	};
 };
 
-/**
- * `agent-browser.sh view` (first positional word "view"). The launcher's other verbs - start,
- * status, stop, build - are what an agent is meant to run.
- */
-export function isAgentBrowserView(words: readonly string[]): boolean {
-	const first = words.map(stripQuotes).find((w) => w !== "" && !w.startsWith("-"));
-	return first === "view";
-}
 
 /** Commands whose words may name one of the owner's browser profiles. */
 export const OWNER_PROFILE_CONSUMERS = [
@@ -387,6 +422,7 @@ export const browserWindowGuardPlugin = {
 			"osascript",
 			"agent-browser.sh",
 			"wayvnc",
+			...VNC_VIEWER_BINARIES,
 			...OWNER_PROFILE_CONSUMERS.filter((c) => !DECLARED_ELSEWHERE.has(c)),
 		].map((b) => [b, {}]),
 	),
@@ -419,10 +455,10 @@ export const browserWindowGuardPlugin = {
 			const flat = (ctx?.input?.command ?? "").replace(/\\/g, "");
 			return words.some((w) => isOwnerBrowserProfilePath(w)) || isOwnerBrowserProfilePath(flat);
 		},
-		agentBrowserView: (args: unknown, ctx: Ctx) => {
+		vncViewerWindow: (args: unknown, ctx: Ctx) => {
 			if (args !== true) return false;
 			const words = (ctx?.input?.args ?? []).map((w) => w?.value ?? w?.text ?? "");
-			return isAgentBrowserView(words);
+			return isViewerWindow(words);
 		},
 		ownerBrowserProfileWrite: (args: unknown, ctx: Ctx) => {
 			if (args !== true) return false;
@@ -453,8 +489,11 @@ const REASON_PROFILE =
 	"That path is one of Pier's OWN browser profiles (Chrome / Chromium / Helium / Edge / Brave under ~/Library/Application Support or ~/Library/Cookies on the Mac; ~/.config/net.imput.helium, google-chrome, chromium, microsoft-edge, BraveSoftware or ~/.mozilla/firefox on alarm): his cookies, history and saved logins live there. Reading, copying or driving it is the 2026-12-10 incident and an absolute no. " +
 	LAUNCHER;
 
-const REASON_VIEW =
-	"`agent-browser.sh view` (and wayvnc) is the OWNER's window into the agent browser: it serves the private output over VNC so Pier can watch, or finish the one step Bitwarden cannot supply (a captcha the session still fails, a new-device email, a security key). An agent never runs it - that is a window for nobody, or one an agent then opens on his screen. Look at the page with tools/verification-browser/cdp.py shot/text instead, and when a login helper exits 4 (NEEDS-OWNER: ...), stop and tell main exactly what it said.";
+const REASON_VIEWER =
+	"Never open a viewer in front of Pier (owner, 2026-12-10: \"they should not open a viewer in front of me. But they can view the screen of course\"). A VNC viewer app (vncviewer, remmina, Screen Sharing, `open vnc://...`) is a window on his screen. Watch the agent browser headlessly instead: tools/verification-browser/agent-browser.sh screenshot [file] (the whole private output), cdp.py shot <pattern> <file> (one page), or a headless VNC client (vncsnapshot, vncdo) against the server `agent-browser.sh view` starts on 127.0.0.1:5933. Pier opens his own viewer when he wants one.";
+
+const REASON_WAYVNC =
+	"Start the VNC server through tools/verification-browser/agent-browser.sh view (agents may), never wayvnc by hand: a hand-run wayvnc inherits your WAYLAND_DISPLAY, which on alarm is Pier's own Hyprland session, and would serve his whole desktop with no password. The launcher points it at the agent browser's private headless output and binds 127.0.0.1 only; agent-browser.sh unview stops it.";
 
 export const browserWindowRules = [
 	{
@@ -504,18 +543,20 @@ export const browserWindowRules = [
 		reason: REASON_PROFILE,
 	},
 	{
-		// The owner-only half of the agent browser (ADR 2026-12-10-agent-browser-default).
-		name: "no-agent-browser-view",
+		// A viewer is a window in front of Pier; watching headlessly is allowed (ADR
+		// 2026-12-10-agent-browser-default, owner clarification 02:30Z).
+		name: "no-vnc-viewer-window",
 		tool: "bash" as const,
-		command: ["agent-browser.sh"],
-		when: { agentBrowserView: true },
-		reason: REASON_VIEW,
+		command: [...VNC_VIEWER_BINARIES],
+		when: { vncViewerWindow: true },
+		reason: REASON_VIEWER,
 	},
 	{
-		name: "no-agent-wayvnc",
+		// The server only through the launcher: a hand-run one would serve Pier's own desktop.
+		name: "no-hand-wayvnc",
 		tool: "bash" as const,
 		command: ["wayvnc"],
-		reason: REASON_VIEW,
+		reason: REASON_WAYVNC,
 	},
 	{
 		name: "no-owner-browser-profile-write",

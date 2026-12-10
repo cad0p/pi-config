@@ -3,8 +3,10 @@ import { expectAllows, expectBlocks, loadHarness } from "@cad0p/pi-steering/test
 import config from "./index.ts";
 
 // 2026-12-10, the agent browser (ADR Goldmine personal/github/pc-host/decisions/
-// 2026-12-10-agent-browser-default.md): the launcher is the way in, its owner-only view is not an
-// agent's, a headed browser by hand is still refused, and alarm's own browser profiles are
+// 2026-12-10-agent-browser-default.md): the launcher is the way in, its VNC server is any caller's
+// but a viewer WINDOW is never an agent's (Pier, 2026-12-10: "they should not open a viewer in front
+// of me. But they can view the screen of course"), a headed browser by hand is still refused, and
+// alarm's own browser profiles are
 // guarded like the Mac's. A separate file because this guard refuses to WRITE a file that names
 // an owner profile path literally (browser-window-guard.test.ts predates that rule), so the
 // profile paths below are assembled from parts.
@@ -20,6 +22,16 @@ describe("browser-window-guard: the agent browser", () => {
 		"agent-browser.sh stop --port 9334",
 		"agent-browser.sh --port auto",
 		"agent-browser.sh build",
+		// watching headlessly: the server, a headless client, CDP and grim on the private output
+		"tools/verification-browser/agent-browser.sh view",
+		"./agent-browser.sh view --port 9334",
+		"agent-browser.sh unview",
+		"agent-browser.sh screenshot /tmp/ab.png",
+		"python3 tools/verification-browser/cdp.py shot dash.cloudflare.com /tmp/cf.png",
+		"vncsnapshot -passwd /dev/null 127.0.0.1:5933 /tmp/ab.jpg",
+		"vncdo -s 127.0.0.1::5933 capture /tmp/ab.png",
+		"XDG_RUNTIME_DIR=/run/user/1001/agent-browser-9333 WAYLAND_DISPLAY=wayland-1 grim -o HEADLESS-1 /tmp/ab.png",
+		"vncviewer --help",
 		"/opt/helium-browser-bin/helium --headless=new --user-data-dir=$HOME/.piercloud/agent-browser/profile --remote-debugging-port=9333 about:blank",
 		"ls ~/.piercloud/agent-browser/profile",
 		"ls " + CFG + "sway",
@@ -29,14 +41,20 @@ describe("browser-window-guard: the agent browser", () => {
 		});
 	}
 	for (const command of [
-		"tools/verification-browser/agent-browser.sh view",
-		"./agent-browser.sh view --port 9334",
-		"agent-browser.sh 'view'",
+		// a viewer window in front of Pier
+		"vncviewer 127.0.0.1:5933",
+		"xtigervncviewer -passwd /tmp/p 127.0.0.1::5933",
+		"remmina -c vnc://127.0.0.1:5933",
+		"open vnc://127.0.0.1:5933",
+		"open -a 'Screen Sharing' vnc://127.0.0.1:5933",
+		"open -b com.apple.ScreenSharing",
+		"osascript -e 'tell application \"Screen Sharing\" to activate'",
+		// a hand-run server: it would serve the agent's WAYLAND_DISPLAY, Pier's own desktop
 		"wayvnc 127.0.0.1 5933",
 		"WAYLAND_DISPLAY=wayland-1 wayvnc -o HEADLESS-1 0.0.0.0 5933",
 		"/opt/helium-browser-bin/helium --ozone-platform=wayland --user-data-dir=$HOME/.piercloud/agent-browser/profile --remote-debugging-port=9333 about:blank",
 	]) {
-		it(`blocks the owner-only view and a headed browser by hand: ${command}`, async () => {
+		it(`blocks a viewer window, a hand-run wayvnc and a headed browser by hand: ${command}`, async () => {
 			await expectBlocks(harness, { command });
 		});
 	}
