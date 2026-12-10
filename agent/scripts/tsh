@@ -27,8 +27,12 @@
 #    /usr/local/bin/tsh, which is what ~/.ssh/config's ProxyCommand and
 #    `tsh config` write.
 #
-#      tsh login ...        refused unless PC_TSH_INTERACTIVE=1 AND stdin and
-#                           stdout are a TTY — the owner in his own terminal.
+#      owner's terminal     (a controlling terminal and no PI_CODING_AGENT) —
+#                           tsh login passes, and any auth cmd whose home has
+#                           no valid certificate logs in first (7 days, prompt
+#                           on /dev/tty, output on stderr) and then runs.
+#      tsh login ...        otherwise refused unless PC_TSH_INTERACTIVE=1 AND
+#                           stdin and stdout are a TTY.
 #                           Agents never set that variable, and steering
 #                           refuses it.
 #      any other auth cmd   ssh, scp, proxy, ls, db, kube, ping, apps, play,
@@ -205,12 +209,28 @@ probe() {  # cluster
   fi
 }
 
+# The owner at his own terminal: a controlling terminal AND not a coding agent.
+# Pi's bash tool (and every subagent) runs with no controlling terminal and with
+# PI_CODING_AGENT set, so both have to fail for an agent to pass. ssh's
+# ProxyCommand inherits the owner's controlling terminal even though its stdin
+# and stdout are the ssh stream, which is why the test is /dev/tty, not -t 0/-t 1.
+# Owner ruling 2026-12-10 ~19:25Z: "it should prompt" — in his terminal, an
+# expired certificate prompts a login instead of refusing.
+owner_terminal() {
+  [ -z "${PI_CODING_AGENT:-}" ] || return 1
+  [ -z "${PC_TSH_NO_PROMPT:-}" ] || return 1
+  (exec </dev/tty) 2>/dev/null || return 1
+  return 0
+}
+
 # ---- subcommand gate ----------------------------------------------------
 case "$sub" in
   status|version|help|config|logout|env|completion|"")
     : ;;                                   # local verbs: never authenticate
   login)
-    if [ "${PC_TSH_INTERACTIVE:-0}" != "1" ] || [ ! -t 0 ] || [ ! -t 1 ]; then
+    if owner_terminal; then
+      :
+    elif [ "${PC_TSH_INTERACTIVE:-0}" != "1" ] || [ ! -t 0 ] || [ ! -t 1 ]; then
       refuse login "${TELEPORT_HOME:-$SHARED_HOME}" "n/a" \
         "an interactive tsh login belongs to the owner: run 'PC_TSH_INTERACTIVE=1 tsh login' yourself in your own terminal (agents never set it, and steering refuses it)"
     fi ;;
@@ -230,6 +250,17 @@ case "$sub" in
     if ! cert_ok "$home" "$key" "$(flag_value --user)"; then
       probe_rc=0
       probe "$key" || probe_rc=$?
+      if [ "$probe_rc" -ne 0 ] && owner_terminal; then
+        # The owner's terminal: log in first (7 days, prompts on /dev/tty and
+        # writes to stderr, never stdout: under ssh's ProxyCommand stdout is
+        # the ssh stream), re-pin, then run the call he typed.
+        printf 'tsh: no valid certificate for %s in %s — logging you in (7 days)\n' "$key" "$home" >&2
+        login_rc=0
+        "$REAL" login --proxy="$key" --ttl="$LOGIN_TTL" </dev/tty >&2 || login_rc=$?
+        [ "$login_rc" -eq 0 ] || exit "$login_rc"
+        repin_home "$home"
+        probe_rc=0
+      fi
       if [ "$probe_rc" -ne 0 ]; then
         refuse "$key" "$home" "$(home_for "$key")" \
           "no valid certificate for this cluster in the home read (tsh status rc=$probe_rc), so tsh would start an interactive login"
