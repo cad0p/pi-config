@@ -253,6 +253,10 @@ import { sharedTmpGuardPlugin, sharedTmpRules } from "./shared-tmp-guard.ts";
 import { refWriteGuardPlugin, refWriteGuardRules } from "./ref-write-guard.ts";
 import { gitIdentityGuardPlugin, gitIdentityRules } from "./git-identity-guard.ts";
 import { mergeGuardPlugin, mergeGuardRules } from "./merge-guard.ts";
+// 2026-12-10: the night gate runs inside a Lima VM on this Mac, so a merge
+// typed as `limactl shell <vm> -- gh pr merge …` must be judged by the guards
+// above, not escape them because the ref's basename is `limactl`.
+import { limactlShellRules } from "./limactl-shell-guard.ts";
 // Owner-approved two-speed workflow (2026-12-07): DAY MODE works on 'dev' in
 // a worktree (self-merged PRs, no tests/lenses/design-checks/threat-model/
 // vision/hunk/open-work ceremony); NIGHT MODE brings 'dev' into 'main'
@@ -533,6 +537,10 @@ export default defineConfig({
 	],
 	rules: [
 		...mergeGuardRules,
+		// The VM half of the same two rails: a merge, or a day-branch PR onto
+		// main, typed through `limactl shell` (./limactl-shell-guard.ts; its
+		// `limactl` descriptor rides on merge-guard's plugin).
+		...limactlShellRules,
 		// Owner rule 2026-12-07 (day mode): no tests, no CI, no suites on a
 		// dev/day checkout — night mode runs them. A USER rule, so it precedes
 		// test-suite-guard's plugin rule and a day-mode session reads the day

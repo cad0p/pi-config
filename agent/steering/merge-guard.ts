@@ -965,8 +965,15 @@ async function pushesRenovate(ctx: PredicateContext): Promise<boolean> {
 
 export const mergeGuardPlugin = {
 	name: "merge-guard",
-	// No cliDescriptors: `gh` and `git` are declared by the github and git
+	// No `gh`/`git` descriptors: those are declared by the github and git
 	// plugins (re-declaring them only produces descriptor-collision warnings).
+	// `limactl` IS declared here, and for the same reason this file owns the
+	// rail: ./limactl-shell-guard.ts routes on it (the night gate runs inside a
+	// Lima VM on the Mac, 2026-12-10), a routed basename with no descriptor fails
+	// closed on every call, and that file adds its rules to the config's rule
+	// list rather than to a plugin of its own (the config's `plugins` array is
+	// at defineConfig's type-depth ceiling: one more element is TS2589).
+	cliDescriptors: { limactl: {} },
 	predicates: {
 		attemptsDirectMerge: async (args: unknown, ctx: PredicateContext) => {
 			if (args !== true) return false;
