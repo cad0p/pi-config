@@ -80,6 +80,12 @@
 // ./open-work-gate.ts (pc-host #703 D7: no new brief while the armed
 // open-work ledger lists dropped PRs; dormant until open-work.json
 // says armed: true) and
+// ./hardlink-release-guard.ts (a hardlinked copy whose command names a
+// release tree — pc-executor-releases, stage-releases, pc-tenant-slice-,
+// pc-bake-in — is refused: cp -l/--link, rsync --link-dest, ln without -s;
+// the verifiers refuse nlink != 1, so a cp -al makes the SOURCE release
+// unverifiable — pc-host-01 2026-12-10 "0.3.58 refused (class 6)"; ssh/tsh
+// remote commands are re-read from the quoted word) and
 // ./threat-model-required.ts (E5: red-team/trust-model lens briefs
 // need a 'Threat model:' line; issue/PR vault bodies need a
 // 'threat-model:' frontmatter key) and
@@ -205,6 +211,8 @@
 // (the merge guard's positive/negative matrix) and
 // ./ref-write-guard.test.ts (the argv matcher's block/allow matrix) and
 // ./rm-relative-guard.test.ts (the relative-path block/allow matrix) and
+// ./hardlink-release-guard.test.ts (the hardlinked-release block/allow
+// matrix, local and ssh-wrapped) and
 // ./tsh-guard.test.ts (the shared-Teleport-home block/allow matrix) and
 // ./secret-file-read-guard.test.ts (the secret-print block/allow matrix,
 // incl. the read-tool gap) and ./bw-cli-guard.test.ts (the bw/bwbio
@@ -295,6 +303,10 @@ import {
 	rmRelativeGuardPlugin,
 	rmRelativeGuardRules,
 } from "./rm-relative-guard.ts";
+// A hardlinked copy into or out of a release tree poisons the SOURCE release:
+// the verifiers refuse every release file whose nlink != 1 (2026-12-10,
+// pc-host-01: 0.3.58 refused (class 6) after a cp -al into pc-bake-in).
+import { hardlinkReleaseGuardRules } from "./hardlink-release-guard.ts";
 import { tshGuardPlugin, tshGuardRules } from "./tsh-guard.ts";
 import {
 	goldmineSharedGuardPlugin,
@@ -620,6 +632,9 @@ export default defineConfig({
 		...openWorkGateRules,
 		...threatModelRules,
 		...rmRelativeGuardRules,
+		// Release trees are never hardlinked: nlink != 1 makes a release
+		// unverifiable, and a cp -al does not copy — it renames an inode.
+		...hardlinkReleaseGuardRules,
 		// The vault is a shared checkout: scoped commit, no autostash.
 		...goldmineSharedGuardRules,
 		...tshGuardRules,
