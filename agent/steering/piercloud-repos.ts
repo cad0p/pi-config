@@ -56,8 +56,15 @@ declare global {
 	}
 }
 
-/** The GitHub account every piercloud repo lives under. */
+/** The GitHub account the pc family lives under. */
 export const PIERCLOUD_OWNER = "cad0p";
+
+/**
+ * Every owner a piercloud repo may live under. The infra-as-code repos
+ * (`terraform-piercloud-*`) live in the `piercloud-net` org, not under
+ * `cad0p`; owner ruling 2026-12-10: "they should" be piercloud's.
+ */
+export const PIERCLOUD_OWNERS: readonly string[] = [PIERCLOUD_OWNER, "piercloud-net"];
 
 /**
  * THE RULE, as a repo-name pattern (the owner half is
@@ -87,7 +94,7 @@ export function isPiercloudRepo(spec: string | null | undefined): boolean {
 	// A bare name (no owner) is the cwd-folder shape: the pattern is the answer.
 	if (parts.length === 1) return true;
 	const owner = parts[parts.length - 2] ?? "";
-	return owner.toLowerCase() === PIERCLOUD_OWNER;
+	return PIERCLOUD_OWNERS.includes(owner.toLowerCase());
 }
 
 /** Namespace the -R/--repo target the way ./merge-guard.ts does, null when unparsable. */

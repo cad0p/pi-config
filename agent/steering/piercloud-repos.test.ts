@@ -56,6 +56,10 @@ describe("piercloud-repos — the rule (one pattern, the owner, no list)", () =>
 			"cad0p/pcad.it-infra",
 			"cad0p/terraform-piercloud-network",
 			"cad0p/terraform-piercloud-anything",
+			// The infra-as-code repos live in the piercloud-net org (owner ruling 2026-12-10).
+			"piercloud-net/terraform-piercloud-anchor",
+			"github.com/piercloud-net/terraform-piercloud-anchor.git",
+			"piercloud-net/pc-anything",
 		]) {
 			assert.equal(isPiercloudRepo(repo), true, repo);
 		}
@@ -75,6 +79,9 @@ describe("piercloud-repos — the rule (one pattern, the owner, no list)", () =>
 			// somebody else's repo.
 			"gnosis/pc-renovate",
 			"piercarlo/pc-tenant",
+			// piercloud-net is a piercloud owner, but the NAME rule still applies.
+			"piercloud-net/terraform-provider-netcup",
+			"piercloud-net/bb-plugin-pc-agentd",
 			"",
 			"unknown",
 			null,
