@@ -36,6 +36,7 @@
 		"pnpm-lockfile-guard.test.ts",
 		"prelaunch-compat-guard.test.ts",
 		"agent-launch-gate.ts",
-		"agent-launch-gate.test.ts"
+		"agent-launch-gate.test.ts",
+		"truncation-guard.test.ts"
 	]
 }

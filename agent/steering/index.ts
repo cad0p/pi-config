@@ -51,7 +51,17 @@
 // ./ref-write-guard.ts (no plumbing writes to
 // main/master — update-ref, branch -f, checkout -B, switch -C,
 // forced fetch refspecs; reset --hard and force-push stay on the
-// shipped no-hard-reset / no-force-push rails), ./primary-checkout-guard.ts
+// shipped no-hard-reset / no-force-push rails), ./truncation-guard.ts
+// (2026-12-10, third recurrence: pc-control #929 lost 106 lines of
+// grants.sql on 2026-12-08, then pc-tenant #1255 and pc-host #2482 lost
+// whole files the same day. A read stops at 2000 lines / 50 KB and appends
+// "[Showing lines 1-1031 of 1323 (50.0KB limit). Use offset=1032 to
+// continue.]"; a whole-file write built from that view commits the loss AND
+// the marker. The two rules refuse a write whose content, or an edit whose
+// new text, carries the marker, and name the cure: edit, or page to the end
+// first. Declarative (a pattern over the content field) because this config
+// is at TypeScript's instantiation-depth limit: one more plugin entry or
+// predicate key is TS2589), ./primary-checkout-guard.ts
 // (a primary checkout stays on main — no branch, no commit, no edit
 // there, in pc-* AND in every public repo under open-source/github; work
 // in a worktree, the ff-only bump to origin/main stays allowed),
@@ -257,6 +267,11 @@ import { piercloudReposPlugin } from "./piercloud-repos.ts";
 import { overlapGuardPlugin, overlapGuardRules } from "./overlap-guard.ts";
 import { sharedTmpGuardPlugin, sharedTmpRules } from "./shared-tmp-guard.ts";
 import { refWriteGuardPlugin, refWriteGuardRules } from "./ref-write-guard.ts";
+// 2026-12-10 (third recurrence: pc-control #929, pc-tenant #1255, pc-host
+// #2482): a write may not commit a truncated read — no content carrying pi's
+// truncation marker, and no shrink of a file this session only saw truncated
+// (./truncation-guard.ts).
+import { truncationGuardRules } from "./truncation-guard.ts";
 import { gitIdentityGuardPlugin, gitIdentityRules } from "./git-identity-guard.ts";
 import { mergeGuardPlugin, mergeGuardRules } from "./merge-guard.ts";
 // 2026-12-10: the night gate runs inside a Lima VM on this Mac, so a merge
@@ -611,6 +626,9 @@ export default defineConfig({
 		...overlapGuardRules,
 		...sharedTmpRules,
 		...refWriteGuardRules,
+		// 2026-12-10, the third repeat: a write may not commit a truncated read
+		// (pc-control #929, pc-tenant #1255, pc-host #2482).
+		...truncationGuardRules,
 		...gitIdentityRules,
 		// Owner ruling 2026-12-04: briefs live in the orchestration briefs
 		// dir only — a brief anywhere else bypasses every gate below.
