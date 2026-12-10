@@ -41,4 +41,109 @@ describe("browser-window-guard", () => {
 			await expectBlocks(harness, { command });
 		});
 	}
+
+	// 2026-12-10, the owner's MacBook: app bundles, `open`, and the owner's own profiles.
+	for (const command of [
+		"/Applications/Helium.app/Contents/MacOS/Helium --user-data-dir=/tmp/x about:blank",
+		"'/Applications/Helium.app/Contents/MacOS/Helium' about:blank",
+		"/Applications/Chromium.app/Contents/MacOS/Chromium --remote-debugging-port=9333 about:blank",
+		"/Applications/Safari.app/Contents/MacOS/Safari https://dash.cloudflare.com",
+		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome https://dash.cloudflare.com",
+		"~/Applications/CfT PierCloud.app/Contents/MacOS/CfT PierCloud --args https://x",
+	]) {
+		it(`blocks a headed macOS app bundle: ${command}`, async () => {
+			await expectBlocks(harness, { command });
+		});
+	}
+	for (const command of [
+		"/Applications/Helium.app/Contents/MacOS/Helium --headless=new --user-data-dir=$HOME/.piercloud/verification-browser/helium-profile --remote-debugging-port=9333 about:blank",
+		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --headless=new --dump-dom about:blank",
+	]) {
+		it(`allows a headless app bundle: ${command}`, async () => {
+			await expectAllows(harness, { command });
+		});
+	}
+	for (const command of [
+		"open -a 'Google Chrome' https://dash.cloudflare.com",
+		"open -a Helium https://example.com",
+		"open -b com.google.chrome https://dash.cloudflare.com",
+		"open https://dash.cloudflare.com",
+		"open -u file:///tmp/x.html",
+		"open ~/Applications/Helium.app",
+		"open '/Applications/Google Chrome.app'",
+		"osascript -e 'tell application \"Google Chrome\" to activate'",
+		"osascript -e 'tell application \"Safari\" to make new document'",
+	]) {
+		it(`blocks the macOS activation form: ${command}`, async () => {
+			await expectBlocks(harness, { command });
+		});
+	}
+	for (const command of [
+		"open /tmp/report.pdf",
+		"open -R /tmp/report.pdf",
+		"open .",
+		"osascript -e 'display notification \"done\"'",
+	]) {
+		it(`allows a non-browser open: ${command}`, async () => {
+			await expectAllows(harness, { command });
+		});
+	}
+	for (const command of [
+		"cat '$HOME/Library/Application Support/Google/Chrome/Default/Cookies'",
+		'ls "$HOME/Library/Application Support/Helium"',
+		'cp -R "$HOME/Library/Application Support/Google/Chrome" /tmp/pier-chrome',
+		"sqlite3 '$HOME/Library/Application Support/Google/Chrome/Default/History' 'select 1'",
+		"python3 -c \"open(os.path.expanduser('~/Library/Application Support/Chromium/Default/Cookies'))\"",
+		"rg -l session '/Users/pier/Library/Application Support/Google/Chrome'",
+		'rm -rf "$HOME/Library/Application Support/Helium"',
+	]) {
+		it(`blocks a command into the owner browser profiles: ${command}`, async () => {
+			await expectBlocks(harness, { command });
+		});
+	}
+	for (const command of [
+		'ls "$HOME/Library/Application Support"',
+		"cat $HOME/.piercloud/verification-browser/helium-profile/Preferences",
+		'ls "$HOME/Library/Application Support/Google"',
+	]) {
+		it(`allows a read outside the browser profiles: ${command}`, async () => {
+			await expectAllows(harness, { command });
+		});
+	}
+	// The written-script half: the 2026-12-10 driver, and the launcher that is allowed to name
+	// the same bundle because it carries the headless contract.
+	for (const write of [
+		{
+			path: "/tmp/drive.py",
+			content: "CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'\nsubprocess.run([CHROME, '--remote-debugging-port=9333'])\n",
+		},
+		{
+			path: "/tmp/read-cookies.py",
+			content: "P = '/Users/pier/Library/Application Support/Google/Chrome/Default/Cookies'\n",
+		},
+		{
+			path: "/tmp/helium-driver.sh",
+			content: "exec /Applications/Helium.app/Contents/MacOS/Helium --user-data-dir=$HOME/.piercloud/verification-browser/helium-profile\n",
+		},
+	]) {
+		it(`blocks writing a driver: ${write.path}`, async () => {
+			await expectBlocks(harness, { write });
+		});
+	}
+	it("blocks editing a file into the owner's profile", async () => {
+		await expectBlocks(harness, {
+			edit: {
+				path: "/tmp/x.sh",
+				edits: [{ oldText: "", newText: "cat ~/Library/Application Support/Google/Chrome/Default/Cookies\n" }],
+			},
+		});
+	});
+	it("allows writing the launcher-shaped script (headless contract present)", async () => {
+		await expectAllows(harness, {
+			write: {
+				path: "/tmp/probe.sh",
+				content: "exec /Applications/Helium.app/Contents/MacOS/Helium --headless=new --user-data-dir=$HOME/.piercloud/verification-browser/helium-profile about:blank\n",
+			},
+		});
+	});
 });

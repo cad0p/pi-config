@@ -11,8 +11,24 @@
  * in front of the owner while he was working ("why is the agent not using the Helium shared
  * browser? And the opening windows in front of me").
  *
+ * Incident 2026-12-10 00:26Z (the owner's MacBook, and why this file grew past the Linux
+ * names): that machine had no :9333 probe yet, so an agent "found a browser", read the owner's
+ * PERSONAL Chrome profile (~/Library/Application Support/Google/Chrome: cookies, history) and
+ * wrote a CDP driver for a HEADED /Applications/Google Chrome.app to reach the Cloudflare
+ * dashboard. Every step was invisible to the rules below, which matched Linux binary names
+ * only, and `open` - the macOS xdg-open - was not a command they knew.
+ *
  * Blocked: launching a browser binary without a --headless flag; xdg-open (hands a URL to the
- * owner's default browser); piercloud-browser (the headed scratchpad launcher).
+ * owner's default browser); piercloud-browser (the headed scratchpad launcher); the macOS app
+ * bundles, `open` and `osascript` spellings of the same act; and every command or written
+ * script that would reach one of the owner's own browser profile directories.
+ *
+ * Known gap, deliberate: a QUOTED app-bundle path with a space in it
+ * ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome") arrives at the engine with
+ * the basename "Google Chrome", and rule command names may not contain whitespace, so nothing
+ * can route on it. The write/edit rules close the route an agent actually takes (embedding the
+ * path in a script), the split-word form (an UNQUOTED path, argv[0] "/Applications/Google") is
+ * a declared command name, and the profile rules catch why an agent reaches for it at all.
  */
 
 import type { PredicateShape } from "@cad0p/pi-steering";
@@ -22,6 +38,14 @@ declare global {
 	interface PiSteeringPredicates {
 		headedBrowserLaunch: PredicateShape<boolean>;
 		sharedCdpProfileSwap: PredicateShape<boolean>;
+		/** `open` naming a browser, a browser bundle or any URL. */
+		macosBrowserOpen: PredicateShape<boolean>;
+		/** `osascript` whose script names a browser. */
+		macosBrowserScript: PredicateShape<boolean>;
+		/** A bash ref whose words reach one of the owner's browser profiles. */
+		ownerBrowserProfile: PredicateShape<boolean>;
+		/** A write/edit that would create one. */
+		ownerBrowserProfileWrite: PredicateShape<boolean>;
 	}
 }
 
@@ -36,6 +60,15 @@ export const BROWSER_BINARIES = [
 	"brave",
 	"microsoft-edge",
 	"microsoft-edge-stable",
+	// macOS app bundles: the executables a shell (or a script it runs) names. The lowercase
+	// Linux names above cannot match them - the bundle binary is capitalised - so each is
+	// listed as it appears on disk.
+	"Helium", // /Applications/Helium.app/Contents/MacOS/Helium
+	"Chromium", // /Applications/Chromium.app/Contents/MacOS/Chromium
+	"Safari", // /Applications/Safari.app/Contents/MacOS/Safari
+	"Google", // an UNQUOTED /Applications/Google Chrome.app/... splits at the space: argv[0]
+	// is literally "/Applications/Google" (the 2026-12-10 shape)
+	"CfT", // ~/Applications/CfT PierCloud.app/Contents/MacOS/CfT PierCloud, likewise
 ] as const;
 
 /** Exported for tests. `words` are the args after the binary. */
@@ -91,11 +124,233 @@ export function isSharedCdpProfileSwap(words: readonly string[]): boolean {
 	);
 }
 
-type Ctx = { input?: { args?: ReadonlyArray<{ value?: string; text?: string }> } };
+/** Browser apps as `open -a`, `open -b` and AppleScript spell them (lowercase, no ".app"). */
+export const MAC_BROWSER_APPS: readonly string[] = [
+	"google chrome",
+	"google chrome canary",
+	"helium",
+	"chromium",
+	"safari",
+	"firefox",
+	"microsoft edge",
+	"brave browser",
+	"brave",
+	"piercloud", // the branded Chrome for Testing bundle
+	"cft piercloud", // and the bundle name a path spells out
+];
+
+/** The bundle identifiers of the same browsers (an AppleScript or `open -b` may use these). */
+export const MAC_BROWSER_BUNDLE_IDS: readonly string[] = [
+	"com.google.chrome",
+	"com.google.chrome.canary",
+	"net.imput.helium",
+	"org.chromium.chromium",
+	"com.apple.safari",
+	"org.mozilla.firefox",
+	"com.microsoft.edgemac",
+	"com.brave.browser",
+];
+
+/**
+ * The owner's own browser profiles. Cookies, history and saved logins live here; an agent
+ * reads none of them and writes none of them (incident 2026-12-10). The shared probe profile
+ * (~/.piercloud/verification-browser/helium-profile) is NOT one of these and is not matched.
+ * Compared lowercased and without a trailing slash.
+ */
+export const OWNER_BROWSER_PROFILE_DIRS: readonly string[] = [
+	"library/application support/google/chrome",
+	"library/application support/google/chrome canary",
+	"library/application support/chromium",
+	"library/application support/helium",
+	"library/application support/microsoft edge",
+	"library/application support/bravesoftware",
+	"library/cookies",
+];
+
+/** `<dir>` anywhere in a path, or the whole path ending at it (or at a glob off it). */
+const OWNER_PROFILE_RE =
+	/(^|\/)(library\/(application support\/(google\/chrome( canary)?|chromium|helium|microsoft edge|bravesoftware)|cookies))(\/|$|\*)/i;
+
+/** `NAME.app/Contents/MacOS/` -> `name`. Undefined when the text has no bundle path. */
+export function bundleAppName(text: string): string | undefined {
+	// The app name may contain spaces ("Google Chrome.app") but never a slash, so the match
+	// stops at the segment that carries ".app".
+	const m = /([^/"']+)\.app\/contents\/macos\//i.exec(text);
+	return m?.[1]?.toLowerCase();
+}
+
+function stripQuotes(w: string): string {
+	return w.replace(/^["']|["']$/g, "");
+}
+
+/** Expand the home spellings the walker may leave unresolved. */
+export function expandHomePath(p: string): string {
+	return stripQuotes(p)
+		.replace(/^~(?=$|\/)/, HOME)
+		.replace(/^\$\{HOME\}(?=$|\/)/, HOME)
+		.replace(/^\$HOME(?=$|\/)/, HOME);
+}
+
+/** Is this one word a path into (or the glob of) one of the owner's browser profiles? */
+export function isOwnerBrowserProfilePath(word: string): boolean {
+	const p = expandHomePath(word).replace(/\/{2,}/g, "/").replace(/\/+$/, "");
+	if (p === "" || p.startsWith("-")) return false;
+	return OWNER_PROFILE_RE.test(p.toLowerCase());
+}
+
+/** Does this text name a browser app bundle by its path ("....app/Contents/MacOS/...")? */
+export function namesBrowserBundle(text: string): boolean {
+	const app = bundleAppName(text);
+	return app !== undefined && MAC_BROWSER_APPS.includes(app);
+}
+
+/** Does this text name a browser at all (bundle, bundle id, or app name)? For osascript. */
+export function namesBrowserApp(text: string): boolean {
+	const t = text.toLowerCase();
+	if (namesBrowserBundle(t)) return true;
+	if (MAC_BROWSER_BUNDLE_IDS.some((id) => t.includes(id))) return true;
+	return MAC_BROWSER_APPS.some((app) => t.includes(app));
+}
+
+/** Is this value a browser, as `open -a` / `open -b` / `open` takes it? */
+function isBrowserTarget(value: string): boolean {
+	const v = stripQuotes(value).toLowerCase().replace(/\.app$/, "");
+	const base = v.slice(v.lastIndexOf("/") + 1);
+	return MAC_BROWSER_APPS.includes(base) || MAC_BROWSER_BUNDLE_IDS.includes(v);
+}
+
+/**
+ * `open` handing something to a browser: -a/-b naming one, a browser bundle path, or any URL
+ * (a URL goes to the owner's DEFAULT browser, which is the 2026-12-10 incident). Opening a
+ * document (`open report.pdf`), revealing one (`open -R`) or a directory stays allowed.
+ */
+export function isBrowserOpen(words: readonly string[]): boolean {
+	for (let i = 0; i < words.length; i++) {
+		const w = stripQuotes(words[i] ?? "");
+		if (w === "") continue;
+		if (/^(https?|file):/i.test(w) || w.includes("://")) return true;
+		if (w === "-a" || w === "-b") {
+			const next = words[i + 1];
+			if (next !== undefined && isBrowserTarget(next)) return true;
+			continue;
+		}
+		if (w.startsWith("-")) continue;
+		if (namesBrowserBundle(w) || isBrowserTarget(w)) return true;
+	}
+	return false;
+}
+
+/**
+ * A write/edit that would stand up a headed browser against the owner's profile: content that
+ * names one of his profile directories (always refused), or content that embeds a browser app
+ * bundle path WITHOUT the headless contract in the same file - a driver is allowed to name the
+ * bundle only the way launch-headless.sh does, with --headless in it.
+ */
+export function writesOwnerBrowserControl(content: string, path: string): boolean {
+	if (isOwnerBrowserProfilePath(path)) return true;
+	if (content === "") return false;
+	if (OWNER_PROFILE_RE.test(content.toLowerCase())) return true;
+	return namesBrowserBundle(content) && !/--headless/i.test(content);
+}
+
+type Ctx = {
+	input?: {
+		args?: ReadonlyArray<{ value?: string; text?: string }>;
+		content?: string;
+		path?: string;
+		command?: string;
+		edits?: ReadonlyArray<{ newText?: string }>;
+	};
+};
+
+/** Commands whose words may name one of the owner's browser profiles. */
+export const OWNER_PROFILE_CONSUMERS = [
+	"cat",
+	"tac",
+	"less",
+	"more",
+	"head",
+	"tail",
+	"strings",
+	"xxd",
+	"od",
+	"base64",
+	"ls",
+	"find",
+	"stat",
+	"du",
+	"file",
+	"cp",
+	"mv",
+	"rm",
+	"ln",
+	"chmod",
+	"chown",
+	"rsync",
+	"tar",
+	"zip",
+	"scp",
+	"sqlite3",
+	"jq",
+	"grep",
+	"rg",
+	"sed",
+	"awk",
+	"python3",
+	"python",
+	"node",
+	"open",
+	"osascript",
+	"defaults",
+	"plutil",
+] as const;
+
+/**
+ * Consumer names another plugin in this config already declares (agent-config-guard, the rm
+ * plugin, dev-shm-guard, secret-file-read-guard). Re-declaring one only produces a
+ * descriptor-collision warning and the merger keeps the first: leave it to its owner. The
+ * rules still route on them - a descriptor declared anywhere resolves the basename.
+ */
+const DECLARED_ELSEWHERE = new Set([
+	"awk",
+	"base64",
+	"cat",
+	"chmod",
+	"cp",
+	"grep",
+	"head",
+	"jq",
+	"less",
+	"ln",
+	"more",
+	"mv",
+	"node",
+	"od",
+	"python",
+	"python3",
+	"rg",
+	"rm",
+	"rsync",
+	"sed",
+	"strings",
+	"tac",
+	"tail",
+	"tar",
+	"xxd",
+]);
 
 export const browserWindowGuardPlugin = {
 	name: "browser-window-guard",
-	cliDescriptors: Object.fromEntries([...BROWSER_BINARIES, "xdg-open", "piercloud-browser"].map((b) => [b, {}])),
+	cliDescriptors: Object.fromEntries(
+		[
+			...BROWSER_BINARIES,
+			"xdg-open",
+			"piercloud-browser",
+			"open",
+			"osascript",
+			...OWNER_PROFILE_CONSUMERS.filter((c) => !DECLARED_ELSEWHERE.has(c)),
+		].map((b) => [b, {}]),
+	),
 	predicates: {
 		headedBrowserLaunch: (args: unknown, ctx: Ctx) => {
 			if (args !== true) return false;
@@ -107,6 +362,30 @@ export const browserWindowGuardPlugin = {
 			const words = (ctx?.input?.args ?? []).map((w) => w?.value ?? w?.text ?? "");
 			return isSharedCdpProfileSwap(words);
 		},
+		macosBrowserOpen: (args: unknown, ctx: Ctx) => {
+			if (args !== true) return false;
+			const words = (ctx?.input?.args ?? []).map((w) => w?.value ?? w?.text ?? "");
+			return isBrowserOpen(words);
+		},
+		macosBrowserScript: (args: unknown, ctx: Ctx) => {
+			if (args !== true) return false;
+			const words = (ctx?.input?.args ?? []).map((w) => w?.value ?? w?.text ?? "");
+			return namesBrowserApp(words.join(" "));
+		},
+		ownerBrowserProfile: (args: unknown, ctx: Ctx) => {
+			if (args !== true) return false;
+			const words = (ctx?.input?.args ?? []).map((w) => w?.value ?? w?.text ?? "");
+			// The flattened ref too: a path an agent escaped ("Application\ Support") or built
+			// from a variable still reads as the same directory there.
+			const flat = (ctx?.input?.command ?? "").replace(/\\/g, "");
+			return words.some((w) => isOwnerBrowserProfilePath(w)) || isOwnerBrowserProfilePath(flat);
+		},
+		ownerBrowserProfileWrite: (args: unknown, ctx: Ctx) => {
+			if (args !== true) return false;
+			const input = ctx?.input;
+			const content = input?.content ?? (input?.edits ?? []).map((e) => e?.newText ?? "").join("\n");
+			return writesOwnerBrowserControl(content, input?.path ?? "");
+		},
 	},
 };
 
@@ -115,6 +394,12 @@ const REASON =
 
 const REASON_SWAP =
 	"Refusing to take the shared CDP port :9333 with a profile that is not the shared one: that relaunch kills every page another lane has open on :9333 (incident 2026-12-09T01:15:34Z — a journey walk lost its page to exactly this). A lane with its own profile takes its own port: pc-host tools/verification-browser/launch-headless.sh --port auto (9334..9400, one unit per port), and the drivers then read CDP_PORT.";
+
+const REASON_MACOS_OPEN =
+	"`open` hands its argument to the owner's default browser (or activates an app), which puts a window on his desktop - the macOS form of xdg-open, and the 2026-12-10 incident. Never `open -a <browser>`, never `open -b <bundle id>`, never `open <url>`, never `osascript` that names a browser. The shared headless Helium answers on CDP :9333: drive it with pc-host tools/verification-browser/cdp.py (newtab/nav/eval/text/shot), and if :9333 does not answer start it with tools/verification-browser/launch-headless.sh (Helium.app + ~/.piercloud/verification-browser/helium-profile on macOS). Opening a local document with `open file.pdf` stays allowed.";
+
+const REASON_PROFILE =
+	"That path is one of Pier's OWN browser profiles (Chrome / Chromium / Helium / Edge / Brave under ~/Library/Application Support, or ~/Library/Cookies): his cookies, history and saved logins live there. Reading, copying or driving it is the 2026-12-10 incident and an absolute no. Use the shared probe instead - the profile ~/.piercloud/verification-browser/helium-profile on CDP :9333, driven by pc-host tools/verification-browser/cdp.py - and if a site needs a session, sign it in THERE (the *_login.py helpers beside cdp.py read credentials from the secret store and never print them). A script that needs a browser path names the probe launcher (launch-headless.sh, which passes --headless) and never an app bundle by hand.";
 
 export const browserWindowRules = [
 	{
@@ -137,5 +422,62 @@ export const browserWindowRules = [
 		command: [...BROWSER_BINARIES],
 		when: { sharedCdpProfileSwap: true },
 		reason: REASON_SWAP,
+	},
+	{
+		// macOS equivalent of xdg-open: a browser, a browser bundle, or any URL (the owner's
+		// default browser is what renders it).
+		name: "no-macos-browser-open",
+		tool: "bash" as const,
+		command: ["open"],
+		when: { macosBrowserOpen: true },
+		reason: REASON_MACOS_OPEN,
+	},
+	{
+		// An AppleScript can activate a browser without a binary this guard can see in argv.
+		name: "no-macos-browser-script",
+		tool: "bash" as const,
+		command: ["osascript"],
+		when: { macosBrowserScript: true },
+		reason: REASON_MACOS_OPEN,
+	},
+	{
+		// The owner's own browser profiles: reading them is the 2026-12-10 incident.
+		name: "no-owner-browser-profile",
+		tool: "bash" as const,
+		command: [...OWNER_PROFILE_CONSUMERS],
+		when: { ownerBrowserProfile: true },
+		reason: REASON_PROFILE,
+	},
+	{
+		name: "no-owner-browser-profile-write",
+		tool: "write" as const,
+		field: "content" as const,
+		pattern: /^/,
+		when: { ownerBrowserProfileWrite: true },
+		reason: REASON_PROFILE,
+	},
+	{
+		name: "no-owner-browser-profile-write-path",
+		tool: "write" as const,
+		field: "path" as const,
+		pattern: /^/,
+		when: { ownerBrowserProfileWrite: true },
+		reason: REASON_PROFILE,
+	},
+	{
+		name: "no-owner-browser-profile-edit",
+		tool: "edit" as const,
+		field: "content" as const,
+		pattern: /^/,
+		when: { ownerBrowserProfileWrite: true },
+		reason: REASON_PROFILE,
+	},
+	{
+		name: "no-owner-browser-profile-edit-path",
+		tool: "edit" as const,
+		field: "path" as const,
+		pattern: /^/,
+		when: { ownerBrowserProfileWrite: true },
+		reason: REASON_PROFILE,
 	},
 ];
