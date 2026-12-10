@@ -87,9 +87,16 @@ SSH_KEYGEN="$(command -v ssh-keygen || printf %s /usr/bin/ssh-keygen)"
 
 # ---- one-line refusal ---------------------------------------------------
 refuse() {  # cluster home right-home why
+  local caller
   printf 'tsh: refused — %s: cluster=%s home=%s right-home=%s (nothing was prompted; pc-host docs/invariants/no-interactive-tsh-login.md)\n' \
     "$4" "$1" "$2" "$3" >&2
-  { printf '%s pid=%s cluster=%s home=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$$" "$1" "$2" >>"$GUARD_LOG"; } 2>/dev/null || true
+  # Name the caller: the log's whole job is to answer "which action did this"
+  # without an hour of 'log show' archaeology (the 18:04:19Z popup on 2026-12-10
+  # was traced by hand). Parent pid + command line, same shape as
+  # ~/.local/state/tsh-prompts.log, so one grep names a tool or an ssh client.
+  caller="$(ps -o command= -p "${PPID:-0}" 2>/dev/null | head -1 | cut -c1-300 || true)"
+  { printf '%s pid=%s parent=%s parent_cmd=%s cluster=%s home=%s\n' \
+      "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$$" "${PPID:-?}" "${caller:-?}" "$1" "$2" >>"$GUARD_LOG"; } 2>/dev/null || true
   exit 78
 }
 
@@ -148,16 +155,34 @@ pin_ca() {  # home key fingerprint
   mv "$PIN_FILE.tmp" "$PIN_FILE" 2>/dev/null || true
 }
 
+# Every certificate this home holds for one cluster, newest first.
+# A home can hold more than one: ~/.tsh/keys/teleport-admin.piercloud.net/ carries
+# pier-ssh (the identity in use) plus per-user dirs left by earlier identities
+# (pc-admin-recovery-ssh, pc-admin-super-ssh, teleport-admin-ssh under pcad.it).
+# The glob used to be read with 'head -1', i.e. ALPHABETICALLY first, so
+# 2026-12-10 19:22Z the wrapper read pc-admin-recovery's cert (expired
+# 2026-09-27) while pier's was valid to 2026-12-17: a VALID certificate was
+# reported as absent, which prompted a Touch ID login in the owner's terminal
+# and refused agents (~/.local/state/tsh-refusals.log 19:23:39Z; rows 25/37).
+cert_candidates() {  # home key
+  ls -t "$1/keys/$2/"*-ssh/*-cert.pub 2>/dev/null || true
+}
+
 # A valid, identity-matching, pinned-CA certificate for this proxy in this home?
-cert_ok() {  # home key user
-  local h="$1" k="$2" want="$3" cert dump ca_fp pinned from to now keyid
-  cert="$(ls "$h/keys/$k/"*-ssh/*-cert.pub 2>/dev/null | head -1 || true)"
+# One candidate file; cert_ok below tries every candidate the home holds.
+cert_ok_one() {  # home key user cert
+  local h="$1" k="$2" want="$3" cert="$4" dump ca_fp pinned from to now keyid
   [ -n "$cert" ] || return 1
   dump="$("$SSH_KEYGEN" -L -f "$cert" 2>/dev/null)" || return 1
-  from="$(printf '%s\n' "$dump" | sed -n 's/.*Valid: from \([^ ]*\) to \([^ ]*\).*/\1/p')"
-  to="$(printf '%s\n' "$dump" | sed -n 's/.*Valid: from \([^ ]*\) to \([^ ]*\).*/\2/p')"
-  [ -n "$from" ] || return 1
   now="$(date -u +%Y-%m-%dT%H:%M:%S)"
+  # 'Valid: forever' has no dates; the case below accepts it.
+  case "$dump" in
+    *"Valid: forever"*) from="$now"; to="forever" ;;
+    *)
+      from="$(printf '%s\n' "$dump" | sed -n 's/.*Valid: from \([^ ]*\) to \([^ ]*\).*/\1/p')"
+      to="$(printf '%s\n' "$dump" | sed -n 's/.*Valid: from \([^ ]*\) to \([^ ]*\).*/\2/p')"
+      [ -n "$from" ] || return 1 ;;
+  esac
   if [[ "$now" < "$from" ]]; then return 1; fi
   case "$to" in
     ""|forever) ;;
@@ -178,13 +203,26 @@ cert_ok() {  # home key user
   return 0
 }
 
+# Any certificate this home holds for the cluster, newest first: a home with a
+# stale per-user cert beside the live one must pass on the live one.
+cert_ok() {  # home key user
+  local h="$1" k="$2" want="$3" cert
+  while IFS= read -r cert; do
+    [ -n "$cert" ] || continue
+    if cert_ok_one "$h" "$k" "$want" "$cert"; then return 0; fi
+  done < <(cert_candidates "$h" "$k")
+  return 1
+}
+
 # Re-pin every cluster present in a home (after the owner's own login).
 repin_home() {  # home
   local h="$1" dir k fp
   for dir in "$h"/keys/*/; do
     [ -d "$dir" ] || continue
     k="$(basename "$dir")"
-    fp="$("$SSH_KEYGEN" -L -f "$(ls "$dir/"*-ssh/*-cert.pub 2>/dev/null | head -1)" 2>/dev/null \
+    # Newest cert first: that is the one the login just wrote, so a rotated CA
+    # re-pins from the current identity and never from a stale per-user dir.
+    fp="$("$SSH_KEYGEN" -L -f "$(ls -t "$dir/"*-ssh/*-cert.pub 2>/dev/null | head -1)" 2>/dev/null \
       | sed -n 's/.*Signing CA:.*\(SHA256:[^ ]*\).*/\1/p' | head -1 || true)"
     if [ -n "$fp" ]; then pin_ca "$h" "$k" "$fp"; fi
   done
