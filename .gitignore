@@ -51,3 +51,4 @@ agent/pi-devin/route-miss.jsonl.1
 # loaded only from ~/.omarchy via its .pi/settings.json
 agent/extensions/omarchy
 agent/skills/omarchy*
+agent/peers/
