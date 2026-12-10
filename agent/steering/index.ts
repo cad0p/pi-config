@@ -234,6 +234,11 @@ import githubPlugin from "@cad0p/pi-steering-github";
 // alongside only produces duplicate-predicate warnings, which DISABLE
 // steering in strict mode (observed live). Single registration wins.
 import { devShmGuardPlugin, devShmRules } from "./dev-shm-guard.ts";
+// Owner lesson 2026-12-10 ("if you clean up caches sometimes are there for a
+// reason and the reason here is to make the builds faster"): an unscoped
+// docker cache wipe is refused, because a build about to run reads that cache
+// (./docker-cache-guard.ts).
+import { dockerCacheGuardRules } from "./docker-cache-guard.ts";
 import { browserWindowGuardPlugin, browserWindowRules } from "./browser-window-guard.ts";
 import { dayPrBaseGuardPlugin, dayPrBaseRules } from "./day-pr-base-guard.ts";
 // ONE rule for "which repos are piercloud's" (owner 2026-12-09: "extend dev
@@ -582,6 +587,8 @@ export default defineConfig({
 				"Do not mutate agent definitions or settings.json via shell — they control model selection and guardrails. Stop and ask the user: show the exact change to settings.json or the agent file and why, then wait. Do not get the same effect another way (importing new code from an extension that is already enabled, wrappers, env). A new global extension needs no settings change: put it in ~/.pi/agent/extensions/, which pi loads on its own.",
 		},
 		...devShmRules,
+		// A cache wipe an upcoming build relies on (owner lesson 2026-12-10).
+		...dockerCacheGuardRules,
 		...browserWindowRules,
 		...dayPrBaseRules,
 		...overlapGuardRules,

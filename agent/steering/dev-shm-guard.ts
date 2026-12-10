@@ -22,6 +22,12 @@
  */
 
 import type { PredicateShape } from "@cad0p/pi-steering";
+// The docker cache-wipe predicate rides on THIS plugin element because it
+// declares the docker basename (a second declaration is a descriptor
+// collision) and because the config's 'plugins:' tuple is at the engine's
+// BasenameWalk instantiation limit (a 46th element is TS2589 on
+// defineConfig, measured 2026-12-10 — ./tsh-guard.ts carries the same note).
+import { unscopedDockerCachePrunePredicate } from "./docker-cache-guard.ts";
 
 declare global {
 	interface PiSteeringPredicates {
@@ -96,6 +102,8 @@ export const devShmGuardPlugin = {
 		DEV_SHM_WRITERS.filter((b) => !DECLARED_ELSEWHERE.has(b)).map((b) => [b, {}]),
 	),
 	predicates: {
+		// ./docker-cache-guard.ts — an unscoped docker cache wipe is refused.
+		unscopedDockerCachePrune: unscopedDockerCachePrunePredicate,
 		touchesDevShm: (
 			args: unknown,
 			ctx: {
