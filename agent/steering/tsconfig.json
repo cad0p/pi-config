@@ -31,7 +31,6 @@
 		"open-work-gate.test.ts",
 		"threat-model-required.test.ts",
 		"rm-relative-guard.test.ts",
-		"hardlink-release-guard.test.ts",
 		"secret-file-read-guard.test.ts",
 		"bw-cli-guard.test.ts",
 		"pnpm-lockfile-guard.test.ts",

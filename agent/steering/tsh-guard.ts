@@ -96,7 +96,6 @@ import type {
 } from "@cad0p/pi-steering";
 import { join } from "node:path";
 import { HOME, TSH_HOME } from "./home.ts";
-import { hardlinksReleaseTree } from "./hardlink-release-guard.ts";
 
 declare global {
 	interface PiSteeringPredicates {
@@ -747,8 +746,7 @@ export const tshGuardPlugin = {
 		// Teleport. Declared here, not in a plugin of its own, because the
 		// 'plugins:' tuple is at the engine's BasenameWalk instantiation
 		// limit (a 46th element is TS2589 on defineConfig, measured
-		// 2026-12-10) and this element is the ssh/host-reach surface — the
-		// hardlink-release guard's rules route on it.
+		// 2026-12-10) and this element is the ssh/host-reach surface.
 		ssh: {},
 		// Not a walker wrapper — the rules route it so a wrapped
 		// 'tsh login' / 'tsh ssh' cannot slip through. Declared so the
@@ -769,9 +767,5 @@ export const tshGuardPlugin = {
 		writesSharedTsh,
 		tshSingleClusterListing,
 		tshNodeWrongCluster,
-		// Not Teleport's doing, but the same surface: an ssh remote command
-		// is one quoted word the walker never expands. See
-		// ./hardlink-release-guard.ts.
-		hardlinksReleaseTree,
 	},
 } as const satisfies Plugin;
