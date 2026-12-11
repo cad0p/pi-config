@@ -1,7 +1,7 @@
 {
   "collapseChangelog": false,
   "quietStartup": false,
-  "lastChangelogVersion": "1.9.0",
+  "lastChangelogVersion": "1.9.1",
   "defaultProvider": "anthropic",
   "defaultModel": "claude-opus-5-5",
   "defaultThinkingLevel": "high",
@@ -126,7 +126,7 @@
     "{\"source\":\"npm:@cad0p/pi-usage\",\"scope\":\"user\"}": "0.11.5",
     "{\"source\":\"npm:@cad0p/pi-usage@next\",\"scope\":\"user\"}": "0.11.6-20261107.4",
     "{\"source\":\"npm:pi-context-view\",\"scope\":\"user\"}": "0.9.1",
-    "{\"source\":\"npm:@buyong/pi-devin\",\"scope\":\"user\"}": "0.1.18"
+    "{\"source\":\"npm:@buyong/pi-devin\",\"scope\":\"user\"}": "0.1.19"
   },
   "notices": {
     "cacheMisses": true,
@@ -141,5 +141,6 @@
   ],
   "extensions": [
     "!extensions/omarchy/**"
-  ]
+  ],
+  "radiusIntroShown": true
 }

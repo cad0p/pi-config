@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@buyong/pi-devin':
-        specifier: ^0.1.18
-        version: 0.1.18
+        specifier: ^0.1.19
+        version: 0.1.19
       '@cad0p/pi-background-work':
         specifier: 0.0.2
         version: 0.0.2
@@ -36,8 +36,8 @@ importers:
         specifier: 1.4.0-20261102.0
         version: 1.4.0-20261102.0
       '@cad0p/pi-steering':
-        specifier: 0.2.0-20261209.2
-        version: 0.2.0-20261209.2
+        specifier: 0.2.0-20261210.0
+        version: 0.2.0-20261210.0
       '@cad0p/pi-subagents-tintinweb':
         specifier: 0.22.0-20261210.2
         version: 0.22.0-20261210.2
@@ -69,8 +69,8 @@ packages:
     resolution: {integrity: sha512-Nq8OhGWiZIZGV6hLHoyAKLLcJihP/xFeBMGJoUrxTX2psI8dCifzLhZISFb+VWS3wFMRDmCGw5R+dOySCqPLhw==}
     engines: {node: '>=6.9.0'}
 
-  '@buyong/pi-devin@0.1.18':
-    resolution: {integrity: sha512-zGCZGxQ+fSpj8209rVEmgjsl4zC3JniE1msaf8PezixlM/YVBN+oc0KlsvbJxFRZ7/gMm016r+vXCyMl0tczlA==}
+  '@buyong/pi-devin@0.1.19':
+    resolution: {integrity: sha512-i0KedVEyis9Uy5OdNzZ9Jy/Ima31EKAsoisvTukMVSb2bTAohQlqgIFYRw0AAXfcXHlr5roRh5q+STRUG4tEfQ==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
       '@earendil-works/pi-ai': '*'
@@ -134,8 +134,8 @@ packages:
     resolution: {integrity: sha512-YQtcWpltIenRyFyoiK3BimI8SWYMiP5+7nN2+D09mwX+iQMlOcwQiW9rbHAtrhF1IpcyeNCyX8yWPHoKuxuvWw==}
     engines: {node: '>=22.19.0'}
 
-  '@cad0p/pi-steering@0.2.0-20261209.2':
-    resolution: {integrity: sha512-cF/oaS4VxBqLBnleZGmxihCXxgCJT62fiOynFfkAb3Cd3iJpU9yXA96wFxOKaLK/ZzWlNKL+1XZmVMpB9M+o/Q==}
+  '@cad0p/pi-steering@0.2.0-20261210.0':
+    resolution: {integrity: sha512-PZxcas8XEdnmUBqQ0eou4DfvqmYkjj7OXW2BX9nVFAj/6ZZb9o7J6DaAnuvIJy4Tk9uKb2ZzcKztvqVHn/JfyQ==}
     engines: {node: '>=22.19.0'}
     hasBin: true
     peerDependencies:
@@ -307,7 +307,7 @@ snapshots:
 
   '@babel/runtime@7.29.7': {}
 
-  '@buyong/pi-devin@0.1.18': {}
+  '@buyong/pi-devin@0.1.19': {}
 
   '@cad0p/napkin@0.14.0-20261208.10':
     dependencies:
@@ -348,7 +348,7 @@ snapshots:
 
   '@cad0p/pi-provider-umans@1.4.0-20261102.0': {}
 
-  '@cad0p/pi-steering@0.2.0-20261209.2':
+  '@cad0p/pi-steering@0.2.0-20261210.0':
     dependencies:
       '@cad0p/unbash-walker': 0.1.0-20260904.0
       jiti: 2.7.0
