@@ -1,5 +1,5 @@
 {
-  "maxConcurrent": 24,
+  "maxConcurrent": 8,
   "defaultMaxTurns": 0,
   "graceTurns": 5,
   "defaultJoinMode": "async",
