@@ -111,7 +111,7 @@
   ],
   "codemode": {
     "mode": "only",
-    "inlineBudget": 4700
+    "inlineBudget": 0
   },
   "cacheWarming": "idle",
   "extensionChangelogVersions": {

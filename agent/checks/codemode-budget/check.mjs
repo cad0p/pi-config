@@ -1,11 +1,17 @@
 #!/usr/bin/env node
 // Fails when a tool the model would normally see is missing from the
-// `codemode.mode: "only"` codemode description (pushed out by
-// `codemode.inlineBudget`). See https://github.com/cad0p/pi-config/issues/11
+// `<codemode>` section of the system prompt the provider receives with
+// `codemode.mode: "only"`. That section is the only place the model learns the
+// tools `only` mode hides from its tool list. Pi always lists those tools in
+// full, whatever `codemode.inlineBudget` says, so the section goes missing when
+// an extension returns `systemPrompt` from `before_agent_start`: a forced
+// prompt replaces the whole prompt and drops the sections that extensions
+// loading after it write, Pi's built-in codemode extension included.
+// See https://github.com/cad0p/pi-config/issues/11
 //
 // Two offline pi runs against the agent dir (default: this checkout's agent/):
 //   1. project override `codemode.mode: "on"`  → the declared tool set
-//   2. committed settings (`mode: "only"`)     → the tools inlined in codemode
+//   2. committed settings (`mode: "only"`)     → the tools listed in the codemode section
 // Payloads are captured by capture-payload.ts before any HTTP call.
 //
 // The expected tools come from pi itself, so a broken install can't pass on
@@ -31,8 +37,6 @@ const NOT_INLINABLE = new Set(["codemode", "tool_search"]);
 const isPlaceholder = (name) => name.startsWith("__pi_");
 
 const piEnv = { ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: "1" };
-const settings = JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8"));
-const budget = settings.codemode?.inlineBudget ?? 3000;
 
 function capture(label, projectSettings) {
 	const cwd = mkdtempSync(join(tmpdir(), `codemode-check-${label}-`));
@@ -105,19 +109,28 @@ if (stillDeclared.length) {
 	failed = true;
 }
 
-const desc = codemode.description;
-const inlined = [...desc.matchAll(/^### `([^`]+)`$/gm)].map((m) => m[1]);
-const inlinedSet = new Set(inlined.map(norm));
-const missing = expected.filter((n) => !inlinedSet.has(norm(n)));
-
-const nestedAt = desc.indexOf("\nNested tools:");
-const usedTokens = nestedAt === -1 ? 0 : Math.ceil((desc.length - nestedAt) / 4);
-console.log(`inlineBudget ${budget} · inlined ${inlined.length}/${expected.length} tools · ~${usedTokens} tokens used, ~${budget - usedTokens} headroom`);
+// The Anthropic payload carries the system prompt as text blocks.
+const systemPrompt = (onlyPayload.system ?? []).map((block) => block.text).join("\n");
+// agent/extensions/system-prompt.ts: some subscriptions need the prompt to say "Pi".
+if (!systemPrompt.includes("running inside Pi,")) {
+	console.error("✗ the system prompt sent to the provider says \"pi\", not \"Pi\" (agent/extensions/system-prompt.ts, or a forced prompt built before it ran)");
+	failed = true;
+}
+const section = systemPrompt.match(/<codemode>\n([\s\S]*?)\n<\/codemode>/)?.[1];
+if (section === undefined) {
+	console.error("✗ no <codemode> section in the system prompt sent to the provider: an extension returning `systemPrompt` from before_agent_start forces the prompt and drops it");
+	process.exit(1);
+}
+// "### `id`", or "### `id` (`name`)" when the script identifier differs from the tool name.
+const listed = [...section.matchAll(/^### `([^`]+)`(?: \(`([^`]+)`\))?$/gm)].map((m) => m[2] ?? m[1]);
+const listedSet = new Set(listed.map(norm));
+const missing = expected.filter((n) => !listedSet.has(norm(n)));
+console.log(`codemode section lists ${listed.length}/${expected.length} hidden tools`);
 
 if (missing.length) {
-	console.error(`✗ not inlined in the codemode description (raise codemode.inlineBudget in agent/settings.json): ${missing.join(", ")}`);
+	console.error(`✗ not listed in the codemode section: ${missing.join(", ")}`);
 	failed = true;
 } else {
-	console.log("✓ every declared tool is inlined in codemode");
+	console.log("✓ every declared tool is listed in the codemode section");
 }
 process.exit(failed ? 1 : 0);

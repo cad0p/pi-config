@@ -16,7 +16,14 @@
  * shadow it), then process.env as the fallback when the file has no key.
  *
  * Either way the server connects, so `web_search` / `web_fetch` never fail for
- * lack of a key. Do not add a server named "parallel-search" to `mcp.json`:
+ * lack of a key.
+ *
+ * `codemode` exposure, not `deferred`: the tools are called from codemode
+ * scripts and listed as one namespace line in the codemode section
+ * (`codemode.inlineBudget: 0`). `deferred` would also activate `tool_search`,
+ * which only ranks unloaded tools: it answers "No matching tools found" for
+ * every tool `codemode.mode: "only"` hides, and models read that as "the tool
+ * does not exist". Do not add a server named "parallel-search" to `mcp.json`:
  * an `mcp.json` entry takes precedence over this registration.
  */
 import { readFileSync } from "node:fs";
@@ -42,7 +49,7 @@ export default function (pi: ExtensionAPI): void {
   pi.registerMcpServer("parallel-search", {
     url: "https://search.parallel.ai/mcp",
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    exposure: "deferred",
+    exposure: "codemode",
     description:
       "Web search and page fetch (Parallel). Authenticated when PARALLEL_SEARCH_TOKEN is set, free anonymous tier otherwise.",
   });

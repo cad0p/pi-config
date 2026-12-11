@@ -1,6 +1,7 @@
 name: codemode budget
 
-# Every tool must stay inlined in the `codemode.mode: "only"` description.
+# Every tool `codemode.mode: "only"` hides must be listed in the codemode
+# section of the system prompt the provider receives.
 # See agent/checks/codemode-budget/check.mjs and issue #11.
 on:
   push:
