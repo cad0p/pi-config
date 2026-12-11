@@ -1,0 +1,13 @@
+#!/usr/bin/bash
+# pi bash tool shell (settings.json "shellPath"). Every tool command runs in its own
+# transient scope under pc-tools.slice, so a memory blow-up is killed there (memcg OOM
+# or systemd-oomd picks the tool scope) instead of oomd killing the terminal scope that
+# holds pi and every agent. Incident: 2026-12-11 11:40Z, oomd killed the ghostty scope
+# (pi + 23 agents + 94 processes) at RAM 31G + swap 8G > 90%.
+# Falls back to plain bash when there is no user systemd (ssh without lingering, containers).
+if [ -z "${PI_TOOLS_SCOPED:-}" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -S "${XDG_RUNTIME_DIR}/systemd/private" ] && command -v systemd-run >/dev/null 2>&1; then
+  export PI_TOOLS_SCOPED=1
+  exec systemd-run --user --scope --quiet --collect --slice=pc-tools.slice \
+    --unit="pc-tool-$$-${RANDOM}" -- /usr/bin/bash "$@"
+fi
+exec /usr/bin/bash "$@"

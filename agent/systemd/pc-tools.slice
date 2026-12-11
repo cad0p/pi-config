@@ -1,0 +1,15 @@
+# pi agent tool commands (see ~/.pi/agent/scripts/pi-scoped-bash).
+# Hard-capped so tool commands can never push the desktop/pi into oomd's kill zone;
+# inside the cap the kernel/oomd kills the tool scope, never the terminal scope.
+[Unit]
+Description=pi agent tool commands (bounded, killed before the session)
+
+[Slice]
+MemoryHigh=16G
+MemoryMax=20G
+MemorySwapMax=4G
+ManagedOOMSwap=kill
+ManagedOOMMemoryPressure=kill
+ManagedOOMMemoryPressureLimit=60%
+CPUWeight=50
+IOWeight=50
