@@ -155,7 +155,7 @@ export function isUnscopedPrune(invocation: PruneInvocation): boolean {
 }
 
 /** The argv as the walker resolved it (the engine's value wins over text). */
-function argWords(ctx: {
+export function argWords(ctx: {
 	input?: { args?: ReadonlyArray<{ value?: string; text?: string }> };
 }): string[] {
 	const out: string[] = [];

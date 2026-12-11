@@ -249,6 +249,11 @@ import { devShmGuardPlugin, devShmRules } from "./dev-shm-guard.ts";
 // docker cache wipe is refused, because a build about to run reads that cache
 // (./docker-cache-guard.ts).
 import { dockerCacheGuardRules } from "./docker-cache-guard.ts";
+// The other half of the same owner rule (2026-12-11 18:00Z, "we are not
+// deleting caches that speed up our build time ... so we dont recreate caches
+// over and over"): a deletion that NAMES its target — a pc-ci-* image, a go
+// cache, a build-cache root — is refused too (./cache-keep-guard.ts).
+import { cacheKeepGuardRules } from "./cache-keep-guard.ts";
 import { kernelModuleCarryRules } from "./kernel-module-carry-guard.ts";
 import { browserWindowGuardPlugin, browserWindowRules } from "./browser-window-guard.ts";
 import { dayPrBaseGuardPlugin, dayPrBaseRules } from "./day-pr-base-guard.ts";
@@ -626,6 +631,9 @@ export default defineConfig({
 		...devShmRules,
 		// A cache wipe an upcoming build relies on (owner lesson 2026-12-10).
 		...dockerCacheGuardRules,
+		// The same rule for a named target: pc-ci-* / pc-* images, go caches,
+		// and the build-cache roots (owner 2026-12-11).
+		...cacheKeepGuardRules,
 		// Patched kernel drivers go through aurora-carry, not by hand into updates/ (2026-12-11).
 		...kernelModuleCarryRules,
 		...browserWindowRules,

@@ -28,6 +28,15 @@ import type { PredicateShape } from "@cad0p/pi-steering";
 // BasenameWalk instantiation limit (a 46th element is TS2589 on
 // defineConfig, measured 2026-12-10 — ./tsh-guard.ts carries the same note).
 import { unscopedDockerCachePrunePredicate } from "./docker-cache-guard.ts";
+// Owner 2026-12-11 ("we are not deleting caches that speed up our build time
+// when space is freed up ... so we dont recreate caches over and over"): the
+// deletions that NAME their target — a protected image family, a go cache, a
+// build-cache root (./cache-keep-guard.ts). Same element, same tuple limit.
+import {
+	cleansGoBuildCachePredicate,
+	deletesBuildCacheRootPredicate,
+	removesProtectedImagePredicate,
+} from "./cache-keep-guard.ts";
 // The kernel module carry predicates ride here too, for the same tuple-limit reason.
 import {
 	scriptCopiesIntoModuleUpdatesPredicate,
@@ -105,10 +114,18 @@ export const devShmGuardPlugin = {
 	name: "dev-shm-guard",
 	cliDescriptors: {
 		...Object.fromEntries(DEV_SHM_WRITERS.filter((b) => !DECLARED_ELSEWHERE.has(b)).map((b) => [b, {}])),
+		// podman is the same engine family for ./cache-keep-guard.ts's image
+		// removal rule; /dev/shm has no podman-specific hazard, so it is not a
+		// dev-shm writer.
+		podman: {},
 	},
 	predicates: {
 		// ./docker-cache-guard.ts — an unscoped docker cache wipe is refused.
 		unscopedDockerCachePrune: unscopedDockerCachePrunePredicate,
+		// ./cache-keep-guard.ts — a named build cache is not deleted to free space.
+		removesProtectedImage: removesProtectedImagePredicate,
+		cleansGoBuildCache: cleansGoBuildCachePredicate,
+		deletesBuildCacheRoot: deletesBuildCacheRootPredicate,
 		// ./kernel-module-carry-guard.ts — patched drivers go through aurora-carry.
 		writesModuleUpdates: writesModuleUpdatesPredicate,
 		scriptCopiesIntoModuleUpdates: scriptCopiesIntoModuleUpdatesPredicate,

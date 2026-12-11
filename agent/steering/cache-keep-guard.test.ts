@@ -1,0 +1,361 @@
+// SPDX-License-Identifier: MIT
+// cache-keep-guard — the block/allow matrix.
+//
+// Owner rule (2026-12-11 ~18:00Z, verbatim): "make sure that we are not
+// deleting caches that speed up our build time when space is freed up, like we
+// did on the mac, so we dont recreate caches over and over". Today's alarm was
+// answered with 'docker image rm' (allowed) and a proposal to delete the older
+// pc-ci-* tags (17-30 min cold rebuild each, tools/ci.sh), while the automatic
+// pc-gocache-trim had emptied ~/.cache/go-build to 1 KiB and it re-filled
+// 240 MB in 30 min.
+import { describe, it } from "node:test";
+import { expectAllows, expectBlocks, loadHarness } from "@cad0p/pi-steering/testing";
+import config from "./index.ts";
+import {
+	beforeGlob,
+	goCleanWipesCache,
+	imageRemovalOperands,
+	imageRepo,
+	isProtectedCachePath,
+	isRecursiveRm,
+	protectedImageOperands,
+	protectedRemovalPaths,
+} from "./cache-keep-guard.ts";
+
+const IMAGE = "no-build-cache-image-rm";
+const GO = "no-go-clean-build-cache";
+const ROOT = "no-build-cache-root-delete";
+
+const HOME = "/home/pier";
+
+describe("cache-keep-guard", () => {
+	const harness = loadHarness({ config });
+
+	// ---- A. protected image families -------------------------------------
+	it("blocks the proposal: image rm of an older pc-ci tag", async () => {
+		await expectBlocks(
+			harness,
+			{ command: "docker image rm pc-ci-pc-control:12cd96b17111" },
+			{ rule: IMAGE },
+		);
+	});
+	it("blocks rmi of a pc-ci image", async () => {
+		await expectBlocks(
+			harness,
+			{ command: "docker rmi pc-ci-pc-host:54ab41bf9427" },
+			{ rule: IMAGE },
+		);
+	});
+	it("blocks image remove with several pc-ci tags", async () => {
+		await expectBlocks(
+			harness,
+			{
+				command:
+					"docker image remove pc-ci-pc-tenant:fb98aa1fda54 pc-ci-pc-mint:e8aded242eb4",
+			},
+			{ rule: IMAGE },
+		);
+	});
+	it("blocks a force-removed pc-ci-tree", async () => {
+		await expectBlocks(
+			harness,
+			{ command: "docker image rm -f pc-ci-tree:54ab41bf9427" },
+			{ rule: IMAGE },
+		);
+	});
+	it("blocks the published pc-host-ci image", async () => {
+		await expectBlocks(
+			harness,
+			{ command: "docker image rm ghcr.io/cad0p/pc-host-ci:latest" },
+			{ rule: IMAGE },
+		);
+	});
+	it("blocks a per-run pc-* build image", async () => {
+		await expectBlocks(
+			harness,
+			{ command: "docker image rm pc-tenant-converge-dryrun:abcd1234" },
+			{ rule: IMAGE },
+		);
+	});
+	it("blocks behind docker global options", async () => {
+		await expectBlocks(
+			harness,
+			{ command: "docker -H unix:///run/docker.sock image rm pc-ci-pc-admin:70b8d40b100b" },
+			{ rule: IMAGE },
+		);
+	});
+	it("blocks behind sudo", async () => {
+		await expectBlocks(
+			harness,
+			{ command: "sudo docker rmi pc-ci-pc-renovate:da76f476ff1d" },
+			{ rule: IMAGE },
+		);
+	});
+	it("blocks inside a bash -c payload", async () => {
+		await expectBlocks(
+			harness,
+			{ command: "bash -c 'docker image rm pc-ci-pc-control:263370c285a8'" },
+			{ rule: IMAGE },
+		);
+	});
+	it("blocks a chained removal after an allowed first ref", async () => {
+		await expectBlocks(
+			harness,
+			{ command: "docker image ls && docker rmi pc-ci-pc-mint:88caafa13a69" },
+			{ rule: IMAGE },
+		);
+	});
+	it("blocks podman image rm of a pc-ci tag", async () => {
+		await expectBlocks(
+			harness,
+			{ command: "podman image rm pc-ci-pc-host:54ab41bf9427" },
+			{ rule: IMAGE },
+		);
+	});
+	it("blocks podman rmi of a pc-ci tag", async () => {
+		await expectBlocks(harness, { command: "podman rmi pc-ci-tree:abc123" }, { rule: IMAGE });
+	});
+	it("allows the owner's own call today: image rm by ID", async () => {
+		await expectAllows(harness, { command: "docker image rm 3f4e5d6c7b8a" });
+	});
+	it("allows removing an unrelated image by name", async () => {
+		await expectAllows(harness, { command: "docker image rm postgres:17-alpine" });
+	});
+	it("allows reading the image list", async () => {
+		await expectAllows(harness, {
+			command: "docker image ls --format '{{.Repository}}:{{.Tag}}' | grep pc-ci-",
+		});
+	});
+	it("allows removing a container", async () => {
+		await expectAllows(harness, { command: "docker rm -f 0a1b2c3d4e5f" });
+	});
+
+	// ---- B. go caches ----------------------------------------------------
+	it("blocks go clean -cache", async () => {
+		await expectBlocks(harness, { command: "go clean -cache" }, { rule: GO });
+	});
+	it("blocks go clean -modcache", async () => {
+		await expectBlocks(harness, { command: "go clean -modcache" }, { rule: GO });
+	});
+	it("blocks go clean with several cache flags", async () => {
+		await expectBlocks(harness, { command: "go clean -cache -testcache -modcache" }, { rule: GO });
+	});
+	it("blocks go clean -cache behind an env prefix", async () => {
+		await expectBlocks(harness, { command: "GOFLAGS= go clean -cache" }, { rule: GO });
+	});
+	it("allows go clean of binaries and objects", async () => {
+		await expectAllows(harness, { command: "go clean -i -n ./..." });
+	});
+	it("allows reading the cache", async () => {
+		await expectAllows(harness, { command: "du -sh ~/.cache/go-build && go env GOCACHE" });
+	});
+
+	// ---- C. build-cache roots -------------------------------------------
+	it("blocks rm -rf ~/.cache/go-build", async () => {
+		await expectBlocks(harness, { command: "rm -rf ~/.cache/go-build" }, { rule: ROOT });
+	});
+	it("blocks rm -rf of the module cache", async () => {
+		await expectBlocks(harness, { command: "rm -rf $HOME/go/pkg/mod" }, { rule: ROOT });
+	});
+	it("blocks rm -rf of the piercloud cache", async () => {
+		await expectBlocks(harness, { command: "rm -rf ~/.cache/piercloud" }, { rule: ROOT });
+	});
+	it("blocks rm -rf of ~/.local/share/piercloud/releases", async () => {
+		await expectBlocks(
+			harness,
+			{ command: "rm -rf ~/.local/share/piercloud/releases", },
+			{ rule: ROOT },
+		);
+	});
+	it("blocks rm -rf of the arm64 releases dir", async () => {
+		await expectBlocks(
+			harness,
+			{ command: "rm -rf /home/pier/.local/share/piercloud/releases-arm64" },
+			{ rule: ROOT },
+		);
+	});
+	it("blocks rm -rf of a worktree cut-cache", async () => {
+		await expectBlocks(
+			harness,
+			{ command: "rm -rf /home/pier/personal/github/pc-host/.local/cut-cache-0360" },
+			{ rule: ROOT },
+		);
+	});
+	it("blocks rm -rf of the vulndb state root", async () => {
+		await expectBlocks(
+			harness,
+			{ command: "rm -rf ~/.local/state/pc-ci/vulndb" },
+			{ rule: ROOT },
+		);
+	});
+	it("blocks rm -rf of the docker data root", async () => {
+		await expectBlocks(harness, { command: "rm -rf /data/docker-rootless" }, { rule: ROOT });
+	});
+	it("blocks rm -rf of /var/lib/docker", async () => {
+		await expectBlocks(harness, { command: "sudo rm -rf /var/lib/docker" }, { rule: ROOT });
+	});
+	it("blocks rm -rf of the podman storage root", async () => {
+		await expectBlocks(
+			harness,
+			{ command: "rm -rf ~/.local/share/containers/storage" },
+			{ rule: ROOT },
+		);
+	});
+	it("blocks a glob that selects the go cache", async () => {
+		await expectBlocks(harness, { command: "rm -rf ~/.cache/*" }, { rule: ROOT });
+	});
+	it("blocks a find -delete under the go cache", async () => {
+		await expectBlocks(
+			harness,
+			{ command: "find ~/.cache/go-build -type f -mtime +1 -delete" },
+			{ rule: ROOT },
+		);
+	});
+	it("blocks a find -exec rm under the module cache", async () => {
+		await expectBlocks(
+			harness,
+			{ command: "find ~/go/pkg/mod -maxdepth 2 -exec rm -rf {} +" },
+			{ rule: ROOT },
+		);
+	});
+	it("allows removing ONE entry inside the go cache", async () => {
+		await expectAllows(harness, {
+			command: "rm -f ~/.cache/go-build/ab/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef-a",
+		});
+	});
+	it("allows removing a whole scratch dir", async () => {
+		await expectAllows(harness, { command: "rm -rf /data/tmp/lens-7731" });
+	});
+	it("allows removing a non-recursive name in a cache root", async () => {
+		await expectAllows(harness, { command: "rm ~/.cache/go-build/trim.txt" });
+	});
+	it("allows reading the roots", async () => {
+		await expectAllows(harness, {
+			command: "du -sh ~/.cache/go-build ~/go/pkg/mod ~/.local/state/pc-ci/vulndb",
+		});
+	});
+	it("allows a find that deletes nothing", async () => {
+		await expectAllows(harness, { command: "find ~/.cache/go-build -type f -mtime +1 | wc -l" });
+	});
+
+	// ---- the owner's override --------------------------------------------
+	it("allows an owner override on the env prefix", async () => {
+		await expectAllows(harness, {
+			command: "PC_CACHE_KEEP_OK=1 rm -rf ~/.cache/piercloud",
+		});
+	});
+	it("allows an owner override on an exported chain variable", async () => {
+		await expectAllows(harness, {
+			command: "export PC_CACHE_KEEP_OK=1 && go clean -cache",
+		});
+	});
+	it("allows an owner override for an image rm", async () => {
+		await expectAllows(harness, {
+			command: "PC_CACHE_KEEP_OK=1 docker image rm pc-ci-pc-host:54ab41bf9427",
+		});
+	});
+	it("a value other than 1 is not an override", async () => {
+		await expectBlocks(harness, {
+			command: "PC_CACHE_KEEP_OK=0 go clean -cache",
+		}, { rule: GO });
+	});
+
+	// ---- false positives: the words in a non-command position ------------
+	it("allows echoing the refused command", async () => {
+		await expectAllows(harness, { command: "echo 'docker image rm pc-ci-pc-host:1'" });
+	});
+	it("allows grepping the docs for it", async () => {
+		await expectAllows(harness, { command: "grep -rn 'go clean -cache' docs/" });
+	});
+
+	// ---- the parsers, unit-level (one decision, three rules) -------------
+	it("imageRepo drops the tag, the digest and the docker.io prefix", () => {
+		eq(imageRepo("pc-ci-pc-host:54ab41bf9427"), "pc-ci-pc-host");
+		eq(imageRepo("ghcr.io/cad0p/pc-host-ci@sha256:abc"), "ghcr.io/cad0p/pc-host-ci");
+		eq(imageRepo("docker.io/library/postgres:17"), "postgres");
+		eq(imageRepo("'pc-ci-tree:abc'"), "pc-ci-tree");
+		eq(imageRepo("localhost:5000/pc-ci-x:1"), "localhost:5000/pc-ci-x");
+	});
+	it("imageRemovalOperands reads image rm / rmi and nothing else", () => {
+		eq(imageRemovalOperands(["image", "rm", "a", "b"]), ["a", "b"]);
+		eq(imageRemovalOperands(["rmi", "-f", "a"]), ["-f", "a"]);
+		eq(imageRemovalOperands(["image", "ls", "a"]), null);
+		eq(imageRemovalOperands(["rm", "-f", "abc"]), null);
+		eq(imageRemovalOperands(["container", "prune"]), null);
+		eq(imageRemovalOperands(["-H", "unix:///x", "rmi", "a"]), ["a"]);
+	});
+	it("protectedImageOperands keeps only the protected families", () => {
+		eq(protectedImageOperands(["image", "rm", "pc-ci-a:1", "postgres:17"]), ["pc-ci-a:1"]);
+		eq(protectedImageOperands(["image", "rm", "3f4e5d6c7b8a"]), []);
+		eq(protectedImageOperands(["image", "ls"]), []);
+	});
+	it("goCleanWipesCache reads only the three cache flags", () => {
+		eq(goCleanWipesCache(["clean", "-cache"]), true);
+		eq(goCleanWipesCache(["clean", "-modcache"]), true);
+		eq(goCleanWipesCache(["clean", "-testcache"]), true);
+		eq(goCleanWipesCache(["clean", "-i"]), false);
+		eq(goCleanWipesCache(["build", "-a"]), false);
+		eq(goCleanWipesCache(["env", "GOCACHE"]), false);
+	});
+	it("isRecursiveRm never reads a long flag as a bundle", () => {
+		eq(isRecursiveRm(["-rf", "x"]), true);
+		eq(isRecursiveRm(["-fr", "x"]), true);
+		eq(isRecursiveRm(["--recursive", "x"]), true);
+		eq(isRecursiveRm(["-f", "x"]), false);
+		eq(isRecursiveRm(["--force", "x"]), false);
+	});
+	it("beforeGlob stops at the first glob character", () => {
+		eq(beforeGlob("/home/pier/.cache/*"), "/home/pier/.cache/");
+		eq(beforeGlob("/home/pier/.cache/x"), "/home/pier/.cache/x");
+		eq(beforeGlob("~/go/*"), "~/go/");
+	});
+	it("isProtectedCachePath covers the seven roots and their globs", () => {
+		for (const p of [
+			"~/.cache/go-build",
+			"~/.cache/go-build/ab/x-d",
+			"$HOME/go/pkg/mod/cache",
+			"~/.cache/piercloud",
+			"~/.local/share/piercloud/releases",
+			"~/.local/share/piercloud/releases-arm64",
+			"/home/pier/.local/cut-cache-0360",
+			"/home/pier/personal/github/pc-host/.local/cut-cache",
+			"~/.local/state/pc-ci/vulndb/gen-20261211T120929Z",
+			"~/.local/share/docker",
+			"~/.local/share/containers/storage",
+			"/var/lib/docker",
+			"/var/lib/containers/storage",
+			"/data/docker-rootless",
+			"~/.cache/*",
+			"~/go/*",
+			"~/.local/share/piercloud/*",
+		]) {
+			eq(isProtectedCachePath(p, HOME), true);
+		}
+		for (const p of [
+			"/data/tmp/lens-1",
+			"~/.cache/lens-7731",
+			"~/.cache/napkin-distill",
+			"~/go/src/x",
+			"/home/pier/personal/github/pc-host",
+			"~/.local/state/pc-ci/other",
+			"/var/lib/dockerfoo",
+		]) {
+			eq(isProtectedCachePath(p, HOME), false);
+		}
+	});
+	it("protectedRemovalPaths reads the verb and the flag", () => {
+		eq(protectedRemovalPaths("rm", ["-rf", "~/.cache/go-build"], HOME), ["~/.cache/go-build"]);
+		eq(protectedRemovalPaths("rm", ["~/.cache/go-build"], HOME), []);
+		eq(protectedRemovalPaths("find", ["~/.cache/go-build", "-delete"], HOME), [
+			"~/.cache/go-build",
+		]);
+		eq(protectedRemovalPaths("find", ["~/.cache/go-build", "-type", "f"], HOME), []);
+		eq(protectedRemovalPaths("cp", ["-rf", "~/.cache/go-build"], HOME), []);
+	});
+});
+
+function eq(actual: unknown, want: unknown): void {
+	const a = JSON.stringify(actual);
+	const w = JSON.stringify(want);
+	if (a !== w) throw new Error("want " + w + ", got " + a);
+}
