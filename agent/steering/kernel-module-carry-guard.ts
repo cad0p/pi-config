@@ -62,34 +62,6 @@ function destinations(bin: string, args: ReadonlyArray<Word>): Word[] {
 /** A script line that copies something into a modules updates folder. */
 const SCRIPT_COPY = /(?:^|[\s;&|(])(?:cp|mv|install|ln|rsync|tee)\b[^\n]*\/lib\/modules\/[^\n]*\/updates\b/m;
 
-/** run0 options that take a separate value (systemd-run0 --help). */
-const RUN0_VALUED = new Set(["-u", "--user", "-g", "--group", "-D", "--chdir", "--nice", "--setenv", "--property", "--description", "--slice", "--unit", "--background", "--machine"]);
-const SHELLS = new Set(["sh", "bash", "dash", "zsh"]);
-
-/**
- * The walker peels sudo but not run0 (unbash-walker wrappers.ts has no run0 entry), so a
- * run0 ref is unwrapped here: options are skipped, a shell's -c script is matched as text,
- * and any other command is checked like a direct one.
- */
-function viaRun0(args: ReadonlyArray<Word>, cwd: string): boolean {
-	let i = 0;
-	while (i < args.length) {
-		const f = forms(args[i]!)[0] ?? "";
-		if (!f.startsWith("-")) break;
-		i += RUN0_VALUED.has(f) ? 2 : 1;
-	}
-	const rest = args.slice(i);
-	if (rest.length === 0) return false;
-	const bin = (forms(rest[0]!)[0] ?? "").split("/").pop() ?? "";
-	if (SHELLS.has(bin)) {
-		const c = rest.findIndex((w) => forms(w).some((s) => /^-[a-z]*c$/.test(s)));
-		const script = c >= 0 && rest[c + 1] ? forms(rest[c + 1]!).join("\n") : "";
-		return SCRIPT_COPY.test(script);
-	}
-	if (bin === "run0") return viaRun0(rest.slice(1), cwd);
-	return direct(bin, rest.slice(1), cwd);
-}
-
 function direct(bin: string, args: ReadonlyArray<Word>, cwd: string): boolean {
 	if (!["cp", "mv", "install", "ln", "rsync", "tee", "dd"].includes(bin)) return false;
 	return destinations(bin, args).some((w) =>
@@ -101,7 +73,8 @@ export const writesModuleUpdatesPredicate = (args: unknown, ctx: Ctx) => {
 	if (args !== true) return false;
 	const bin = ctx?.input?.basename ?? "";
 	const cwd = typeof ctx?.walkerState?.cwd === "string" ? (ctx.walkerState.cwd as string) : "";
-	if (bin === "run0") return viaRun0(ctx?.input?.args ?? [], cwd);
+	// run0, sudo and sh -c are unwrapped by the walker (unbash-walker 0.1.0-20261211.0), so
+	// the inner cp / install ref reaches this predicate on its own.
 	return direct(bin, ctx?.input?.args ?? [], cwd);
 };
 
@@ -122,7 +95,7 @@ export const kernelModuleCarryRules = [
 	{
 		name: "no-hand-installed-kernel-module",
 		tool: "bash" as const,
-		command: ["cp", "mv", "install", "ln", "rsync", "tee", "dd", "run0"],
+		command: ["cp", "mv", "install", "ln", "rsync", "tee", "dd"],
 		when: { writesModuleUpdates: true },
 		reason: REASON,
 	},

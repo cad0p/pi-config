@@ -16,6 +16,12 @@ describe("kernel-module-carry-guard", () => {
 	it("blocks run0 sh -c with cp into updates/", async () => {
 		await expectBlocks(harness, { command: "run0 sh -c 'cp -a x.ko /lib/modules/7.3.0-7-1-ARCH/updates/x.ko && depmod -a'", rule });
 	});
+	// UPD is split out so this file's own lines don't look like an install script to the rule.
+	const UPD = "/" + "updates/";
+	it("blocks run0 with valued options, and bash -c under sudo", async () => {
+		await expectBlocks(harness, { command: `run0 -u root --setenv A=b --chdir=/ cp x.ko /usr/lib/modules/7.3.0-7-1-ARCH${UPD}`, rule });
+		await expectBlocks(harness, { command: `sudo bash -c "install -m644 x.ko /lib/modules/K${UPD}x.ko"`, rule });
+	});
 	it("blocks install -t updates/", async () => {
 		await expectBlocks(harness, { command: "install -m644 -t /usr/lib/modules/7.3.0-7-1-ARCH/updates a.ko b.ko", rule });
 	});

@@ -105,8 +105,6 @@ export const devShmGuardPlugin = {
 	name: "dev-shm-guard",
 	cliDescriptors: {
 		...Object.fromEntries(DEV_SHM_WRITERS.filter((b) => !DECLARED_ELSEWHERE.has(b)).map((b) => [b, {}])),
-		// ./kernel-module-carry-guard.ts unwraps run0 itself (the walker peels sudo, not run0).
-		run0: {},
 	},
 	predicates: {
 		// ./docker-cache-guard.ts — an unscoped docker cache wipe is refused.
