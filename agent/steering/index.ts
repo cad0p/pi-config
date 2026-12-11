@@ -249,6 +249,7 @@ import { devShmGuardPlugin, devShmRules } from "./dev-shm-guard.ts";
 // docker cache wipe is refused, because a build about to run reads that cache
 // (./docker-cache-guard.ts).
 import { dockerCacheGuardRules } from "./docker-cache-guard.ts";
+import { kernelModuleCarryRules } from "./kernel-module-carry-guard.ts";
 import { browserWindowGuardPlugin, browserWindowRules } from "./browser-window-guard.ts";
 import { dayPrBaseGuardPlugin, dayPrBaseRules } from "./day-pr-base-guard.ts";
 // Owner rule (night-mode guide step 2, restated 2026-12-10): "dev must always
@@ -625,6 +626,8 @@ export default defineConfig({
 		...devShmRules,
 		// A cache wipe an upcoming build relies on (owner lesson 2026-12-10).
 		...dockerCacheGuardRules,
+		// Patched kernel drivers go through aurora-carry, not by hand into updates/ (2026-12-11).
+		...kernelModuleCarryRules,
 		...browserWindowRules,
 		...dayPrBaseRules,
 		// dev must contain main: a merge into dev is refused while it does not,

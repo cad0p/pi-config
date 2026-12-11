@@ -28,6 +28,11 @@ import type { PredicateShape } from "@cad0p/pi-steering";
 // BasenameWalk instantiation limit (a 46th element is TS2589 on
 // defineConfig, measured 2026-12-10 — ./tsh-guard.ts carries the same note).
 import { unscopedDockerCachePrunePredicate } from "./docker-cache-guard.ts";
+// The kernel module carry predicates ride here too, for the same tuple-limit reason.
+import {
+	scriptCopiesIntoModuleUpdatesPredicate,
+	writesModuleUpdatesPredicate,
+} from "./kernel-module-carry-guard.ts";
 
 declare global {
 	interface PiSteeringPredicates {
@@ -98,12 +103,17 @@ const DECLARED_ELSEWHERE = new Set([
 
 export const devShmGuardPlugin = {
 	name: "dev-shm-guard",
-	cliDescriptors: Object.fromEntries(
-		DEV_SHM_WRITERS.filter((b) => !DECLARED_ELSEWHERE.has(b)).map((b) => [b, {}]),
-	),
+	cliDescriptors: {
+		...Object.fromEntries(DEV_SHM_WRITERS.filter((b) => !DECLARED_ELSEWHERE.has(b)).map((b) => [b, {}])),
+		// ./kernel-module-carry-guard.ts unwraps run0 itself (the walker peels sudo, not run0).
+		run0: {},
+	},
 	predicates: {
 		// ./docker-cache-guard.ts — an unscoped docker cache wipe is refused.
 		unscopedDockerCachePrune: unscopedDockerCachePrunePredicate,
+		// ./kernel-module-carry-guard.ts — patched drivers go through aurora-carry.
+		writesModuleUpdates: writesModuleUpdatesPredicate,
+		scriptCopiesIntoModuleUpdates: scriptCopiesIntoModuleUpdatesPredicate,
 		touchesDevShm: (
 			args: unknown,
 			ctx: {
