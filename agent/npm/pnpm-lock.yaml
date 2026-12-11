@@ -33,8 +33,8 @@ importers:
         specifier: 1.4.0-20261102.0
         version: 1.4.0-20261102.0
       '@cad0p/pi-steering':
-        specifier: 0.2.0-20261211.0
-        version: 0.2.0-20261211.0
+        specifier: 0.2.0-20261211.1
+        version: 0.2.0-20261211.1
       '@cad0p/pi-subagents-tintinweb':
         specifier: 0.22.0-20261210.2
         version: 0.22.0-20261210.2
@@ -123,8 +123,8 @@ packages:
     resolution: {integrity: sha512-YQtcWpltIenRyFyoiK3BimI8SWYMiP5+7nN2+D09mwX+iQMlOcwQiW9rbHAtrhF1IpcyeNCyX8yWPHoKuxuvWw==}
     engines: {node: '>=22.19.0'}
 
-  '@cad0p/pi-steering@0.2.0-20261211.0':
-    resolution: {integrity: sha512-X9HO6R3y/YgxJY6TNrJ7Sm40jzOMeZUv/HHhifOb4tZ6VSZW4xh5E1WnIYFE8Heze18rchnlSDdDBRxBn8h/Ig==}
+  '@cad0p/pi-steering@0.2.0-20261211.1':
+    resolution: {integrity: sha512-FRVTPfYf6cvmCN0S59NYinESUdDjgywfWHQibH911VUHLD+nib4YYLkzW/4kQj0K5be2hrGp9pYqIWA8IVRL0g==}
     engines: {node: '>=22.19.0'}
     hasBin: true
     peerDependencies:
@@ -339,7 +339,7 @@ snapshots:
 
   '@cad0p/pi-provider-umans@1.4.0-20261102.0': {}
 
-  '@cad0p/pi-steering@0.2.0-20261211.0':
+  '@cad0p/pi-steering@0.2.0-20261211.1':
     dependencies:
       '@cad0p/unbash-walker': 0.1.0-20261211.0
       jiti: 2.7.0

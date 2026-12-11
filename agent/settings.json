@@ -132,6 +132,7 @@
     "compactionCosts": true,
     "reasoningDrops": true
   },
+  "shellPath": "~/.pi/agent/scripts/pi-scoped-bash",
   "shellCommandPrefix": "renice -n 10 -p $$ >/dev/null 2>&1; ionice -c 2 -n 7 -p $$ >/dev/null 2>&1; echo 800 > /proc/$$/oom_score_adj 2>/dev/null",
   "skills": [
     "!skills/omarchy*",
