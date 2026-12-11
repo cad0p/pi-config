@@ -86,8 +86,7 @@
       ]
     },
     "npm:@cad0p/pi-background-work@next",
-    "npm:@cad0p/pi-usage@next",
-    "npm:@buyong/pi-devin"
+    "npm:@cad0p/pi-usage@next"
   ],
   "theme": "light/dark",
   "externalEditor": "nvim",
@@ -125,8 +124,7 @@
     "{\"source\":\"npm:@cad0p/pi-timestamps@next\",\"scope\":\"user\"}": "0.2.0-20261102.0",
     "{\"source\":\"npm:@cad0p/pi-usage\",\"scope\":\"user\"}": "0.11.5",
     "{\"source\":\"npm:@cad0p/pi-usage@next\",\"scope\":\"user\"}": "0.11.6-20261107.4",
-    "{\"source\":\"npm:pi-context-view\",\"scope\":\"user\"}": "0.9.1",
-    "{\"source\":\"npm:@buyong/pi-devin\",\"scope\":\"user\"}": "0.1.19"
+    "{\"source\":\"npm:pi-context-view\",\"scope\":\"user\"}": "0.9.1"
   },
   "notices": {
     "cacheMisses": true,
