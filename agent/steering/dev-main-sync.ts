@@ -85,6 +85,22 @@ export const DEV_BRANCH = "dev";
 /** The branch that must always be an ancestor of `dev`. */
 export const MAIN_BRANCH = "main";
 
+/**
+ * A release-row PR: its ONLY file is pc-host's ansible/releases/rows.json,
+ * append-only (0 deletions). That is data, not code, so it may land on dev
+ * while dev lags main (owner, 2026-12-12: admitting pc-tenant 0.3.69 while
+ * pc-host dev was frozen at the cutover pin f5a50183 and main had moved).
+ * Anything else, including a rows edit that deletes a line, still refuses.
+ */
+export const ROWS_FILE = "ansible/releases/rows.json";
+
+/** Is a `gh pr view --json files` value exactly one append-only rows.json? */
+export function isRowsOnly(files: unknown): boolean {
+	if (!Array.isArray(files) || files.length !== 1) return false;
+	const f = files[0] as { path?: unknown; deletions?: unknown; additions?: unknown };
+	return f.path === ROWS_FILE && f.deletions === 0 && typeof f.additions === "number" && f.additions > 0;
+}
+
 /** The sync work item's branch — the cure, and therefore the exemption. */
 export const SYNC_BRANCH = /^day\/sync-main-/;
 
@@ -102,7 +118,7 @@ export interface SyncSnapshot {
 	/** `owner/name`, or null when the target could not be named. */
 	repo: string | null;
 	/** The PR's base and head, or null when `gh pr view` could not answer. */
-	pr: { base: string; head: string } | null;
+	pr: { base: string; head: string; rowsOnly?: boolean } | null;
 	/** `origin/main` against `origin/dev`; "unknown" when the read failed. */
 	status: SyncStatus;
 }
@@ -204,12 +220,12 @@ async function targetRepo(ctx: PredicateContext): Promise<string | null> {
 async function readPr(
 	ctx: PredicateContext,
 	repo: string | null,
-): Promise<{ base: string; head: string } | null> {
+): Promise<{ base: string; head: string; rowsOnly: boolean } | null> {
 	const selector = ctx.command.positionals()[2];
 	const args = ["pr", "view"];
 	if (selector !== undefined && selector !== "") args.push(selector);
 	if (repo !== null) args.push("-R", repo);
-	args.push("--json", "baseRefName,headRefName");
+	args.push("--json", "baseRefName,headRefName,files");
 	const out = await tryExec(ctx, "gh", args);
 	if (out === null) return null;
 	let parsed: unknown;
@@ -222,7 +238,7 @@ async function readPr(
 	const base = (parsed as { baseRefName?: unknown }).baseRefName;
 	const head = (parsed as { headRefName?: unknown }).headRefName;
 	if (typeof base !== "string" || typeof head !== "string") return null;
-	return { base, head };
+	return { base, head, rowsOnly: isRowsOnly((parsed as { files?: unknown }).files) };
 }
 
 /**
@@ -303,6 +319,8 @@ export async function devMergeIntoDivergedDev(ctx: PredicateContext): Promise<bo
 	if (snap.pr !== null && snap.pr.base !== DEV_BRANCH) return false;
 	// The cure is never blocked by the thing it cures.
 	if (snap.pr !== null && SYNC_BRANCH.test(snap.pr.head)) return false;
+	// A release-row PR is data, not code: it is let through while dev lags main.
+	if (snap.pr !== null && snap.pr.rowsOnly) return false;
 	// Fail closed: an unreadable PR, repo or comparison is not "in sync".
 	if (snap.pr === null || snap.repo === null || snap.status === "unknown") return true;
 	return snap.status === "ahead" || snap.status === "diverged";
