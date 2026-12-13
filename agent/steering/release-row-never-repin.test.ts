@@ -236,18 +236,33 @@ describe("release-row-never-repin — the refusal", () => {
 		assert.match(got.reason, new RegExp(PIN_RECUT));
 	});
 
-	it("refuses a removed row", async () => {
-		const got = await verdict(MERGE, { headText: rowsText([BASE_ROWS[0]]) });
+	it("refuses a version that comes back under its own number", async () => {
+		// The repin by delete and re-add: 0.3.72 has left this ledger (the base
+		// carries 0.3.71, 0.3.72 and 0.3.73), and a later change appends it
+		// again with another pin. An appended row must sit ABOVE every version
+		// the base carries, so it can never re-enter.
+		// The base is what a pruned ledger looks like: 0.3.72 has already left
+		// it (0.3.71, 0.3.73 remain), and this change appends 0.3.72 again.
+		const base = [BASE_ROWS[0], row("0.3.73", PIN_73)];
+		const head = [...base, row("0.3.72", PIN_RECUT)];
+		const got = await verdict(MERGE, { baseText: rowsText(base), headText: rowsText(head) });
 		assert.equal(got.verdict, "block", got.reason);
-		assert.match(got.reason, /removes row 1 \(0\.3\.72\)/);
-		assert.match(got.reason, /a row leaves with a converge, never with a merge/);
+		assert.match(got.reason, /appends 0\.3\.72 at row 2/);
+		assert.match(got.reason, /not above 0\.3\.73/);
+	});
+
+	it("refuses a retirement that also edits a survivor", async () => {
+		const head = [row("0.3.71", PIN_RECUT)];
+		const got = await verdict(MERGE, { headText: rowsText(head) });
+		assert.equal(got.verdict, "block", got.reason);
+		assert.match(got.reason, /row 0 \(0\.3\.71\) changes manifest_sha256/);
 	});
 
 	it("refuses a reordered row", async () => {
 		const head = [BASE_ROWS[1], BASE_ROWS[0], row("0.3.73", PIN_73)];
 		const got = await verdict(MERGE, { headText: rowsText(head) });
 		assert.equal(got.verdict, "block", got.reason);
-		assert.match(got.reason, /row 0 is 0\.3\.72 where 0\.3\.71 was/);
+		assert.match(got.reason, /row 0 is 0\.3\.72, which is row 1 of the base/);
 		assert.match(got.reason, /rows keep their order/);
 	});
 
@@ -275,7 +290,7 @@ describe("release-row-never-repin — the refusal", () => {
 		assert.equal(got.verdict, "block");
 		assert.match(
 			got.reason,
-			/The release rows are append-only, so a re-cut takes the next version \(tools\/slice-release\.sh --bump\), and admit then records it in about a minute with no converge\./,
+			/The release rows are append-only between retirements, so a re-cut takes the next version \(tools\/slice-release\.sh --bump\), and admit then records it in about a minute with no converge\./,
 		);
 		assert.match(got.reason, /A repin or a provenance edit is a converge's, never an admit's/);
 		assert.match(got.reason, /tools\/slice-release\.sh --bump/);
@@ -284,7 +299,7 @@ describe("release-row-never-repin — the refusal", () => {
 	it("refuses a --auto merge too: the land is the merge, whenever it happens", async () => {
 		await expectVerdict(
 			"gh pr merge 2747 -R cad0p/pc-host --squash --auto",
-			{ headText: rowsText([BASE_ROWS[0]]) },
+			{ headText: rowsText([BASE_ROWS[0], row("0.3.72", PIN_RECUT)]) },
 			"block",
 		);
 	});
@@ -293,6 +308,26 @@ describe("release-row-never-repin — the refusal", () => {
 describe("release-row-never-repin — what it allows", () => {
 	it("allows an appended row", async () => {
 		await expectVerdict(MERGE, {}, "allow");
+	});
+
+	it("allows a retirement, and a retirement followed by an append", async () => {
+		// The pc-host #2873 shape: 0.3.51 leaves, every survivor keeps its row,
+		// and nothing is appended. The rows reach the host by exactly this merge.
+		await expectVerdict(MERGE, { headText: rowsText([BASE_ROWS[1]]) }, "allow");
+		await expectVerdict(
+			MERGE,
+			{ headText: rowsText([BASE_ROWS[0], row("0.3.73", PIN_73)]) },
+			"allow",
+		);
+	});
+
+	it("allows an edit that retires a row", async () => {
+		const root = ledger(rowsText(BASE_ROWS));
+		const block = JSON.stringify(BASE_ROWS[1], null, 2).split("\n").join("\n    ");
+		const got = await fileVerdict("edit", root, ROWS, {
+			edits: [{ oldText: `,\n    ${block}`, newText: "" }],
+		});
+		assert.equal(got.verdict, "allow", got.reason);
 	});
 
 	// The PR's own diff, not how the branch stands against today's tip: the
@@ -346,7 +381,7 @@ describe("release-row-never-repin — what it allows", () => {
 	it("resolves the repo from GH_REPO and from the cwd checkout", async () => {
 		await expectVerdict(
 			"GH_REPO=cad0p/pc-host gh pr merge 2747",
-			{ headText: rowsText([BASE_ROWS[0]]) },
+			{ headText: rowsText([BASE_ROWS[0], row("0.3.72", PIN_RECUT)]) },
 			"block",
 		);
 	});
@@ -370,7 +405,11 @@ describe("release-row-never-repin — what it allows", () => {
 					const endpoint = args.slice(1).find((arg) => arg.startsWith("repos/")) ?? "";
 					if (endpoint.includes("/compare/")) return ok(BASE_SHA);
 					const ref = /[?&]ref=([^&]+)/.exec(endpoint)?.[1] ?? "";
-					return ok(ref === HEAD_SHA ? rowsText([BASE_ROWS[0]]) : rowsText(BASE_ROWS));
+					return ok(
+						ref === HEAD_SHA
+							? rowsText([BASE_ROWS[0], row("0.3.72", PIN_RECUT)])
+							: rowsText(BASE_ROWS),
+					);
 				}
 				return bad();
 			},
@@ -452,11 +491,12 @@ describe("release-row-never-repin — the write and edit halves", () => {
 		assert.match(got.reason, /a re-cut takes the next version/);
 	});
 
-	it("refuses a write that drops a row", async () => {
+	it("allows a write that retires a row", async () => {
+		// What tools/release-row prune writes: the survivors unchanged, one row
+		// gone. The tool's own rendering is what the rule must let through.
 		const root = ledger(rowsText(BASE_ROWS));
 		const got = await fileVerdict("write", root, ROWS, { content: rowsText([BASE_ROWS[0]]) });
-		assert.equal(got.verdict, "block", got.reason);
-		assert.match(got.reason, /removes row 1 \(0\.3\.72\)/);
+		assert.equal(got.verdict, "allow", got.reason);
 	});
 
 	it("refuses an edit that repins an existing row", async () => {

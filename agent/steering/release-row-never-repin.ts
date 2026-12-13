@@ -10,8 +10,9 @@
  * (`executor/internal/release/admission.go`, `appendedRows`), and it refuses
  * every other shape with its own words: "the append-only rule is over every
  * field of every row: a repin or a provenance edit is a converge's, never an
- * admit's". The retirement of a row, and any change to one, is a converge's
- * work — the docs restate it as rule 5 of docs/host-executor.md.
+ * admit's" — because admit only appends. A retirement is a MERGED rows change
+ * (tools/release-row prune writes it) that the next converge installs: rule 5 of
+ * docs/host-executor.md is the same fact from the host's side.
  *
  * THE GAP THIS RULE CLOSES. Recording a release by appending is about a minute
  * and needs no converge; recording one by EDITING a row is impossible for the
@@ -27,11 +28,13 @@
  *
  * WHAT IS REFUSED — three rules, one question:
  *   - `release-row-never-repinned`: a `gh pr merge` (any base, any method,
- *     `--auto` included) of a cad0p/pc-host PR that changes or removes an
+ *     `--auto` included) of a cad0p/pc-host PR that CHANGES, MOVES or RE-ADDS an
  *     EXISTING row. The PR's head file is compared to the file at its MERGE BASE
- *     with the base branch: every row there must appear UNCHANGED, IN ORDER, as
- *     a prefix of the head's rows, on every field. Appending rows is the only
- *     allowed change.
+ *     with the base branch: every surviving row must appear UNCHANGED, IN ORDER,
+ *     on every field, the rows that left must simply be absent (a retirement),
+ *     and every row after them must be a version ABOVE the highest the base
+ *     carries. So the ledger's two legal shapes are append and retirement — and
+ *     a retirement never re-adds the version it dropped.
  *   - `release-row-write-never-repinned` / `release-row-edit-never-repinned`:
  *     the write and edit tools, on any path ending `ansible/releases/rows.json`,
  *     when the candidate content alters an existing row. The engine hands both
@@ -42,8 +45,21 @@
  *     touched. This is the half that makes the rule true for every editing path,
  *     not only the one that ends in a merge.
  *
- * WHAT IS ALLOWED: appending rows; a PR (or a write) that does not change an
- * existing row at all; a PR that does not touch the file, which costs ONE
+ * WHY A RETIREMENT MUST BE A MERGE (2026-12-13, the first application of
+ * tools/release-row prune on pc-host-02). A rows file reaches the host ONE way:
+ * the converge copies `ansible/releases/rows.json` of the commit it carries
+ * (ansible/roles/host_executor, "Install the release rows file"). `release
+ * admit` writes that same file too and is append-only by construction
+ * (`appendedRows` refuses a main shorter than the host's). So a row can only
+ * leave the ledger through a MERGED rows change that a converge then installs —
+ * the earlier wording here ("a retirement is a converge's, never a merge's")
+ * made retirement impossible and was measured blocking pc-host #2873. What is
+ * still refused is what #2747 did: a surviving row whose pin, provenance or
+ * version moved, and a retired version that reappears.
+ *
+ * WHAT IS ALLOWED: appending rows; retiring rows (the survivors keep their order
+ * and their every field); a PR (or a write) that does not change an existing row
+ * at all; a PR that does not touch the file, which costs ONE
  * `gh pr view` and no blob read; a repo that is not cad0p/pc-host, which costs
  * nothing at all (the `-R`/`GH_REPO` answer is in the argv, so the cheap exit
  * comes before any exec); the disarm form `gh pr merge <n> --disable-auto`,
@@ -131,7 +147,7 @@ const LOOKUP_TIMEOUT_MS = 10_000;
 
 /** The sentence every refusal carries, in the owner's own terms. */
 export const RELEASE_ROWS_APPEND_ONLY =
-	"The release rows are append-only, so a re-cut takes the next version (tools/slice-release.sh --bump), and admit then records it in about a minute with no converge.";
+	"The release rows are append-only between retirements, so a re-cut takes the next version (tools/slice-release.sh --bump), and admit then records it in about a minute with no converge.";
 
 /** One row of the ledger. Every field is part of the row's identity. */
 export interface ReleaseRow {
@@ -143,7 +159,37 @@ export interface ReleaseRow {
 export type RowsChange =
 	| { readonly kind: "unchanged" }
 	| { readonly kind: "append" }
+	/** A row (or rows) left the ledger; any rows after them are appends. */
+	| { readonly kind: "retire" }
 	| { readonly kind: "repin"; readonly detail: string };
+
+/**
+ * A version the ledger's grammar admits (X.Y.Z), as its three numbers; null for
+ * anything else. The loader refuses such a version before any rule sees it, so
+ * this answers "can these two rows be ordered", never "is this row legal".
+ */
+function versionKey(version: string): readonly number[] | null {
+	const parts = version.split(".");
+	if (parts.length !== 3) return null;
+	const out: number[] = [];
+	for (const part of parts) {
+		if (!/^(0|[1-9][0-9]*)$/.test(part)) return null;
+		const n = Number(part);
+		if (!Number.isSafeInteger(n)) return null;
+		out.push(n);
+	}
+	return out;
+}
+
+/** -1, 0 or 1: two already-parsed version keys, in the ledger's own order. */
+function compareVersionKeys(a: readonly number[], b: readonly number[]): number {
+	for (let i = 0; i < 3; i += 1) {
+		const left = a[i] ?? 0;
+		const right = b[i] ?? 0;
+		if (left !== right) return left < right ? -1 : 1;
+	}
+	return 0;
+}
 
 /**
  * The ledger's rows, or null when the text is not one: JSON, an object, and a
@@ -223,50 +269,105 @@ function changedField(base: ReleaseRow, head: ReleaseRow): string {
 }
 
 /**
- * The append-only rule over the whole file: every base row appears unchanged,
- * in order, as a prefix of the head's rows, on every field; rows may be
- * appended, and an appended version may not repeat one already there (a
- * version names one manifest, so a second row for it is a re-cut under the same
- * version by another name).
+ * The ledger's two legal shapes over the whole file: APPEND (rows added after the
+ * last one) and RETIREMENT (rows absent, every survivor unchanged on every field
+ * and in the base's order, then any appends).
+ *
+ * A row may leave — that is what tools/release-row prune writes — but nothing
+ * else about it may move: a surviving row is compared field by field, and a row
+ * that reappears in another position is a reorder. An appended row must be a
+ * version strictly ABOVE the highest the base carries, so a version that left
+ * the ledger cannot come back under its own number (a re-cut by delete and
+ * re-add, which is the repin this rule exists for, pc-host #2747).
  */
 export function compareRows(
 	base: readonly ReleaseRow[],
 	head: readonly ReleaseRow[],
 ): RowsChange {
-	for (let i = 0; i < base.length; i += 1) {
-		const baseRow = base[i] as ReleaseRow;
-		const headRow = head[i];
-		if (headRow === undefined) {
-			return {
-				kind: "repin",
-				detail: `removes row ${i} (${baseRow.version}), and a row leaves with a converge, never with a merge`,
-			};
+	const matched = new Set<number>();
+	let cursor = 0;
+	for (let bi = 0; bi < base.length; bi += 1) {
+		const baseRow = base[bi] as ReleaseRow;
+		let found = -1;
+		for (let j = cursor; j < head.length; j += 1) {
+			if ((head[j] as ReleaseRow).version === baseRow.version) {
+				found = j;
+				break;
+			}
 		}
-		if (baseRow.version !== headRow.version) {
-			return {
-				kind: "repin",
-				detail: `row ${i} is ${headRow.version} where ${baseRow.version} was: rows keep their order, and a retirement is a converge's, never a merge's`,
-			};
+		if (found === -1) {
+			// A row the surviving order has already passed is a move, not a
+			// retirement: the retirement this rule allows takes rows out and
+			// leaves every other one where it was.
+			const earlier = head.findIndex((row) => row.version === baseRow.version);
+			if (earlier >= 0) {
+				return {
+					kind: "repin",
+					detail: `row ${earlier} is ${baseRow.version}, which is row ${bi} of the base: rows keep their order, and a retirement removes a row, it never moves one`,
+				};
+			}
+			continue;
 		}
+		matched.add(found);
+		cursor = found + 1;
+		const headRow = head[found] as ReleaseRow;
 		if (!sameRow(baseRow, headRow)) {
 			return {
 				kind: "repin",
-				detail: `row ${i} (${baseRow.version}) ${changedField(baseRow, headRow)}`,
+				detail: `row ${found} (${baseRow.version}) ${changedField(baseRow, headRow)}`,
 			};
 		}
 	}
-	const seen = new Set(base.map((row) => row.version));
-	for (let i = base.length; i < head.length; i += 1) {
-		const row = head[i] as ReleaseRow;
-		if (seen.has(row.version)) {
+	// Appended rows: every head row no survivor claimed. Their versions must all
+	// sit above the highest the base carries.
+	let highest: { version: string; key: readonly number[] } | null = null;
+	let unorderable: string | null = null;
+	for (const baseRow of base) {
+		const key = versionKey(baseRow.version);
+		if (key === null) {
+			unorderable = baseRow.version;
+			continue;
+		}
+		if (highest === null || compareVersionKeys(key, highest.key) > 0) {
+			highest = { version: baseRow.version, key };
+		}
+	}
+	const appended = new Set<string>();
+	let appends = 0;
+	for (let j = 0; j < head.length; j += 1) {
+		if (matched.has(j)) continue;
+		const row = head[j] as ReleaseRow;
+		appends += 1;
+		if (appended.has(row.version)) {
 			return {
 				kind: "repin",
-				detail: `appends ${row.version} again at row ${i}, and a version names one manifest: a re-cut takes the next version`,
+				detail: `appends ${row.version} again at row ${j}, and a version names one manifest: a re-cut takes the next version`,
 			};
 		}
-		seen.add(row.version);
+		appended.add(row.version);
+		if (unorderable !== null) {
+			return {
+				kind: "repin",
+				detail: `appends ${row.version} at row ${j}, and the base's row ${unorderable} is not an X.Y.Z version this rule can order it against`,
+			};
+		}
+		const key = versionKey(row.version);
+		if (key === null) {
+			return {
+				kind: "repin",
+				detail: `appends ${row.version} at row ${j}, which is not an X.Y.Z version`,
+			};
+		}
+		if (highest !== null && compareVersionKeys(key, highest.key) <= 0) {
+			return {
+				kind: "repin",
+				detail: `appends ${row.version} at row ${j}, which is not above ${highest.version} (the highest version the base carries): a version that has left the ledger does not come back under its own number, so a re-cut takes the next version`,
+			};
+		}
 	}
-	return head.length === base.length ? { kind: "unchanged" } : { kind: "append" };
+	const retired = base.length - matched.size;
+	if (retired > 0) return { kind: "retire" };
+	return appends === 0 ? { kind: "unchanged" } : { kind: "append" };
 }
 
 /** Is this repo the one whose rows this file protects? */
@@ -431,7 +532,7 @@ export interface RowsSnapshot {
 	/** The PR, or null when `gh pr view` could not answer. */
 	pr: PrView | null;
 	/** What the head's rows do to the base's. */
-	verdict: "untouched" | "unchanged" | "append" | "repin" | "unreadable";
+	verdict: "untouched" | "unchanged" | "append" | "retire" | "repin" | "unreadable";
 	/** Why, in one clause, for a reason that names the row. */
 	detail: string;
 }
@@ -552,7 +653,7 @@ export async function releaseRowMergeReason(ctx: PredicateContext): Promise<stri
 		snap.pr === null
 			? `${repo}: ${snap.detail}`
 			: `${repo} PR ${snap.pr.selector === "" ? "(the current branch's)" : snap.pr.selector} into ${snap.pr.base}: ${snap.detail}`;
-	return `${where}. ${RELEASE_ROWS_APPEND_ONLY} A repin or a provenance edit is a converge's, never an admit's (executor/internal/release/admission.go's appendedRows; docs/host-executor.md rule 5), and the tooling says so on its own: tools/slice-release.sh refuses a re-cut under a used version. pc-host #2747 re-cut pc-tenant 0.3.73 under the same version and edited the row #2737 had added, and recording it cost a full ~12-minute converge of pc-host-01. Re-cut with 'tools/slice-release.sh --bump' so the host's admit appends a new row.`;
+	return `${where}. ${RELEASE_ROWS_APPEND_ONLY} A repin or a provenance edit is a converge's, never an admit's (executor/internal/release/admission.go's appendedRows; docs/host-executor.md rule 5), and the tooling says so on its own: tools/slice-release.sh refuses a re-cut under a used version. pc-host #2747 re-cut pc-tenant 0.3.73 under the same version and edited the row #2737 had added, and recording it cost a full ~12-minute converge of pc-host-01. A retirement is the ledger's one removal, and it stays a removal: every surviving row keeps its order and its every field, and a version that leaves never comes back under its number. Re-cut with 'tools/slice-release.sh --bump' so the host's admit appends a new row.`;
 }
 
 /** The write/edit input this rule reads (both tools carry their whole edit). */
@@ -657,7 +758,7 @@ export async function writeRepinsReleaseRow(ctx: PredicateContext): Promise<bool
 export async function releaseRowWriteReason(ctx: PredicateContext): Promise<string> {
 	const snap = await editSnapshot(ctx);
 	const path = snap.path === "" ? ROWS_PATH : snap.path;
-	return `${path}: ${snap.detail}. ${RELEASE_ROWS_APPEND_ONLY} A repin or a provenance edit is a converge's, never an admit's (executor/internal/release/admission.go's appendedRows; docs/host-executor.md rule 5). Append the new row after the last one and leave every existing row exactly as it is, or cut the next version with 'tools/slice-release.sh --bump'.`;
+	return `${path}: ${snap.detail}. ${RELEASE_ROWS_APPEND_ONLY} A repin or a provenance edit is a converge's, never an admit's (executor/internal/release/admission.go's appendedRows; docs/host-executor.md rule 5). Append the new row after the last one, or remove rows and leave every survivor exactly as it is (tools/release-row prune is what writes a retirement), and cut a re-cut with 'tools/slice-release.sh --bump' so the new version is above every row.`;
 }
 
 /**
