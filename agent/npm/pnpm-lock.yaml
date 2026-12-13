@@ -54,8 +54,8 @@ importers:
         specifier: github:mitsuhiko/agent-stuff
         version: https://codeload.github.com/mitsuhiko/agent-stuff/tar.gz/0865c849befd2021490679f96a8dee58c84ac857
       pi-context-view:
-        specifier: ^0.9.1
-        version: 0.9.1
+        specifier: ^0.10.0
+        version: 0.10.0
       pi-shipit:
         specifier: ^1.0.1
         version: 1.0.1
@@ -259,8 +259,8 @@ packages:
     engines: {node: ^18 || >=20}
     hasBin: true
 
-  pi-context-view@0.9.1:
-    resolution: {integrity: sha512-eShugzd0pnCHz0XQTGCAB3GrVm3OH2wVXjDKwkICX9QKuFojMFd8hfXBKGsDRoHrVaHZpATBnYBzZ3IiLj7f1A==}
+  pi-context-view@0.10.0:
+    resolution: {integrity: sha512-Sbp4k0IaA9uhEB5VoLYXbg6ExpKaEadMM/9dXDnDmsyYu81FIH1gjCQQCWmy1VrWMPkb29JveO9BlUiQsEn3ng==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
       '@earendil-works/pi-agent-core': '*'
@@ -432,7 +432,7 @@ snapshots:
 
   nanoid@5.1.16: {}
 
-  pi-context-view@0.9.1: {}
+  pi-context-view@0.10.0: {}
 
   pi-shipit@1.0.1: {}
 

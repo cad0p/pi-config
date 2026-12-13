@@ -1,7 +1,7 @@
 {
   "collapseChangelog": false,
   "quietStartup": false,
-  "lastChangelogVersion": "1.9.1",
+  "lastChangelogVersion": "1.10.0",
   "defaultProvider": "anthropic",
   "defaultModel": "claude-opus-5-5",
   "defaultThinkingLevel": "high",
@@ -124,7 +124,7 @@
     "{\"source\":\"npm:@cad0p/pi-timestamps@next\",\"scope\":\"user\"}": "0.2.0-20261102.0",
     "{\"source\":\"npm:@cad0p/pi-usage\",\"scope\":\"user\"}": "0.11.5",
     "{\"source\":\"npm:@cad0p/pi-usage@next\",\"scope\":\"user\"}": "0.11.6-20261107.4",
-    "{\"source\":\"npm:pi-context-view\",\"scope\":\"user\"}": "0.9.1"
+    "{\"source\":\"npm:pi-context-view\",\"scope\":\"user\"}": "0.10.0"
   },
   "notices": {
     "cacheMisses": true,
