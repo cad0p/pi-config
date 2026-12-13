@@ -263,6 +263,12 @@ import { dayPrBaseGuardPlugin, dayPrBaseRules } from "./day-pr-base-guard.ts";
 // cure — and the sync PR (day/sync-main-*) must itself be merged with
 // --merge, or the cure does not cure (./dev-main-sync.ts).
 import { devMainSyncRules } from "./dev-main-sync.ts";
+// The release rows (pc-host's ansible/releases/rows.json) are append-only: a
+// re-cut takes the next version, and a repin or a provenance edit is a
+// converge's — so a merge, a write or an edit that changes an existing row is
+// refused (./release-row-never-repin.ts; pc-host #2747 cost a ~12-minute
+// converge of the live host just to record a release).
+import { releaseRowRules } from "./release-row-never-repin.ts";
 // ONE rule for "which repos are piercloud's" (owner 2026-12-09: "extend dev
 // mode for any pc repo"): a pattern over the owner + repo name, read by the
 // day-PR base guard and by the exemption that stops the github plugin's
@@ -641,6 +647,8 @@ export default defineConfig({
 		// dev must contain main: a merge into dev is refused while it does not,
 		// and the sync PR that fixes it must be merged with --merge.
 		...devMainSyncRules,
+		// The release rows are append-only: a re-cut takes the next version.
+		...releaseRowRules,
 		...overlapGuardRules,
 		...sharedTmpRules,
 		...refWriteGuardRules,
