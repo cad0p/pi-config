@@ -269,6 +269,13 @@ import { devMainSyncRules } from "./dev-main-sync.ts";
 // refused (./release-row-never-repin.ts; pc-host #2747 cost a ~12-minute
 // converge of the live host just to record a release).
 import { releaseRowRules } from "./release-row-never-repin.ts";
+// The live proof goes BEFORE a landing (owner rule, docs/verification.md
+// checklist step 4): a landing that states `--live post-merge` — queue land
+// or queue add — is refused, because it buys the merge with a proof owed
+// afterwards. Recording a proof already owed stays allowed, so the markers
+// owed tonight (pc-host #2734, pc-control #1343) can still be cleared
+// (./live-proof-before-landing.ts).
+import { liveProofBeforeLandingRules } from "./live-proof-before-landing.ts";
 // ONE rule for "which repos are piercloud's" (owner 2026-12-09: "extend dev
 // mode for any pc repo"): a pattern over the owner + repo name, read by the
 // day-PR base guard and by the exemption that stops the github plugin's
@@ -649,6 +656,9 @@ export default defineConfig({
 		...devMainSyncRules,
 		// The release rows are append-only: a re-cut takes the next version.
 		...releaseRowRules,
+		// The live proof goes before landing: queue land/add --live post-merge
+		// is refused; live-proof recorded (clearing an owed marker) is not.
+		...liveProofBeforeLandingRules,
 		...overlapGuardRules,
 		...sharedTmpRules,
 		...refWriteGuardRules,
