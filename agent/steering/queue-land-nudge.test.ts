@@ -13,10 +13,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
+	createRecordingHost,
 	expectAllows,
 	expectBlocks,
 	loadHarness,
 } from "@cad0p/pi-steering/testing";
+import type { ExecResult } from "@earendil-works/pi-coding-agent";
 import config from "./index.ts";
 
 const RULE = "queue-land-nudge";
@@ -65,8 +67,22 @@ function local(args: string, stateRoot = root): string {
 	return ref(`--mode local ${args}`, stateRoot);
 }
 
+/**
+ * Every case here is a merge-pr.sh LANDING shape, and ./dev-main-sync.ts's
+ * `main-landing-needs-dev-synced` reads `compare/dev...main` for each one
+ * (fail closed). `behind` is dev containing main — the synced state — so
+ * that rail stays silent and each case measures the nudge alone. Every
+ * other exec call rejects exactly as the harness default does.
+ */
+const synced = createRecordingHost({
+	exec: (cmd, args) =>
+		cmd === "gh" && args[0] === "api" && String(args[1] ?? "").includes("/compare/")
+			? Promise.resolve({ stdout: "behind", stderr: "", code: 0, killed: false } as ExecResult)
+			: Promise.reject(new Error("queue-land-nudge.test.ts stubs no exec")),
+});
+
 describe("queue-land-nudge", () => {
-	const harness = loadHarness({ config });
+	const harness = loadHarness({ config, host: synced });
 
 	before(() => {
 		root = mkdtempSync(join(tmpdir(), "queue-land-nudge-"));

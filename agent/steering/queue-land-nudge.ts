@@ -206,8 +206,11 @@ function shellOptionSkip(word: string): number {
  * The argv this ref hands merge-pr.sh: its own, or — for a shell wrapper —
  * the words after the script operand. Null when this ref invokes nothing
  * that looks like the helper (every other shape, and the unreadable ones).
+ *
+ * Exported for ./dev-main-sync.ts: the main-landing rail asks the same
+ * question of the same helper, and two flag tables for one script drift.
  */
-function helperArgs(ctx: {
+export function mergePrArgv(ctx: {
 	input?: {
 		basename?: string;
 		args?: ReadonlyArray<WordLike>;
@@ -235,7 +238,7 @@ function helperArgs(ctx: {
  * skipped too, so `--mode local cad0p/pc-host 12 abcd` reads as
  * [cad0p/pc-host, 12, abcd].
  */
-function positionals(ctx: {
+export function mergePrPositionals(ctx: {
 	input?: { args?: ReadonlyArray<WordLike> };
 }): string[] {
 	const out: string[] = [];
@@ -402,7 +405,7 @@ function queuedTarget(
 	ops: { input?: { args?: ReadonlyArray<WordLike> } },
 	env: EnvCtx,
 ): LandTarget | null {
-	for (const target of landTargets(positionals(ops))) {
+	for (const target of landTargets(mergePrPositionals(ops))) {
 		if (queueEntryFile(target.repo, target.pr, env) !== null) return target;
 	}
 	return null;
@@ -418,7 +421,7 @@ export const localMergeOfQueueEntry = definePredicate<BooleanLeafArgs>(
 		const expected = unwrapBooleanLeafArg(args);
 		if (expected === undefined) return false;
 		if (ctx.input?.tool !== "bash") return false;
-		const helper = helperArgs(ctx);
+		const helper = mergePrArgv(ctx);
 		if (helper === null) return false === expected;
 		const own = { input: { args: helper } };
 		if (informational(own)) return false === expected;
@@ -431,7 +434,7 @@ export const localMergeOfQueueEntry = definePredicate<BooleanLeafArgs>(
 
 /** The block message, naming the PR and the turn that should carry it. */
 export function queueLandNudgeReason(ctx: PredicateContext): string {
-	const args = helperArgs(ctx) ?? [];
+	const args = mergePrArgv(ctx) ?? [];
 	const hit = queuedTarget({ input: { args } }, ctx);
 	const what = hit === null ? "this PR" : `${hit.repo}#${hit.pr}`;
 	const land =
