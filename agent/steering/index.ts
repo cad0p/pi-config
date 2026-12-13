@@ -257,6 +257,12 @@ import { cacheKeepGuardRules } from "./cache-keep-guard.ts";
 import { kernelModuleCarryRules } from "./kernel-module-carry-guard.ts";
 import { browserWindowGuardPlugin, browserWindowRules } from "./browser-window-guard.ts";
 import { dayPrBaseGuardPlugin, dayPrBaseRules } from "./day-pr-base-guard.ts";
+// A night PR is a slice of dev (owner ruling 2026-12-13, "night fixes land on
+// dev first; every live proof is pre-merge", §4): a push — or a merge — of a
+// branch whose open main-base PR changes a path to bytes origin/dev never had
+// is refused, so the night head's live bytes are what a deployed dev commit
+// already runs (./night-pr-is-a-dev-slice.ts).
+import { nightPrSliceRules } from "./night-pr-is-a-dev-slice.ts";
 // Owner rule (night-mode guide step 2, restated 2026-12-10): "dev must always
 // contain main". A merge into a piercloud repo's dev is refused while
 // origin/main is not an ancestor of origin/dev, with the sync PR named as the
@@ -644,6 +650,9 @@ export default defineConfig({
 		...kernelModuleCarryRules,
 		...browserWindowRules,
 		...dayPrBaseRules,
+		// A night PR is a slice of dev: pushing, or merging, a main-base branch
+		// that carries bytes dev never had is refused (owner ruling 2026-12-13).
+		...nightPrSliceRules,
 		// dev must contain main: a merge into dev is refused while it does not,
 		// and the sync PR that fixes it must be merged with --merge.
 		...devMainSyncRules,
