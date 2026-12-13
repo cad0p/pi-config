@@ -257,6 +257,7 @@ import { cacheKeepGuardRules } from "./cache-keep-guard.ts";
 import { kernelModuleCarryRules } from "./kernel-module-carry-guard.ts";
 import { browserWindowGuardPlugin, browserWindowRules } from "./browser-window-guard.ts";
 import { dayPrBaseGuardPlugin, dayPrBaseRules } from "./day-pr-base-guard.ts";
+import { liveHostLiteralRules } from "./live-host-literal-guard.ts";
 // Owner rule (night-mode guide step 2, restated 2026-12-10): "dev must always
 // contain main". A merge into a piercloud repo's dev is refused while
 // origin/main is not an ancestor of origin/dev, with the sync PR named as the
@@ -577,6 +578,9 @@ export default defineConfig({
 	],
 	rules: [
 		...mergeGuardRules,
+		// No hardcoded pc-host destination or default: the host piercloud runs on is
+		// named once, in pc-host's ansible/live-host.tsv (./live-host-literal-guard.ts).
+		...liveHostLiteralRules,
 		// The VM half of the same two rails: a merge, or a day-branch PR onto
 		// main, typed through `limactl shell` (./limactl-shell-guard.ts; its
 		// `limactl` descriptor rides on merge-guard's plugin).
