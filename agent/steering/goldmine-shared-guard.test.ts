@@ -239,25 +239,21 @@ describe("goldmine guard: the sanctioned sync and commit forms stay allowed", ()
 		await expectAllows(harness, { command: "git fetch origin main && git status --short", cwd: VAULT });
 		await expectAllows(harness, { command: "git log --oneline -5", cwd: VAULT });
 	});
-	it("allows git commit -m <msg> -- <paths>", async () => {
-		await expectAllows(
+	// 2026-12-14: a scoped vault commit is no longer sanctioned — vault writes
+	// go through Scripts/orchestration/gm-commit.sh, and ./goldmine-commit-guard.ts
+	// (`goldmine-commit-via-gm-commit`) refuses every other `git commit` in the
+	// vault. R2 keeps its own half: it still speaks FIRST for a pathspec-less
+	// commit, and the shapes below are pinned in ./goldmine-commit-guard.test.ts.
+	it("hands a scoped commit to the vault-commit rail", async () => {
+		await expectBlocks(
 			harness,
 			{ command: "git commit -m \"note: alias refuse uppercase\" -- " + NOTE, cwd: VAULT },
+			{ rule: "goldmine-commit-via-gm-commit" },
 		);
-	});
-	it("allows a commit with several explicit paths", async () => {
-		await expectAllows(
+		await expectBlocks(
 			harness,
-			{ command: "git commit -m x -- personal/a.md personal/b.md", cwd: VAULT },
-		);
-	});
-	it("allows git commit --only with paths", async () => {
-		await expectAllows(harness, { command: "git commit --only -m x personal/a.md", cwd: VAULT });
-	});
-	it("allows a commit whose message mentions an autostash and a path flag", async () => {
-		await expectAllows(
-			harness,
-			{ command: "git commit -m \"docs: never --autostash -A here\" -- " + NOTE, cwd: VAULT },
+			{ command: "git commit --only -m x personal/a.md", cwd: VAULT },
+			{ rule: "goldmine-commit-via-gm-commit" },
 		);
 	});
 	it("allows git add -- <paths> and a single named path", async () => {
@@ -270,7 +266,9 @@ describe("goldmine guard: the sanctioned sync and commit forms stay allowed", ()
 	it("allows stash reads, apply/pop and pathspec-scoped pushes", async () => {
 		await expectAllows(harness, { command: "git stash list", cwd: VAULT });
 		await expectAllows(harness, { command: "git stash show -p", cwd: VAULT });
-		await expectAllows(harness, { command: "git stash pop", cwd: VAULT });
+		// A bare pop is refused by ./shared-stash-pop-guard.ts (refs/stash is the
+		// repository's); an entry named by ref stays allowed here.
+		await expectAllows(harness, { command: "git stash pop stash@{1}", cwd: VAULT });
 		await expectAllows(harness, { command: "git stash apply stash@{0}", cwd: VAULT });
 		await expectAllows(harness, { command: "git stash push -- " + NOTE, cwd: VAULT });
 		await expectAllows(harness, { command: "git stash push " + NOTE, cwd: VAULT });

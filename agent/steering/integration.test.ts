@@ -357,6 +357,16 @@ describe("global config — shape", () => {
 			// Goldmine is one checkout shared by concurrent sessions:
 			// no autostash, and a commit names its own paths.
 			"goldmine-shared-guard",
+			// 2026-12-14: three agents' notes sat committed and unpublished —
+			// a vault write goes through gm-commit.sh or not at all
+			// (goldmine-commit-guard.ts).
+			"goldmine-commit-guard",
+			// 2026-12-14: refs/stash is the repository's stack, shared by every
+			// worktree of it (shared-stash-pop-guard.ts).
+			"shared-stash-pop-guard",
+			// 2026-12-14: the SHAPE that loads a secret file into the shell
+			// carries it into the transcript on its own (secret-echo-guard.ts).
+			"secret-echo-guard",
 			"critical-path-label-guard",
 			"secret-file-read-guard",
 			"bw-cli-guard",
@@ -398,6 +408,10 @@ describe("global config — shape", () => {
 			// truncated) — the observer records what the read tool returned,
 			// `when.onlySawTruncatedRead` decides (truncation-guard.ts).
 			"truncation-guard",
+			// A markdown document written through a shell string (bash runs the
+			// backticks an agent meant as code spans) — landed in #52 without
+			// this roster entry, which kept the snapshot red until 2026-12-14.
+			"markdown-shell-write-guard",
 		]);
 	});
 
@@ -989,21 +1003,24 @@ describe("global config — gh-repo-create-needs-seed (repo create must seed)", 
 });
 
 describe("global config — real-path guard (this machine)", () => {
-	realPathIt("end-to-end: a scoped git commit on main at the real Goldmine path is allowed", async () => {
+	realPathIt("end-to-end: a scoped git commit at the real Goldmine path goes through gm-commit.sh", async () => {
 		// The full evaluator against the REAL Goldmine vault on this
 		// machine. With the plugin's dynamic detection this is also a
 		// coverage-matrix check: Goldmine carries a `.napkin/` dir in
 		// the repo, so the walk-up must resolve it.
 		//
-		// The path is explicit since the 2026-11-22 shared-checkout
-		// incidents: a note commit names its own file (goldmine-commit-
-		// needs-pathspec), because a bare `git commit` swept another
-		// session's STAGED edit into a foreign commit at 22:57:10Z.
+		// Until 2026-12-14 this asserted an ALLOW: a note commit named its
+		// own file (goldmine-commit-needs-pathspec, the 2026-11-22 incident
+		// where a bare `git commit` swept another session's STAGED edit into
+		// a foreign commit). Then three agents committed notes that were never
+		// published, so a scoped commit is refused too and the vault's writer
+		// is Scripts/orchestration/gm-commit.sh.
 		const { block, rule } = await evaluateBash(
 			REAL_GOLDMINE,
 			"git commit -m 'note' -- personal/notes/an-example-note.md",
 		);
-		assert.equal(block, false, `expected allow at real path ${REAL_GOLDMINE}, got block by ${rule}`);
+		assert.equal(block, true, `expected the vault-commit rail to block at ${REAL_GOLDMINE}`);
+		assert.equal(rule, "goldmine-commit-via-gm-commit");
 	});
 
 	realPathIt("end-to-end: an unscoped git commit at the real Goldmine path is refused", async () => {

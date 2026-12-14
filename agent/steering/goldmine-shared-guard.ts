@@ -28,12 +28,16 @@
  *     `git commit -a|--all`, and the sweeping stage verbs
  *     `git add -A` / `git add --all` / `git add .`.
  * Everything else is untouched: `git pull --no-rebase origin main`,
- * `git fetch`, `git status`, `git commit -m … -- <paths>`,
- * `git add -- <paths>`, `git stash list|show|drop|pop|apply|branch|create|store`
- * and a pathspec-scoped `git stash push -- <paths>`. The sanctioned
- * vault helpers stay allowed by construction: gm-commit.sh commits
- * through `git commit-tree` (another subcommand) and never pulls,
- * stashes or stages, and napkin-distill shells no git at all.
+ * `git fetch`, `git status`, `git add -- <paths>`,
+ * `git stash list|show|drop|pop|apply|branch|create|store`
+ * and a pathspec-scoped `git stash push -- <paths>`. `git commit -m … --
+ * <paths>` used to be listed here: since 2026-12-14 a vault commit is
+ * refused outright by ./goldmine-commit-guard.ts (vault writes go through
+ * gm-commit.sh), and this file's R2 keeps speaking FIRST for the one shape
+ * it owns, a commit with no paths. The sanctioned vault writer stays
+ * allowed by construction: gm-commit.sh commits through `git commit-tree`
+ * (another subcommand) and never pulls, stashes or stages, and
+ * napkin-distill shells no git at all.
  *
  * How the target repo is resolved — never by re-parsing the shell for
  * the common case. The walker's per-ref cwd already models a
@@ -359,8 +363,11 @@ export function payloadBreach(
 	return null;
 }
 
-/** The effective cwd of a bash ref ("unknown" when the walker bailed). */
-function effectiveCwd(ctx: PredicateContext): string | null {
+/**
+ * The effective cwd of a bash ref ("unknown" when the walker bailed).
+ * Exported for ./goldmine-commit-guard.ts, which places the same repos.
+ */
+export function effectiveCwd(ctx: PredicateContext): string | null {
 	const fromWalker = ctx.walkerState?.cwd;
 	if (
 		typeof fromWalker === "string" &&
