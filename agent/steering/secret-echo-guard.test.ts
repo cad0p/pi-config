@@ -87,15 +87,15 @@ describe("secret-echo-guard", () => {
 
 	// The sanctioned loader — the message's own cure — stays allowed.
 	it("allows set -a; . <file>; set +a", async () => {
-		await expectAllows(harness, { command: "set -a; . /etc/piercloud/serve.env; set +a" });
+		await expectAllows(harness, { command: "set -a; . /etc/pc-control/serve.env; set +a" });
 	});
 	it("allows the loader in a subshell with the output discarded", async () => {
 		await expectAllows(harness, {
-			command: "(set -a; . /etc/piercloud/serve.env; set +a; piercloud-admin waitlist sign --stdin) >/dev/null",
+			command: "(set -a; . /etc/pc-control/serve.env; set +a; pc-admin waitlist sign --stdin) >/dev/null",
 		});
 	});
 	it("allows passing the file PATH to the tool", async () => {
-		await expectAllows(harness, { command: "bash agent/scripts/sign-intake.sh /etc/piercloud/serve.env" });
+		await expectAllows(harness, { command: "bash agent/scripts/sign-intake.sh /etc/pc-control/serve.env" });
 	});
 	it("allows a literal export", async () => {
 		await expectAllows(harness, { command: "export NODE_ENV=production" });
