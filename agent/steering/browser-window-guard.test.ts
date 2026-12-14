@@ -1,6 +1,8 @@
+import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { expectAllows, expectBlocks, loadHarness } from "@cad0p/pi-steering/testing";
 import config from "./index.ts";
+import { SHARED_CDP_PROFILES } from "./browser-window-guard.ts";
 
 describe("browser-window-guard", () => {
 	const harness = loadHarness({ config });
@@ -18,9 +20,17 @@ describe("browser-window-guard", () => {
 			await expectBlocks(harness, { command });
 		});
 	}
+	it("no longer treats the retired headless probe's profile as a shared :9333 profile", () => {
+		// 2026-12-14: the headless probe went, and the profile it kept went with it. A launch that
+		// still names it is not "the instance every lane reuses" any more, because there is no
+		// such instance and no such profile; the list is what a headed launch on :9333 is measured
+		// against, so a stale entry would quietly authorise a browser that does not exist.
+		assert.equal(SHARED_CDP_PROFILES.some((p) => p.includes("verification-browser")), false,
+			SHARED_CDP_PROFILES.join(", "));
+	});
 	for (const command of [
 		// The shared port with the shared profile: the instance every lane reuses.
-		"/opt/helium-browser-bin/helium --headless=new --ozone-platform=headless --user-data-dir=$HOME/.pc/verification-browser/helium-profile --remote-debugging-port=9333 about:blank",
+		"/opt/helium-browser-bin/helium --headless=new --ozone-platform=headless --user-data-dir=$HOME/.pc/agent-browser/profile --remote-debugging-port=9333 about:blank",
 		"/opt/helium-browser-bin/helium --headless=new --user-data-dir=/data/tmp/helium-trust-profile --remote-debugging-port=9333 about:blank",
 		// A lane's own profile on its own allocated port (pc-host #2441): allowed.
 		"/opt/helium-browser-bin/helium --headless=new --user-data-dir=/data/tmp/lane-profile --remote-debugging-port=9336 about:blank",
@@ -56,7 +66,7 @@ describe("browser-window-guard", () => {
 		});
 	}
 	for (const command of [
-		"/Applications/Helium.app/Contents/MacOS/Helium --headless=new --user-data-dir=$HOME/.pc/verification-browser/helium-profile --remote-debugging-port=9333 about:blank",
+		"/Applications/Helium.app/Contents/MacOS/Helium --headless=new --user-data-dir=$HOME/.pc/agent-browser/profile --remote-debugging-port=9333 about:blank",
 		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --headless=new --dump-dom about:blank",
 	]) {
 		it(`allows a headless app bundle: ${command}`, async () => {
@@ -103,7 +113,7 @@ describe("browser-window-guard", () => {
 	}
 	for (const command of [
 		'ls "$HOME/Library/Application Support"',
-		"cat $HOME/.pc/verification-browser/helium-profile/Preferences",
+		"cat $HOME/.pc/agent-browser/profile/Preferences",
 		'ls "$HOME/Library/Application Support/Google"',
 	]) {
 		it(`allows a read outside the browser profiles: ${command}`, async () => {
@@ -123,7 +133,7 @@ describe("browser-window-guard", () => {
 		},
 		{
 			path: "/tmp/helium-driver.sh",
-			content: "exec /Applications/Helium.app/Contents/MacOS/Helium --user-data-dir=$HOME/.pc/verification-browser/helium-profile\n",
+			content: "exec /Applications/Helium.app/Contents/MacOS/Helium --user-data-dir=$HOME/.pc/agent-browser/profile\n",
 		},
 	]) {
 		it(`blocks writing a driver: ${write.path}`, async () => {
@@ -142,7 +152,7 @@ describe("browser-window-guard", () => {
 		await expectAllows(harness, {
 			write: {
 				path: "/tmp/probe.sh",
-				content: "exec /Applications/Helium.app/Contents/MacOS/Helium --headless=new --user-data-dir=$HOME/.pc/verification-browser/helium-profile about:blank\n",
+				content: "exec /Applications/Helium.app/Contents/MacOS/Helium --headless=new --user-data-dir=$HOME/.pc/agent-browser/profile about:blank\n",
 			},
 		});
 	});

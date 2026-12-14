@@ -34,9 +34,6 @@ export const HOME: string = (() => {
 /** The Goldmine vault: ONE checkout shared by concurrent sessions. */
 export const VAULT = join(HOME, "personal", "github", "Goldmine");
 
-/** The shared headless browser's CDP profile. */
-export const BROWSER_PROFILE = join(HOME, ".pc", "agent-browser", "profile");
-
 // --- from primary-checkout-guard.ts ---
 
 const GIT_GLOBAL_VALUE_FLAGS = new Set([

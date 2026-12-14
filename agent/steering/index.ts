@@ -288,6 +288,13 @@ import { dockerCacheGuardRules } from "./docker-cache-guard.ts";
 // over and over"): a deletion that NAMES its target — a pc-ci-* image, a go
 // cache, a build-cache root — is refused too (./cache-keep-guard.ts).
 import { cacheKeepGuardRules } from "./cache-keep-guard.ts";
+// 2026-12-14 ~22:00Z: an agent freed space with
+// 'cd ~/.pi/agent/sessions && find . -name "*.jsonl" -mtime +60 -delete' and a
+// while-read 'rm -f' loop, deleting 86 pi session transcripts (restored from
+// restic snapshot 6413c9fb). Pier's working history is not scratch: no agent
+// deletes, truncates or moves a transcript — free space from /data/tmp scratch
+// or ask main (./sessions-guard.ts).
+import { sessionsGuardRules } from "./sessions-guard.ts";
 import { kernelModuleCarryRules } from "./kernel-module-carry-guard.ts";
 import { browserWindowGuardPlugin, browserWindowRules } from "./browser-window-guard.ts";
 // Identifiers and paths say "pc", never "piercloud" (owner rule 2026-12-13,
@@ -545,6 +552,10 @@ const baseConfig = defineConfig({
 		// The same rule for a named target: pc-ci-* / pc-* images, go caches,
 		// and the build-cache roots (owner 2026-12-11).
 		...cacheKeepGuardRules,
+		// NOT a cache and NOT replaceable: Pier's session transcripts
+		// (./sessions-guard.ts). Before the truncation guard so a write into
+		// that directory reads as "this is a transcript", not as a lost tail.
+		...sessionsGuardRules,
 		// Patched kernel drivers go through aurora-carry, not by hand into updates/ (2026-12-11).
 		...kernelModuleCarryRules,
 		...browserWindowRules,
