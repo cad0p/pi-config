@@ -29,7 +29,13 @@ export const RAIL_HEAD_OLD = "2222222222222222222222222222222222222222";
 /** The day primary the fixture home offers: the ONE clone the guard trusts. */
 export const RAIL_CLONE = join(HOME, "personal", "github", "pc-host-dev");
 
-/** What the fixture clone looks like to the guard. Unset ⇒ current and clean. */
+/**
+ * What the fixture clone looks like to the guard. Unset ⇒ current, clean, on
+ * `dev`. The fixture MUTATES `head` when it answers a successful
+ * `merge --ff-only origin/dev`, so one object models one clone across the
+ * calls of a single evaluation (the post-fast-forward re-read sees the new
+ * HEAD, exactly as the real clone would).
+ */
 export interface RailState {
 	/** `fetch origin …` exits non-zero: offline, or a lock race. */
 	fetchFails?: boolean;
@@ -37,8 +43,16 @@ export interface RailState {
 	head?: string;
 	/** The clone's origin/dev (default: RAIL_HEAD). */
 	originDev?: string;
-	/** A local edit to the rail file (`status --porcelain` reports it). */
+	/** A local edit to the rail file (`status --porcelain -- <rail>` reports it). */
 	dirty?: boolean;
+	/** The checked-out branch (default `dev`); `null` ⇒ a detached HEAD. */
+	branch?: string | null;
+	/** Local changes OUTSIDE the rail file: the whole-tree `status --porcelain`. */
+	worktreeDirty?: string;
+	/** `merge --ff-only origin/dev` exits non-zero, with this stderr. */
+	ffFails?: string;
+	/** A local commit sits on top: HEAD is not an ancestor of origin/dev. */
+	diverged?: boolean;
 }
 
 /** Write the day primary's rail script. Its exit code is the stub's answer. */
@@ -72,10 +86,31 @@ export function kernelRailExec(
 	const sub = args[2] ?? "";
 	if (sub === "fetch") return state.fetchFails === true ? fail : ok("");
 	if (sub === "rev-parse") {
+		// The ref is the LAST word: the post-fast-forward read spells it
+		// `rev-parse --verify HEAD` (a distinct exec key, see merge-guard.ts).
+		const ref = args[args.length - 1] ?? "";
 		const head = state.head ?? RAIL_HEAD;
 		const dev = state.originDev ?? RAIL_HEAD;
-		return ok(args[3] === "HEAD" ? head : dev);
+		return ok(ref === "HEAD" ? head : dev);
 	}
-	if (sub === "status") return ok(state.dirty === true ? ` M ${RAIL_FILE}\n` : "");
+	if (sub === "status") {
+		// Whole-tree vs one path: the fast-forward precondition asks the former,
+		// the rail-file check the latter.
+		if (!args.includes("--")) return ok(state.worktreeDirty ?? "");
+		return ok(state.dirty === true ? ` M ${RAIL_FILE}\n` : "");
+	}
+	if (sub === "symbolic-ref") {
+		const branch = state.branch === undefined ? "dev" : state.branch;
+		return branch === null ? fail : ok(branch);
+	}
+	if (sub === "merge-base") return state.diverged === true ? fail : ok("");
+	if (sub === "merge") {
+		if (state.ffFails !== undefined) {
+			return { stdout: "", stderr: state.ffFails, code: 1, killed: false };
+		}
+		// The clone really moves: later reads in this evaluation see the new HEAD.
+		state.head = state.originDev ?? RAIL_HEAD;
+		return ok("");
+	}
 	return fail;
 }
