@@ -45,16 +45,33 @@
  *     HEAD == origin/dev with the rail file unmodified). EVERY other outcome
  *     keeps the refusal: a non-zero exit, a timeout, a spawn error, a MISSING
  *     script (run `pc-wt` once, or clone cad0p/pc-host to
- *     `~/personal/github/pc-host-dev` on dev), a clone that is behind
- *     (`git -C ~/personal/github/pc-host-dev merge --ff-only origin/dev`) and
- *     a fetch that cannot reach origin. "I could not run the rail here" is
- *     never read as "no kernel PR is open": no rail, no day merge (see the
- *     KERNEL RAIL block below for why, and for why the night `pc-host`
+ *     `~/personal/github/pc-host-dev` on dev), a clone that is dirty,
+ *     diverged or off `dev` (a clean clone that is ONLY behind is
+ *     fast-forwarded by the guard itself and re-evaluated — see the KERNEL RAIL
+ *     block) and a fetch that cannot reach origin. "I could not run the rail
+ *     here" is never read as "no kernel PR is open": no rail, no day merge (see
+ *     the KERNEL RAIL block below for why, and for why the night `pc-host`
  *     primary on `main` is not a fallback).
  * Day-mode exemptions are otherwise listed in ./dev-mode.ts; night mode
  * (`dev` -> `main`) keeps every rail in this file unchanged. The github
  * plugin's foreign-`-R` gate still applies: run the merge from the PR's own
  * repo (a day-mode worktree is one), not from another repo's checkout.
+ *
+ * REFUSAL MESSAGE — the block reason OPENS with ONE line naming the exact
+ * failed condition and its values, then the standing paragraph:
+ *   day-mode merge refused: rail clone behind origin/dev (HEAD ad3ca525,
+ *   origin/dev b9f35c4f)
+ *   day-mode merge refused: PR base is main (only a dev base is day mode; …)
+ *   day-mode merge refused: base lookup failed: gh pr view 818 … exited 1: …
+ *   day-mode merge refused: kernel rail exit 1: <the rail's own output>
+ * The paragraph alone was not a diagnosis. On 2026-12-14 an agent
+ * (fix-executortest) hit the refusal with the clone BEHIND `origin/dev`
+ * (HEAD ad3ca525, origin/dev b9f35c4f), ran `tools/kernel-block.sh` by hand,
+ * got exit 0, concluded the carve-out was broken and gave up — the rail was
+ * fine, the clone was stale, and the five causes sat in one paragraph with
+ * none of them named. So the reason is a function (`refusalCause`) that
+ * re-asks the SAME probes the rule asked; `ctx.exec` is memoized per tool
+ * call, so the diagnosis costs no extra `gh`/`git` process.
  *
  * VISIBILITY GATE — how the TARGET repo is resolved, per route:
  *   - `gh pr merge`: `-R/--repo` (separate, `=`, glued; last wins, like gh),
@@ -236,9 +253,22 @@ const VISIBILITY_TTL_MS = 3 * 60_000;
  *     kernel PR opened since. So the guard fetches `origin/dev` (bounded at
  *     10 s) and requires HEAD == origin/dev, and — because the bytes that RUN
  *     are the working tree's — that the rail file itself is unmodified and
- *     tracked at HEAD (`git status --porcelain -- <rail>` empty). A clone that
- *     is behind refuses with the fast-forward command; a local edit to the rail
- *     refuses too (it is not origin/dev's rail either).
+ *     tracked at HEAD (`git status --porcelain -- <rail>` empty). A local edit
+ *     to the rail refuses (it is not origin/dev's rail either).
+ *   - BEHIND SELF-HEALS, AND ONLY BEHIND (2026-12-14). The old wording told the
+ *     agent to run the fast-forward itself, inside a paragraph naming four
+ *     other causes, and an agent that could not tell them apart gave up on a
+ *     rail that was fine (see REFUSAL MESSAGE). So the guard performs that
+ *     fast-forward itself: when HEAD != origin/dev AND HEAD is an ancestor of
+ *     it AND the clone is on branch `dev` AND its working tree is clean (a
+ *     whole-tree `git status --porcelain`, not just the rail file), it runs
+ *     `git -C <clone> merge --ff-only origin/dev` (bounded at 30 s) and then
+ *     RE-EVALUATES on the fast-forwarded clone. Everything else still refuses:
+ *     a dirty worktree, a detached or non-`dev` HEAD, a diverged clone (a local
+ *     commit on top would need a rebase, never this guard's call), a failed
+ *     fast-forward, and a clone still stale afterwards. This is a
+ *     read-consistent update of a clone the day lane owns — nothing else in it
+ *     is touched.
  *   - A FETCH THAT FAILS REFUSES (offline, a broken remote, a lock race while
  *     another agent writes that clone). An unreachable origin proves nothing
  *     about freshness, and "probably current" is not a rail.
@@ -266,6 +296,9 @@ const KERNEL_RAIL_TIMEOUT_MS = 60_000;
 
 /** A fetch that hangs must not stall the merge; a slow one is not a kernel PR. */
 const KERNEL_RAIL_FETCH_TIMEOUT_MS = 10_000;
+
+/** A fast-forward of one fetched ref is local work; a hung one is not. */
+const KERNEL_RAIL_FF_TIMEOUT_MS = 30_000;
 
 /** The day primary's clone directory (it need not exist, or be a clone). */
 export function kernelRailClone(): string {
@@ -303,64 +336,223 @@ export type RailExec = (
 	cmd: string,
 	args: string[],
 	opts?: { cwd?: string; timeoutMs?: number },
-) => Promise<{ exitCode: number; stdout?: string }>;
+) => Promise<{ exitCode: number; stdout?: string; stderr?: string }>;
 
-/** exit code + trimmed stdout of a bounded exec; null when it threw or timed out. */
+/** exit code + trimmed output of a bounded exec; null when it threw or timed out. */
 async function railExec(
 	exec: RailExec,
 	cmd: string,
 	args: string[],
 	timeoutMs: number,
-): Promise<{ exitCode: number; stdout: string } | null> {
+): Promise<{ exitCode: number; stdout: string; stderr: string } | null> {
 	try {
 		const res = await exec(cmd, args, { timeoutMs });
-		return { exitCode: res.exitCode, stdout: (res.stdout ?? "").trim() };
+		return {
+			exitCode: res.exitCode,
+			stdout: (res.stdout ?? "").trim(),
+			stderr: (res.stderr ?? "").trim(),
+		};
 	} catch {
 		return null;
 	}
 }
 
+/** Any white space → one line, capped: a refusal names values, not a log. */
+function oneLine(raw: string, max = 200): string {
+	const text = raw.trim().replace(/\s*\n\s*/g, " / ").trim();
+	if (text === "") return "(no output)";
+	return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
+/** The eight characters someone else's command will ask for. */
+function shortSha(sha: string): string {
+	return sha.slice(0, 8);
+}
+
+/** How a probe that should have answered actually failed. */
+function failedProbe(
+	res: { exitCode: number; stdout: string; stderr: string } | null,
+): string {
+	if (res === null) return "no answer (spawn error or timeout)";
+	if (res.exitCode !== 0) {
+		return `exit ${res.exitCode}: ${oneLine(res.stderr || res.stdout)}`;
+	}
+	return "empty output";
+}
+
 /**
- * The kernel rail's verdict for `<repo>#<pr>` on THIS machine. Fail closed in
- * every direction but `allowed`: see the KERNEL RAIL block above for why each
- * "cannot tell" answer refuses.
+ * The rail's verdict for one merge, with the ONE line that says why. Every
+ * value but `allowed` refuses; the verdict names what the refusal is about,
+ * `detail` names the failed condition and its values.
  */
-export async function kernelRailVerdict(
+export interface KernelRailCheck {
+	verdict: KernelRailVerdict;
+	/** The failed condition and its values (empty when `allowed`). */
+	detail: string;
+}
+
+/**
+ * HEAD and origin/dev as the clone sees them, or why they could not be read.
+ * `afterFastForward` switches to the `--verify` spelling on purpose: `ctx.exec`
+ * is memoized per `(cmd, args, cwd)` for a whole tool call, so the identical
+ * question asked after the merge would replay the pre-merge answer.
+ */
+async function railRefs(
+	exec: RailExec,
+	clone: string,
+	afterFastForward: boolean,
+): Promise<{ head: string; dev: string } | { why: string }> {
+	const read = (ref: string) =>
+		railExec(
+			exec,
+			"git",
+			[
+				"-C",
+				clone,
+				"rev-parse",
+				...(afterFastForward ? ["--verify", ref] : [ref]),
+			],
+			LOOKUP_TIMEOUT_MS,
+		);
+	const head = await read("HEAD");
+	if (head === null || head.exitCode !== 0 || head.stdout === "") {
+		return {
+			why: `the rail clone's HEAD could not be read: ${failedProbe(head)}`,
+		};
+	}
+	const dev = await read("origin/dev");
+	if (dev === null || dev.exitCode !== 0 || dev.stdout === "") {
+		return {
+			why: `the rail clone's origin/dev could not be read: ${failedProbe(dev)}`,
+		};
+	}
+	return { head: head.stdout, dev: dev.stdout };
+}
+
+/**
+ * Why the fast-forward is NOT safe, or null when it is: the clone must be on
+ * `dev`, clean (whole tree, not just the rail file) and strictly BEHIND
+ * origin/dev — a local commit on top would need a rebase, which is never this
+ * guard's call.
+ */
+async function fastForwardBlocked(
+	exec: RailExec,
+	clone: string,
+): Promise<string | null> {
+	const branch = await railExec(
+		exec,
+		"git",
+		["-C", clone, "symbolic-ref", "-q", "--short", "HEAD"],
+		LOOKUP_TIMEOUT_MS,
+	);
+	if (branch === null) return "its branch could not be read (timeout or spawn error)";
+	if (branch.exitCode !== 0 || branch.stdout === "") {
+		return "it has no checked-out branch (detached HEAD)";
+	}
+	if (branch.stdout !== "dev") {
+		return `it is checked out on '${oneLine(branch.stdout, 40)}', not dev`;
+	}
+	const dirty = await railExec(
+		exec,
+		"git",
+		["-C", clone, "status", "--porcelain"],
+		LOOKUP_TIMEOUT_MS,
+	);
+	if (dirty === null) return "its working tree could not be read (timeout or spawn error)";
+	if (dirty.exitCode !== 0) {
+		return `its working tree could not be read: exit ${dirty.exitCode}: ${oneLine(dirty.stderr || dirty.stdout)}`;
+	}
+	if (dirty.stdout !== "") {
+		return `its working tree is not clean: ${oneLine(dirty.stdout)}`;
+	}
+	const ancestor = await railExec(
+		exec,
+		"git",
+		["-C", clone, "merge-base", "--is-ancestor", "HEAD", "origin/dev"],
+		LOOKUP_TIMEOUT_MS,
+	);
+	if (ancestor === null) return "its ancestry could not be read (timeout or spawn error)";
+	if (ancestor.exitCode !== 0) {
+		return "it is not BEHIND origin/dev (a local commit sits on top, or it diverged)";
+	}
+	return null;
+}
+
+/**
+ * The kernel rail's verdict for `<repo>#<pr>` on THIS machine, with the reason.
+ * Fail closed in every direction but `allowed`: see the KERNEL RAIL block above
+ * for why each "cannot tell" answer refuses, and for what is fast-forwarded.
+ */
+export async function kernelRailCheck(
 	exec: RailExec,
 	repo: string,
 	pr: string,
-): Promise<KernelRailVerdict> {
+): Promise<KernelRailCheck> {
 	const clone = kernelRailClone();
 	const rail = kernelRailPath();
-	if (rail === null) return "not-installed";
+	if (rail === null) {
+		return {
+			verdict: "not-installed",
+			detail: `kernel rail not installed: ${join(clone, KERNEL_RAIL)} does not exist (run pc-wt once, or clone cad0p/pc-host to ${clone} on dev)`,
+		};
+	}
 	const fetched = await railExec(
 		exec,
 		"git",
 		["-C", clone, "fetch", "-q", "origin", KERNEL_RAIL_REFSPEC],
 		KERNEL_RAIL_FETCH_TIMEOUT_MS,
 	);
-	if (fetched === null || fetched.exitCode !== 0) return "unreachable";
-	const head = await railExec(
-		exec,
-		"git",
-		["-C", clone, "rev-parse", "HEAD"],
-		LOOKUP_TIMEOUT_MS,
-	);
-	const dev = await railExec(
-		exec,
-		"git",
-		["-C", clone, "rev-parse", "origin/dev"],
-		LOOKUP_TIMEOUT_MS,
-	);
-	if (
-		head === null ||
-		dev === null ||
-		head.exitCode !== 0 ||
-		dev.exitCode !== 0 ||
-		head.stdout === "" ||
-		head.stdout !== dev.stdout
-	) {
-		return "stale";
+	if (fetched === null || fetched.exitCode !== 0) {
+		return {
+			verdict: "unreachable",
+			detail: `kernel rail fetch failed: git -C ${clone} fetch origin dev ${failedProbe(fetched)}`,
+		};
+	}
+	const refs = await railRefs(exec, clone, false);
+	if ("why" in refs) return { verdict: "stale", detail: refs.why };
+	if (refs.head !== refs.dev) {
+		// BEHIND SELF-HEALS (see the KERNEL RAIL block): fast-forward only a
+		// clean, on-`dev`, strictly-behind clone, then RE-EVALUATE on it. Every
+		// other shape refuses with the pair and the exact blocker named.
+		const pair = `HEAD ${shortSha(refs.head)}, origin/dev ${shortSha(refs.dev)}`;
+		const blocked = await fastForwardBlocked(exec, clone);
+		if (blocked !== null) {
+			return {
+				verdict: "stale",
+				detail: `rail clone is not at origin/dev (${pair}) and the fast-forward is not safe: ${blocked}`,
+			};
+		}
+		const ff = await railExec(
+			exec,
+			"git",
+			["-C", clone, "merge", "--ff-only", "origin/dev"],
+			KERNEL_RAIL_FF_TIMEOUT_MS,
+		);
+		if (ff === null) {
+			return {
+				verdict: "unreachable",
+				detail: `rail clone behind origin/dev (${pair}) but the fast-forward did not finish (timeout or spawn error)`,
+			};
+		}
+		if (ff.exitCode !== 0) {
+			return {
+				verdict: "stale",
+				detail: `rail clone behind origin/dev (${pair}) but git merge --ff-only failed: ${oneLine(ff.stderr || ff.stdout)}`,
+			};
+		}
+		const after = await railRefs(exec, clone, true);
+		if ("why" in after) {
+			return {
+				verdict: "unreachable",
+				detail: `rail clone was fast-forwarded but ${after.why}`,
+			};
+		}
+		if (after.head !== after.dev) {
+			return {
+				verdict: "stale",
+				detail: `rail clone is still not at origin/dev after the fast-forward (HEAD ${shortSha(after.head)}, origin/dev ${shortSha(after.dev)})`,
+			};
+		}
 	}
 	// HEAD == origin/dev still says nothing about the BYTES: the guard execs the
 	// working tree's file. A locally edited (or untracked) rail is not origin/dev's.
@@ -370,16 +562,44 @@ export async function kernelRailVerdict(
 		["-C", clone, "status", "--porcelain", "--", KERNEL_RAIL],
 		LOOKUP_TIMEOUT_MS,
 	);
-	if (status === null || status.exitCode !== 0 || status.stdout !== "")
-		return "stale";
+	if (status === null || status.exitCode !== 0 || status.stdout !== "") {
+		return {
+			verdict: "stale",
+			detail: `the rail file is not the committed one: ${KERNEL_RAIL} ${
+				status === null
+					? "could not be read (timeout or spawn error)"
+					: status.exitCode !== 0
+						? `could not be read: exit ${status.exitCode}: ${oneLine(status.stderr || status.stdout)}`
+						: `is modified in the rail clone: ${oneLine(status.stdout)}`
+			}`,
+		};
+	}
 	const ran = await railExec(
 		exec,
 		"bash",
 		[rail, repo, pr],
 		KERNEL_RAIL_TIMEOUT_MS,
 	);
-	if (ran === null) return "unreachable";
-	return ran.exitCode === 0 ? "allowed" : "refused";
+	if (ran === null) {
+		return {
+			verdict: "unreachable",
+			detail: `the kernel rail did not run: bash ${rail} ${repo} ${pr} timed out or failed to spawn`,
+		};
+	}
+	if (ran.exitCode === 0) return { verdict: "allowed", detail: "" };
+	return {
+		verdict: "refused",
+		detail: `kernel rail exit ${ran.exitCode}: ${oneLine(ran.stdout || ran.stderr)}`,
+	};
+}
+
+/** The rail's verdict alone, for callers that do not print the reason. */
+export async function kernelRailVerdict(
+	exec: RailExec,
+	repo: string,
+	pr: string,
+): Promise<KernelRailVerdict> {
+	return (await kernelRailCheck(exec, repo, pr)).verdict;
 }
 
 /**
@@ -750,6 +970,61 @@ async function prTargetRepo(ctx: PredicateContext): Promise<string | null> {
 	return cwdRepoName(ctx);
 }
 
+/** What `gh pr view … --json baseRefName` said, or why it said nothing. */
+type PrBaseRead =
+	| { kind: "base"; base: string }
+	| { kind: "failed"; detail: string };
+
+/**
+ * The base of PR `<selector>` in `<repo>`, read with
+ * `gh pr view <n> -R <repo> --json baseRefName`. Every failure names itself —
+ * the exit code and stderr, the unparsable payload, the missing field — because
+ * that line is the first thing a refusal prints (see REFUSAL MESSAGE). The
+ * answer is never cached: a PR retargeted to `main` must never be overtaken by
+ * a stale allow.
+ */
+async function readPrBase(
+	ctx: PredicateContext,
+	repo: string,
+	selector: string,
+): Promise<PrBaseRead> {
+	const args = ["pr", "view", selector, "-R", repo, "--json", "baseRefName"];
+	const call = `gh ${args.join(" ")}`;
+	let res: Awaited<ReturnType<PredicateContext["exec"]>>;
+	try {
+		res = await ctx.exec("gh", args, { timeoutMs: LOOKUP_TIMEOUT_MS });
+	} catch (err) {
+		const why = err instanceof Error ? err.message : String(err);
+		return {
+			kind: "failed",
+			detail: `base lookup failed: ${call} did not run: ${oneLine(why)}`,
+		};
+	}
+	if (res.exitCode !== 0) {
+		return {
+			kind: "failed",
+			detail: `base lookup failed: ${call} exited ${res.exitCode}: ${oneLine(res.stderr || res.stdout)}`,
+		};
+	}
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(res.stdout);
+	} catch {
+		return {
+			kind: "failed",
+			detail: `base lookup failed: ${call} printed unparsable JSON: ${oneLine(res.stdout)}`,
+		};
+	}
+	const base = (parsed as { baseRefName?: unknown } | null)?.baseRefName;
+	if (typeof parsed !== "object" || parsed === null || typeof base !== "string" || base === "") {
+		return {
+			kind: "failed",
+			detail: `base lookup failed: ${call} printed no baseRefName: ${oneLine(res.stdout)}`,
+		};
+	}
+	return { kind: "base", base };
+}
+
 /**
  * Is the PR this command names based on `dev` — the day-mode carve-out? The
  * route is decided first (local, cheap): a numeric selector on
@@ -768,25 +1043,8 @@ async function prBaseIsDev(ctx: PredicateContext): Promise<boolean> {
 	if (isDisableAutoOnly(ctx)) return false;
 	const repo = await prTargetRepo(ctx);
 	if (repo === null) return false;
-	const out = await tryExec(ctx, "gh", [
-		"pr",
-		"view",
-		selector,
-		"-R",
-		repo,
-		"--json",
-		"baseRefName",
-	]);
-	if (out === null) return false;
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(out);
-	} catch {
-		return false;
-	}
-	if (typeof parsed !== "object" || parsed === null) return false;
-	const base = (parsed as { baseRefName?: unknown }).baseRefName;
-	return base === "dev";
+	const read = await readPrBase(ctx, repo, selector);
+	return read.kind === "base" && read.base === "dev";
 }
 
 // ---------------------------------------------------------------------------
@@ -1014,8 +1272,78 @@ export const mergeGuardPlugin = {
 	],
 };
 
+/**
+ * The refusal's FIRST line: the ONE condition that failed, with its values —
+ * what the agent needs and the paragraph could not give (see REFUSAL MESSAGE).
+ * Null when the blocked call is a route this file cannot name, or when every
+ * day-mode condition held (something else blocked it).
+ *
+ * It re-asks exactly the probes the rule asked; `ctx.exec` is memoized per tool
+ * call, so the diagnosis is free — no second `gh`/`git` process, and the rail
+ * is never run twice.
+ */
+async function refusalCause(ctx: PredicateContext): Promise<string | null> {
+	const positionals = ctx.command.positionals();
+	if (ctx.input.basename === "git") {
+		if (positionals[0] !== "push") return null;
+		const destination = await renovateDestination(ctx);
+		if (destination === "no") return null;
+		return destination === "yes"
+			? "renovate push refused: the destination branch is under renovate/** (not a branch an agent pushes)"
+			: "renovate push refused: the destination branch could not be resolved, so it is treated as renovate/**";
+	}
+	if (ctx.input.basename !== "gh") return null;
+	if (positionals[0] === "api") {
+		const text = refText(ctx);
+		if (GRAPHQL_MERGE.test(text)) {
+			return "direct merge refused: a GraphQL merge mutation names no PR base, so no day-mode carve-out can apply (merge through tools/merge-pr.sh)";
+		}
+		if (REST_MERGE.test(text)) {
+			return "direct merge refused: the REST pulls/<n>/merge endpoint names no PR base, so no day-mode carve-out can apply (merge through tools/merge-pr.sh)";
+		}
+		if (GIT_REF_RENOVATE.test(text)) {
+			return "renovate ref write refused: git/refs/heads/renovate/** is not written by an agent";
+		}
+		return null;
+	}
+	if (positionals[0] !== "pr" || positionals[1] !== "merge") return null;
+	// The disarm merges nothing and is already allowed; it never blocks here.
+	if (isDisableAutoOnly(ctx)) return null;
+	const selector = positionals[2];
+	if (selector === undefined || !PR_NUMBER.test(selector)) {
+		return `day-mode merge refused: the selector '${selector ?? ""}' is not a PR number (a URL or a branch name cannot say what its base is; merge through tools/merge-pr.sh)`;
+	}
+	const repo = await prTargetRepo(ctx);
+	if (repo === null) {
+		return "day-mode merge refused: base lookup failed: the target repo could not be resolved (no -R/--repo, no GH_REPO on the command, and gh repo view failed at the cwd)";
+	}
+	const read = await readPrBase(ctx, repo, selector);
+	if (read.kind === "failed") return `day-mode merge refused: ${read.detail}`;
+	if (read.base !== "dev") {
+		return `day-mode merge refused: PR base is ${read.base} (only a PR based on dev is day mode; a main landing goes through tools/merge-pr.sh)`;
+	}
+	const check = await kernelRailCheck(ctx.exec, repo, selector);
+	if (check.verdict === "allowed") return null;
+	return `day-mode merge refused: ${check.detail}`;
+}
+
+/**
+ * The block reason: the diagnosis, a blank line, then the standing paragraph.
+ * A failing diagnosis must never swallow the paragraph (the engine would print
+ * its own fail-safe text instead), so it is caught here.
+ */
+async function mergeGuardReason(ctx: PredicateContext): Promise<string> {
+	let cause: string | null = null;
+	try {
+		cause = await refusalCause(ctx);
+	} catch {
+		cause = null;
+	}
+	return cause === null ? REASON : `${cause}\n\n${REASON}`;
+}
+
 const REASON =
-	"Agents do not merge directly in PRIVATE repos — merge through tools/merge-pr.sh (the sole merge path: it runs the local gate on the head, binds the merge record and performs the merge). This guard refuses gh pr merge in any form except the bare disarm gh pr merge <n> --disable-auto (alone, optionally with -R/--repo), the REST pulls/<n>/merge endpoint, the GraphQL mergePullRequest / enablePullRequestAutoMerge / mergeBranch mutations, a push to a renovate/** branch (explicit refspec, current branch or upstream), and writes to git/refs/heads/renovate/**. Public repos are not gated — merge them normally. Day mode: a gh pr merge <n> whose PR base is exactly 'dev' is allowed, flags included (the check is gh pr view <n> -R <repo> --json baseRefName, and any lookup failure keeps this refusal); a merge into main is never allowed, and a dev merge is refused while the kernel rail refuses it, OR while the rail cannot be trusted on this machine. The rail is pc-host's tools/kernel-block.sh AS origin/dev HAS IT, in ~/personal/github/pc-host-dev (an open PR labelled 'kernel' blocks every other merge, and the kernel PR itself waits for its soak — an ABI published in noble-security at once, anything else 24 h after it opened): the guard fetches origin/dev (10 s bound) and requires that clone's HEAD to be origin/dev with the rail file unmodified. So a non-zero exit, a timeout, a spawn error, a script that is NOT installed ('the kernel rail tools/kernel-block.sh is not installed: run pc-wt once, or clone cad0p/pc-host to ~/personal/github/pc-host-dev on dev'), a clone that is behind ('git -C ~/personal/github/pc-host-dev merge --ff-only origin/dev') and a fetch that cannot reach origin (offline) ALL refuse — none of them means 'no kernel PR is open', and the night pc-host primary on main is not a fallback. To see the rail's own answer: bash ~/personal/github/pc-host-dev/tools/kernel-block.sh <owner>/<repo> <n>. When the target repo's visibility cannot be resolved the guard fails closed (the repo is treated as private). The owner merges from their own terminal.";
+	"Agents do not merge directly in PRIVATE repos — merge through tools/merge-pr.sh (the sole merge path: it runs the local gate on the head, binds the merge record and performs the merge). This guard refuses gh pr merge in any form except the bare disarm gh pr merge <n> --disable-auto (alone, optionally with -R/--repo), the REST pulls/<n>/merge endpoint, the GraphQL mergePullRequest / enablePullRequestAutoMerge / mergeBranch mutations, a push to a renovate/** branch (explicit refspec, current branch or upstream), and writes to git/refs/heads/renovate/**. Public repos are not gated — merge them normally. Day mode: a gh pr merge <n> whose PR base is exactly 'dev' is allowed, flags included (the check is gh pr view <n> -R <repo> --json baseRefName, and any lookup failure keeps this refusal); a merge into main is never allowed, and a dev merge is refused while the kernel rail refuses it, OR while the rail cannot be trusted on this machine. The rail is pc-host's tools/kernel-block.sh AS origin/dev HAS IT, in ~/personal/github/pc-host-dev (an open PR labelled 'kernel' blocks every other merge, and the kernel PR itself waits for its soak — an ABI published in noble-security at once, anything else 24 h after it opened): the guard fetches origin/dev (10 s bound) and requires that clone's HEAD to be origin/dev with the rail file unmodified. So a non-zero exit, a timeout, a spawn error, a script that is NOT installed ('the kernel rail tools/kernel-block.sh is not installed: run pc-wt once, or clone cad0p/pc-host to ~/personal/github/pc-host-dev on dev'), a clone that is behind and NOT fast-forwardable in place (dirty, diverged or off dev — the guard fast-forwards a clean, on-dev clone that is only behind, itself, then re-evaluates: 'git -C ~/personal/github/pc-host-dev merge --ff-only origin/dev') and a fetch that cannot reach origin (offline) ALL refuse — none of them means 'no kernel PR is open', and the night pc-host primary on main is not a fallback. To see the rail's own answer: bash ~/personal/github/pc-host-dev/tools/kernel-block.sh <owner>/<repo> <n>. When the target repo's visibility cannot be resolved the guard fails closed (the repo is treated as private). The owner merges from their own terminal.";
 
 export const mergeGuardRules = [
 	{
@@ -1027,6 +1355,6 @@ export const mergeGuardRules = [
 			// `--help` / `--version` are introspection, not a merge.
 			not: { infoOnly: { extraFlags: ["-h"] } },
 		},
-		reason: REASON,
+		reason: mergeGuardReason,
 	},
 ];

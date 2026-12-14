@@ -104,6 +104,11 @@ interface GitState {
 	 */
 	prBase?: string | ((pr: string, repo: string) => string | undefined);
 	/**
+	 * The `gh pr view` stderr when `prBase` is unset: what a failed base
+	 * lookup prints (a refusal names it — see the refusal's first line).
+	 */
+	prBaseFails?: string;
+	/**
 	 * `gh pr view`'s `headRefName` — ./dev-main-sync.ts's exemption read, so its
 	 * absence is no longer free: a missing head is an unreadable PR, which that
 	 * rule refuses. Default: an ordinary day branch.
@@ -199,9 +204,23 @@ function host(state: GitState = {}) {
 			if (railAnswer !== null) return Promise.resolve(railAnswer);
 			// The kernel rail: `bash <rail> <owner>/<repo> <pr>`.
 			if (cmd === "bash" && args[0] === railPath) {
-				const code =
-					state.kernelRail === "allow" ? 0 : state.kernelRail === "block" ? 1 : 2;
-				return Promise.resolve({ stdout: "", stderr: "", code, killed: false });
+				// Each answer carries output, because the refusal's first line
+				// quotes it (`kernel rail exit 1: <output>`).
+				const answer =
+					state.kernelRail === "allow"
+						? { stdout: "", stderr: "", code: 0 }
+						: state.kernelRail === "block"
+							? {
+									stdout: "kernel PR #77 is open (label: kernel)\n",
+									stderr: "",
+									code: 1,
+								}
+							: {
+									stdout: "",
+									stderr: "kernel-block: cannot reach the GitHub API\n",
+									code: 2,
+								};
+				return Promise.resolve({ ...answer, killed: false });
 			}
 			if (cmd === "gh" && state.lookupFails !== true) {
 				// The named-repo probe: `gh api repos/<o>/<r> --jq .private`.
@@ -239,7 +258,14 @@ function host(state: GitState = {}) {
 					// `headRefName` is ./dev-main-sync.ts's exemption read (the sync PR).
 					return Promise.resolve(
 						base === undefined
-							? fail
+							? state.prBaseFails === undefined
+								? fail
+								: {
+										stdout: "",
+										stderr: state.prBaseFails,
+										code: 1,
+										killed: false,
+									}
 							: ok(
 									JSON.stringify({
 										baseRefName: base,
@@ -322,6 +348,20 @@ async function reasonFor(
 	}
 	const raw = result.reason ?? "";
 	return typeof raw === "string" ? raw : String(raw);
+}
+
+/**
+ * The FIRST line of the block reason's body — the diagnosis a refusal opens
+ * with (the engine's not-executed preamble and the `[steering:…]` tag precede
+ * it, and a multi-paragraph body puts the tag on its own line).
+ */
+async function firstLine(
+	command: string,
+	state: GitState = {},
+): Promise<string> {
+	const reason = await reasonFor(command, state);
+	const body = reason.replace(/^[\s\S]*?\[steering:[^\]]*\]\s*/, "");
+	return (body.split("\n")[0] ?? "").trim();
 }
 
 /** Assert the merge guard RELEASED (another rule may still fire). */
@@ -1094,14 +1134,167 @@ describe("merge guard — day mode: the kernel rail gates the dev merge", () => 
 		await blocked("gh pr merge 818 --squash", { prBase: "dev" });
 	});
 
-	it("blocks the dev merge when the clone is behind origin/dev", async () => {
-		// A stale copy is an older rail: the kernel PR opened since would be
-		// invisible, so the merge waits for the fast-forward.
-		await blocked("gh pr merge 818 --squash", {
+	it("fast-forwards a clean clone that is only behind, then allows the merge", async () => {
+		// 2026-12-14 (fix-executortest): the clone was BEHIND origin/dev, the
+		// refusal handed the fast-forward command inside one five-cause paragraph,
+		// and the agent — which had just run the rail by hand and seen exit 0 —
+		// read that as "the carve-out is broken". A clean, on-dev clone that is
+		// only behind is now updated by the guard itself and re-evaluated.
+		const h = host({
 			prBase: "dev",
 			kernelRail: "allow",
 			rail: { head: RAIL_HEAD_OLD, originDev: RAIL_HEAD },
 		});
+		await expectAllows(loadHarness({ config, host: h }), {
+			command: "gh pr merge 818 --squash",
+			cwd: CWD,
+		});
+		const git = h.execCalls
+			.filter((c) => c.cmd === "git" && c.args[0] === "-C")
+			.map((c) => c.args.join(" "));
+		assert.equal(
+			git.includes(`-C ${RAIL_CLONE} merge --ff-only origin/dev`),
+			true,
+			"the guard fast-forwards the rail clone itself",
+		);
+		// The result is PROVEN before the rail runs, with the `--verify` spelling:
+		// exec is memoized per argv for the tool call, so re-asking `rev-parse
+		// HEAD` would replay the pre-merge answer.
+		assert.equal(
+			git.includes(`-C ${RAIL_CLONE} rev-parse --verify HEAD`),
+			true,
+		);
+	});
+
+	it("does not fast-forward a clone that has local changes of its own", async () => {
+		const state: GitState = {
+			prBase: "dev",
+			kernelRail: "allow",
+			rail: {
+				head: RAIL_HEAD_OLD,
+				originDev: RAIL_HEAD,
+				worktreeDirty: " M tools/other.sh\n",
+			},
+		};
+		await blocked("gh pr merge 818 --squash", state);
+		assert.match(
+			await firstLine("gh pr merge 818 --squash", state),
+			/^day-mode merge refused: rail clone is not at origin\/dev \(HEAD \w{8}, origin\/dev \w{8}\) and the fast-forward is not safe: its working tree is not clean: M tools\/other\.sh$/,
+		);
+	});
+
+	it("does not fast-forward a clone that is not on dev", async () => {
+		const state: GitState = {
+			prBase: "dev",
+			kernelRail: "allow",
+			rail: { head: RAIL_HEAD_OLD, originDev: RAIL_HEAD, branch: "main" },
+		};
+		await blocked("gh pr merge 818 --squash", state);
+		assert.match(
+			await firstLine("gh pr merge 818 --squash", state),
+			/the fast-forward is not safe: it is checked out on 'main', not dev$/,
+		);
+	});
+
+	it("does not fast-forward a detached clone", async () => {
+		const state: GitState = {
+			prBase: "dev",
+			kernelRail: "allow",
+			rail: { head: RAIL_HEAD_OLD, originDev: RAIL_HEAD, branch: null },
+		};
+		await blocked("gh pr merge 818 --squash", state);
+		assert.match(
+			await firstLine("gh pr merge 818 --squash", state),
+			/the fast-forward is not safe: it has no checked-out branch \(detached HEAD\)$/,
+		);
+	});
+
+	it("does not fast-forward a diverged clone (a rebase is never this guard's call)", async () => {
+		const state: GitState = {
+			prBase: "dev",
+			kernelRail: "allow",
+			rail: { head: RAIL_HEAD_OLD, originDev: RAIL_HEAD, diverged: true },
+		};
+		await blocked("gh pr merge 818 --squash", state);
+		assert.match(
+			await firstLine("gh pr merge 818 --squash", state),
+			/the fast-forward is not safe: it is not BEHIND origin\/dev/,
+		);
+	});
+
+	it("names a fast-forward the clone itself refuses, with both shas", async () => {
+		const state: GitState = {
+			prBase: "dev",
+			kernelRail: "allow",
+			rail: {
+				head: RAIL_HEAD_OLD,
+				originDev: RAIL_HEAD,
+				ffFails: "fatal: Not possible to fast-forward, aborting.\n",
+			},
+		};
+		await blocked("gh pr merge 818 --squash", state);
+		assert.match(
+			await firstLine("gh pr merge 818 --squash", state),
+			/^day-mode merge refused: rail clone behind origin\/dev \(HEAD 22222222, origin\/dev 11111111\) but git merge --ff-only failed: fatal: Not possible to fast-forward/,
+		);
+	});
+
+	it("opens every refusal with ONE line naming the failed condition and its values", async () => {
+		// The five causes used to arrive as a single paragraph. Each now leads
+		// with the condition that failed, so an agent can tell them apart.
+		assert.match(
+			await firstLine("gh pr merge 818 --squash", {
+				prBase: "main",
+				kernelRail: "allow",
+			}),
+			/^day-mode merge refused: PR base is main \(only a PR based on dev is day mode/,
+		);
+		assert.match(
+			await firstLine("gh pr merge 818 --squash", {
+				prBaseFails: "gh: Not logged in to github.com\n",
+			}),
+			/^day-mode merge refused: base lookup failed: gh pr view 818 -R cad0p\/pc-host --json baseRefName exited 1: gh: Not logged in to github.com$/,
+		);
+		assert.match(
+			await firstLine("gh pr merge 818 --squash", { prBase: "dev" }),
+			/^day-mode merge refused: kernel rail not installed: .*\/pc-host-dev\/tools\/kernel-block\.sh does not exist \(run pc-wt once/,
+		);
+		assert.match(
+			await firstLine("gh pr merge 818 --squash", {
+				prBase: "dev",
+				kernelRail: "allow",
+				rail: { fetchFails: true },
+			}),
+			/^day-mode merge refused: kernel rail fetch failed: git -C .*\/pc-host-dev fetch origin dev exit 1: /,
+		);
+		assert.match(
+			await firstLine("gh pr merge 818 --squash", {
+				prBase: "dev",
+				kernelRail: "allow",
+				rail: { dirty: true },
+			}),
+			/^day-mode merge refused: the rail file is not the committed one: tools\/kernel-block\.sh is modified in the rail clone: M tools\/kernel-block\.sh$/,
+		);
+		assert.match(
+			await firstLine("gh pr merge 818 --squash", {
+				prBase: "dev",
+				kernelRail: "block",
+			}),
+			/^day-mode merge refused: kernel rail exit 1: kernel PR #77 is open/,
+		);
+		assert.match(
+			await firstLine("gh pr merge 818 --squash", {
+				prBase: "dev",
+				kernelRail: "error",
+			}),
+			/^day-mode merge refused: kernel rail exit 2: kernel-block: cannot reach the GitHub API$/,
+		);
+	});
+
+	it("keeps the standing paragraph after the diagnosis line", async () => {
+		const reason = await reasonFor("gh pr merge 818 --squash", { prBase: "main" });
+		assert.match(reason, /^day-mode merge refused: PR base is main/m);
+		assert.match(reason, /\n\n[\s\S]*merge through tools\/merge-pr\.sh/);
 	});
 
 	it("blocks the dev merge when the fetch fails (offline)", async () => {
