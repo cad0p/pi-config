@@ -258,6 +258,10 @@ import { kernelModuleCarryRules } from "./kernel-module-carry-guard.ts";
 import { browserWindowGuardPlugin, browserWindowRules } from "./browser-window-guard.ts";
 import { dayPrBaseGuardPlugin, dayPrBaseRules } from "./day-pr-base-guard.ts";
 import { liveHostLiteralRules } from "./live-host-literal-guard.ts";
+import {
+	markdownShellWriteGuardPlugin,
+	markdownShellWriteRules,
+} from "./markdown-shell-write-guard.ts";
 // Owner rule (night-mode guide step 2, restated 2026-12-10): "dev must always
 // contain main". A merge into a piercloud repo's dev is refused while
 // origin/main is not an ancestor of origin/dev, with the sync PR named as the
@@ -575,12 +579,19 @@ export default defineConfig({
 		// tool actually returned, per path (pi-steering #139 bought the
 		// type budget this plugin entry needs).
 		truncationGuardPlugin,
+		// A markdown document written through a shell string: bash runs its
+		// backtick code spans as command substitutions (./markdown-shell-write-guard.ts).
+		markdownShellWriteGuardPlugin,
 	],
 	rules: [
 		...mergeGuardRules,
 		// No hardcoded pc-host destination or default: the host piercloud runs on is
 		// named once, in pc-host's ansible/live-host.tsv (./live-host-literal-guard.ts).
 		...liveHostLiteralRules,
+		// Markdown handed to bash as a shell string: the backticks an agent
+		// meant as code spans ran, and ~630 lines of a fixtures run landed in
+		// docs/known-issues.md twice (./markdown-shell-write-guard.ts).
+		...markdownShellWriteRules,
 		// The VM half of the same two rails: a merge, or a day-branch PR onto
 		// main, typed through `limactl shell` (./limactl-shell-guard.ts; its
 		// `limactl` descriptor rides on merge-guard's plugin).
