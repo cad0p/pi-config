@@ -357,10 +357,6 @@ describe("global config — shape", () => {
 			// Goldmine is one checkout shared by concurrent sessions:
 			// no autostash, and a commit names its own paths.
 			"goldmine-shared-guard",
-			// 2026-12-14: three agents' notes sat committed and unpublished —
-			// a vault write goes through gm-commit.sh or not at all
-			// (goldmine-commit-guard.ts).
-			"goldmine-commit-guard",
 			// 2026-12-14: refs/stash is the repository's stack, shared by every
 			// worktree of it (shared-stash-pop-guard.ts).
 			"shared-stash-pop-guard",

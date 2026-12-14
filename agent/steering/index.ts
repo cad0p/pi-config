@@ -211,18 +211,10 @@
 // vault's gm-commit.sh helper stays allowed (it uses commit-tree and
 // never pulls, stashes or stages). Tests:
 // ./goldmine-shared-guard.test.ts.) and
-// ./goldmine-commit-guard.ts (2026-12-14: three agents committed vault
-// notes in the checkout and NONE of them was ever published — the vault
-// has one writer, Scripts/orchestration/gm-commit.sh "<msg>" <src>:<vault
-// path>, which builds the commit on origin/main and pushes it. R
-// goldmine-commit-via-gm-commit refuses every `git commit` whose
-// effective repo is the vault — any flags, any paths, reached through
-// `git -C` or a `cd`/`bash -c` chain — and names gm-commit.sh as the
-// cure; the plumbing that writer runs (commit-tree, read-tree,
-// update-index, push) is a different subcommand and stays allowed by
-// construction. It is spread AFTER the shared-checkout rails, so a
-// pathspec-less commit still gets R2's message first. Tests:
-// ./goldmine-commit-guard.test.ts.) and
+// (One vault-commit rail only: the 2026-12-14 draft that refused EVERY
+// `git commit` in the vault was removed the same day by owner ruling — a
+// scoped `git commit -- <paths>` is allowed and R2 above is the only
+// refusal, so nothing can shadow it or duplicate its name.) and
 // ./shared-stash-pop-guard.ts (2026-12-14: a lane's bare `git stash pop`
 // in a shared worktree applied another lane's stash, because refs/stash
 // is the REPOSITORY's stack — every worktree of it shares one list and a
@@ -268,9 +260,8 @@
 // PC_MERGE_LOCAL_OK=1 escape, the fail-open states and the pinned gaps) and
 // ./secret-echo-guard.test.ts (the substitution-into-the-shell matrix, the
 // sanctioned loader, the pinned indirection gap) and
-// ./goldmine-commit-guard.test.ts (every vault-commit route, gm-commit.sh
-// and its plumbing allowed) and ./shared-stash-pop-guard.test.ts (bare and
-// foreign pops, the fail-open matrix).
+// ./shared-stash-pop-guard.test.ts (bare and foreign pops, the fail-open
+// matrix) and the vault-commit corpus R2 inherited from the removed rail.
 
 import { spawnSync } from "node:child_process";
 import { basename } from "node:path";
@@ -322,15 +313,6 @@ import {
 	goldmineSharedGuardPlugin,
 	goldmineSharedGuardRules,
 } from "./goldmine-shared-guard.ts";
-// 2026-12-14: a vault write never goes through a local `git commit` — three
-// agents committed their notes in the checkout and none of them was ever
-// published; the vault's writer is Scripts/orchestration/gm-commit.sh
-// (commit-tree straight onto origin/main), which this rail leaves alone
-// (./goldmine-commit-guard.ts).
-import {
-	goldmineCommitGuardPlugin,
-	goldmineCommitGuardRules,
-} from "./goldmine-commit-guard.ts";
 // 2026-12-14: refs/stash is the REPOSITORY's stack, shared by every worktree
 // of it — a bare `git stash pop` applies whatever is on top, and a pop of an
 // entry taken on another branch applies that lane's work here
@@ -489,7 +471,6 @@ const baseConfig = defineConfig({
 		gitIdentityGuardPlugin,
 		rmRelativeGuardPlugin,
 		goldmineSharedGuardPlugin,
-		goldmineCommitGuardPlugin,
 		sharedStashPopGuardPlugin,
 		secretEchoGuardPlugin,
 		secretFileReadGuardPlugin,
@@ -582,8 +563,10 @@ const baseConfig = defineConfig({
 		...goldmineSharedGuardRules,
 		// AFTER the vault's own rails (first-wins): R2 speaks for a
 		// pathspec-less commit, this one for the scoped commit R2 allows —
-		// the vault writes through gm-commit.sh or not at all.
-		...goldmineCommitGuardRules,
+		// Owner ruling 2026-12-14: ONE vault-commit rail — R2 above. A scoped
+		// `git commit -- <paths>` in the vault is allowed; only a
+		// pathspec-less one is refused, so no second rule can shadow R2 or
+		// duplicate its name.
 		// refs/stash is the repository's, not the worktree's.
 		...sharedStashPopGuardRules,
 		// BEFORE the print rail (first-wins): when the file's bytes are being
