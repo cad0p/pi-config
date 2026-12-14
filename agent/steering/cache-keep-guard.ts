@@ -30,8 +30,9 @@
  *   B. 'go clean' carrying -cache, -modcache or -testcache: the Go build,
  *      module and test caches, all three of which a build reads.
  *   C. a recursive 'rm' (or a 'find' that -delete/-exec's) on a protected
- *      build-cache root: ~/.cache/go-build, ~/go/pkg/mod, ~/.cache/piercloud,
- *      ~/.local/share/piercloud/releases*, any '.local/cut-cache*', the vulndb
+ *      build-cache root: ~/.cache/go-build, ~/go/pkg/mod, ~/.cache/pc (and the
+ *      ~/.cache/piercloud a machine that built before 2026-12-14 still has),
+ *      ~/.local/share/pc/releases*, any '.local/cut-cache*', the vulndb
  *      state root (pc-host tools/vulndb-fetch.sh, ~/.local/state/pc-ci/vulndb),
  *      and the docker/podman storage roots (/var/lib/docker,
  *      /var/lib/containers, /data/docker-rootless, ~/.local/share/docker,
@@ -203,7 +204,13 @@ export function goCleanWipesCache(words: readonly string[]): boolean {
 export const HOME_CACHE_ROOTS: readonly string[] = [
 	".cache/go-build",
 	"go/pkg/mod",
+	// The release cuts' cache and release store. Named pc since the 2026-12-14 rename; the
+	// piercloud/ spelling is the same two roots on a machine that has not been migrated, and it
+	// holds byoh-dev-key, so both are protected (the rule is what a machine has, not what it
+	// should have).
+	".cache/pc",
 	".cache/piercloud",
+	".local/share/pc/releases*",
 	".local/share/piercloud/releases*",
 	".local/state/pc-ci/vulndb",
 	".local/share/docker",
@@ -411,7 +418,7 @@ const GO_CLEAN_REASON =
 	FREE_ELSEWHERE;
 
 const ROOT_REASON =
-	"That path is a build cache, not scratch: ~/.cache/go-build and ~/go/pkg/mod (Go), ~/.cache/piercloud and ~/.local/share/piercloud/releases* (release cuts), .local/cut-cache* (cut scratch), ~/.local/state/pc-ci/vulndb (the generation a gate reads, tools/vulndb-fetch.sh), and the docker/podman storage roots (~/.local/share/docker, ~/.local/share/containers, /var/lib/docker, /var/lib/containers, /data/docker-rootless). Removing one means the next build recreates it from nothing. " +
+	"That path is a build cache, not scratch: ~/.cache/go-build and ~/go/pkg/mod (Go), ~/.cache/pc and ~/.local/share/pc/releases* (release cuts; ~/.cache/piercloud is the same roots on a machine that built before 2026-12-14, with byoh-dev-key in it), .local/cut-cache* (cut scratch), ~/.local/state/pc-ci/vulndb (the generation a gate reads, tools/vulndb-fetch.sh), and the docker/podman storage roots (~/.local/share/docker, ~/.local/share/containers, /var/lib/docker, /var/lib/containers, /data/docker-rootless). Removing one means the next build recreates it from nothing. " +
 	FREE_ELSEWHERE;
 
 export const cacheKeepGuardRules = [
