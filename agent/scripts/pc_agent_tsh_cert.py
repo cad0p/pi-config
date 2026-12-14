@@ -134,8 +134,16 @@ def sign(challenge_b64, rp_id, verbose):
     origin = "https://" + rp_id
     url = origin + "/web/login"
     log = (lambda m: sys.stderr.write("pc-agent-tsh-login: " + m + NL)) if verbose else (lambda m: None)
+    # No reuse: a ceremony is answered by the page script against ITS OWN origin
+    # (soft-authenticator.js resolveRpId refuses an rpId that is not location.hostname), and a
+    # ceremony needs no session - it is one bare credentials.get. Reusing "any allowed tab" is what
+    # broke the login for an alias whose door was not already open: measured 2026-12-14 on the
+    # shared :9333, where a leftover console.piercloud.net tab was picked for
+    # teleport.test.piercloud.net and the ceremony threw "SecurityError: rpId ... is not this
+    # origin". So this always opens its own tab on the exact origin (and closes it after).
+    allow = tuple(sorted(set(sa.DEFAULT_ALLOW) | {origin}))
     try:
-        auth = sa.Authenticator(url, sa.DEFAULT_ALLOW, reuse=True, activate=False, hold=False, log=log)
+        auth = sa.Authenticator(url, allow, reuse=False, activate=False, hold=False, log=log)
     except SystemExit:
         raise
     except Exception as e:
