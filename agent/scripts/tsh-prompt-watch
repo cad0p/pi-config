@@ -13,7 +13,7 @@
 # tsh (ssh's ProxyCommand, an agent's shell, a tool script).
 #
 # Installed at ~/.local/bin/tsh-prompt-watch (a symlink to this file) and
-# run as a user LaunchAgent (net.piercloud.tsh-prompt-watch), so it
+# run as a user LaunchAgent (net.pc.tsh-prompt-watch), so it
 # starts at login and restarts if it dies. 'log stream' with a single process
 # predicate is the cheap form of this: no polling, no file scan, one
 # long-lived reader that the kernel feeds.

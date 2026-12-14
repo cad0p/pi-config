@@ -74,7 +74,7 @@ class Door:
 # ------------------------------------------------------------------ soft authenticator
 
 SOFT_AUTHN_CANDIDATES = (
-    "$HOME/.piercloud/soft-authn",
+    "$HOME/.pc/soft-authn",
     "$HOME/.local/share/pc-dev/pc-host/tools/verification-browser",
     "$HOME/personal/github/pc-host-dev/tools/verification-browser",
     "$HOME/open-source/github/pc-host/tools/verification-browser",

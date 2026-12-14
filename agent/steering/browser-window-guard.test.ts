@@ -11,7 +11,7 @@ describe("browser-window-guard", () => {
 		"setsid nohup /usr/lib/chromium/chromium --remote-debugging-port=9333 about:blank",
 		"DISPLAY=:0 google-chrome https://example.com",
 		"xdg-open https://console.scaleway.com",
-		"piercloud-browser",
+		"pc-browser",
 		"firefox https://example.com",
 	]) {
 		it(`blocks: ${command}`, async () => {
@@ -20,7 +20,7 @@ describe("browser-window-guard", () => {
 	}
 	for (const command of [
 		// The shared port with the shared profile: the instance every lane reuses.
-		"/opt/helium-browser-bin/helium --headless=new --ozone-platform=headless --user-data-dir=$HOME/.piercloud/verification-browser/helium-profile --remote-debugging-port=9333 about:blank",
+		"/opt/helium-browser-bin/helium --headless=new --ozone-platform=headless --user-data-dir=$HOME/.pc/verification-browser/helium-profile --remote-debugging-port=9333 about:blank",
 		"/opt/helium-browser-bin/helium --headless=new --user-data-dir=/data/tmp/helium-trust-profile --remote-debugging-port=9333 about:blank",
 		// A lane's own profile on its own allocated port (pc-host #2441): allowed.
 		"/opt/helium-browser-bin/helium --headless=new --user-data-dir=/data/tmp/lane-profile --remote-debugging-port=9336 about:blank",
@@ -56,7 +56,7 @@ describe("browser-window-guard", () => {
 		});
 	}
 	for (const command of [
-		"/Applications/Helium.app/Contents/MacOS/Helium --headless=new --user-data-dir=$HOME/.piercloud/verification-browser/helium-profile --remote-debugging-port=9333 about:blank",
+		"/Applications/Helium.app/Contents/MacOS/Helium --headless=new --user-data-dir=$HOME/.pc/verification-browser/helium-profile --remote-debugging-port=9333 about:blank",
 		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --headless=new --dump-dom about:blank",
 	]) {
 		it(`allows a headless app bundle: ${command}`, async () => {
@@ -103,7 +103,7 @@ describe("browser-window-guard", () => {
 	}
 	for (const command of [
 		'ls "$HOME/Library/Application Support"',
-		"cat $HOME/.piercloud/verification-browser/helium-profile/Preferences",
+		"cat $HOME/.pc/verification-browser/helium-profile/Preferences",
 		'ls "$HOME/Library/Application Support/Google"',
 	]) {
 		it(`allows a read outside the browser profiles: ${command}`, async () => {
@@ -123,7 +123,7 @@ describe("browser-window-guard", () => {
 		},
 		{
 			path: "/tmp/helium-driver.sh",
-			content: "exec /Applications/Helium.app/Contents/MacOS/Helium --user-data-dir=$HOME/.piercloud/verification-browser/helium-profile\n",
+			content: "exec /Applications/Helium.app/Contents/MacOS/Helium --user-data-dir=$HOME/.pc/verification-browser/helium-profile\n",
 		},
 	]) {
 		it(`blocks writing a driver: ${write.path}`, async () => {
@@ -142,7 +142,7 @@ describe("browser-window-guard", () => {
 		await expectAllows(harness, {
 			write: {
 				path: "/tmp/probe.sh",
-				content: "exec /Applications/Helium.app/Contents/MacOS/Helium --headless=new --user-data-dir=$HOME/.piercloud/verification-browser/helium-profile about:blank\n",
+				content: "exec /Applications/Helium.app/Contents/MacOS/Helium --headless=new --user-data-dir=$HOME/.pc/verification-browser/helium-profile about:blank\n",
 			},
 		});
 	});

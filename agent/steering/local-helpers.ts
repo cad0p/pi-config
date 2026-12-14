@@ -2,10 +2,10 @@
 /**
  * The vocabulary this layer still needs after the piercloud split.
  *
- * The 2026-12-14 ruling moved every piercloud-only rule out of the global
+ * The 2026-12-14 ruling moved every pc-only rule out of the global
  * layer: the merge, lane, ops and process rails live in pc-host now, and the
  * day-mode, repo and public-safety rails in pc-tenant. Four rails STAY here
- * because they are not piercloud's — the vault's own two commit rails, the
+ * because they are not ours — the vault's own two commit rails, the
  * shared-stash rule, the machine's global git identity, and the owner's browser
  * profiles — and they were reading five generic helpers out of the files that
  * left: `parseGitCall`, `wrapperPayload`, `under`, `machineTmpRoots` and this
@@ -35,7 +35,7 @@ export const HOME: string = (() => {
 export const VAULT = join(HOME, "personal", "github", "Goldmine");
 
 /** The shared headless browser's CDP profile. */
-export const BROWSER_PROFILE = join(HOME, ".piercloud", "verification-browser", "helium-profile");
+export const BROWSER_PROFILE = join(HOME, ".pc", "agent-browser", "profile");
 
 // --- from primary-checkout-guard.ts ---
 
