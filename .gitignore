@@ -52,3 +52,6 @@ agent/pi-devin/route-miss.jsonl.1
 agent/extensions/omarchy
 agent/skills/omarchy*
 agent/peers/
+
+# provider payload trace (see agent/extensions/provider-trace.ts)
+agent/provider-trace/
