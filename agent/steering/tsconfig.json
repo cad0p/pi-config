@@ -37,6 +37,7 @@
 		"prelaunch-compat-guard.test.ts",
 		"agent-launch-gate.ts",
 		"agent-launch-gate.test.ts",
-		"truncation-guard.test.ts"
+		"truncation-guard.test.ts",
+		"markdown-shell-write-guard.test.ts"
 	]
 }
