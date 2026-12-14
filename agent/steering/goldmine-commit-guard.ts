@@ -54,8 +54,7 @@ import {
 	effectiveCwd,
 	type GoldmineBreach,
 } from "./goldmine-shared-guard.ts";
-import { parseGitCall } from "./primary-checkout-guard.ts";
-import { VAULT, under, wrapperPayload } from "./worktree-guard.ts";
+import { parseGitCall, under, VAULT, wrapperPayload } from "./local-helpers.ts";
 
 declare global {
 	interface PiSteeringPredicates {

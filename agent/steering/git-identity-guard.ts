@@ -38,7 +38,7 @@
 
 import type { PredicateShape } from "@cad0p/pi-steering";
 import { homedir } from "node:os";
-import { machineTmpRoots } from "./brief-location-guard.ts";
+import { machineTmpRoots } from "./local-helpers.ts";
 import { join } from "node:path";
 
 declare global {

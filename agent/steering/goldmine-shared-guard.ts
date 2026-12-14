@@ -75,8 +75,7 @@ import type {
 	PredicateShape,
 } from "@cad0p/pi-steering";
 import { isAbsolute, resolve } from "node:path";
-import { parseGitCall } from "./primary-checkout-guard.ts";
-import { VAULT, under, wrapperPayload } from "./worktree-guard.ts";
+import { parseGitCall, under, VAULT, wrapperPayload } from "./local-helpers.ts";
 
 declare global {
 	interface PiSteeringPredicates {

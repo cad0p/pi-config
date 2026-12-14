@@ -272,6 +272,9 @@
 // and its plumbing allowed) and ./shared-stash-pop-guard.test.ts (bare and
 // foreign pops, the fail-open matrix).
 
+import { spawnSync } from "node:child_process";
+import { basename } from "node:path";
+import { pathToFileURL } from "node:url";
 import { defineConfig } from "@cad0p/pi-steering";
 import type { PredicateShape } from "@cad0p/pi-steering";
 import gitPlugin from "@cad0p/pi-steering/plugins/git";
@@ -296,32 +299,10 @@ import { dockerCacheGuardRules } from "./docker-cache-guard.ts";
 import { cacheKeepGuardRules } from "./cache-keep-guard.ts";
 import { kernelModuleCarryRules } from "./kernel-module-carry-guard.ts";
 import { browserWindowGuardPlugin, browserWindowRules } from "./browser-window-guard.ts";
-import { dayPrBaseGuardPlugin, dayPrBaseRules } from "./day-pr-base-guard.ts";
-import { liveHostLiteralRules } from "./live-host-literal-guard.ts";
 import {
 	markdownShellWriteGuardPlugin,
 	markdownShellWriteRules,
 } from "./markdown-shell-write-guard.ts";
-// Owner rule (night-mode guide step 2, restated 2026-12-10): "dev must always
-// contain main". A merge into a piercloud repo's dev is refused while
-// origin/main is not an ancestor of origin/dev, with the sync PR named as the
-// cure — and the sync PR (day/sync-main-*) must itself be merged with
-// --merge, or the cure does not cure (./dev-main-sync.ts).
-import { devMainSyncRules } from "./dev-main-sync.ts";
-// The release rows (pc-host's ansible/releases/rows.json) are append-only: a
-// re-cut takes the next version, and a repin or a provenance edit is a
-// converge's — so a merge, a write or an edit that changes an existing row is
-// refused (./release-row-never-repin.ts; pc-host #2747 cost a ~12-minute
-// converge of the live host just to record a release).
-import { releaseRowRules } from "./release-row-never-repin.ts";
-// ONE rule for "which repos are piercloud's" (owner 2026-12-09: "extend dev
-// mode for any pc repo"): a pattern over the owner + repo name, read by the
-// day-PR base guard and by the exemption that stops the github plugin's
-// foreign -R rail from calling a pc repo foreign (./piercloud-repos.ts).
-import { piercloudReposPlugin } from "./piercloud-repos.ts";
-// Day-mode overlap: a day PR that changes files another live day item also changes is refused
-// before create and before merge (pc-host tools/pc-overlap.sh; incident 2026-12-09).
-import { overlapGuardPlugin, overlapGuardRules } from "./overlap-guard.ts";
 import { sharedTmpGuardPlugin, sharedTmpRules } from "./shared-tmp-guard.ts";
 import { refWriteGuardPlugin, refWriteGuardRules } from "./ref-write-guard.ts";
 // 2026-12-10 (third recurrence: pc-control #929, pc-tenant #1255, pc-host
@@ -333,59 +314,10 @@ import {
 	truncationGuardRules,
 } from "./truncation-guard.ts";
 import { gitIdentityGuardPlugin, gitIdentityRules } from "./git-identity-guard.ts";
-import { mergeGuardPlugin, mergeGuardRules } from "./merge-guard.ts";
-// 2026-12-10: the night gate runs inside a Lima VM on this Mac, so a merge
-// typed as `limactl shell <vm> -- gh pr merge …` must be judged by the guards
-// above, not escape them because the ref's basename is `limactl`.
-import { limactlShellRules } from "./limactl-shell-guard.ts";
-// Owner-approved two-speed workflow (2026-12-07): DAY MODE works on 'dev' in
-// a worktree (self-merged PRs, no tests/lenses/design-checks/threat-model/
-// vision/hunk/open-work ceremony); NIGHT MODE brings 'dev' into 'main'
-// through the full process, and 'main' keeps every guard unchanged. The
-// convention and the exempted rule names live in ./dev-mode.ts;
-// ./merge-guard.ts ships the merge carve-out, keyed on the PR's own base.
-import { dayModePlugin } from "./dev-mode.ts";
-// The other half of the owner's 2026-12-07 rule: a day-mode checkout runs NO
-// tests, no CI and no suites — the night pass (main) runs them. Enforced as a
-// rule, not an instruction, and the steering repo itself is exempt so this
-// config's own suite can still prove a steering change
-// (./day-mode-no-tests.ts).
-import {
-	dayModeNoTestsPlugin,
-	dayModeNoTestsRules,
-} from "./day-mode-no-tests.ts";
-import {
-	primaryCheckoutGuardPlugin,
-	primaryCheckoutRules,
-} from "./primary-checkout-guard.ts";
-import {
-	worktreeGuardPlugin,
-	worktreeGuardRules,
-} from "./worktree-guard.ts";
-import {
-	designCheckGatePlugin,
-	designCheckRules,
-} from "./design-check-gate.ts";
-// Owner ruling 2026-12-04 ("more strict rule on briefs location"): a brief
-// written outside the briefs dir is refused, wherever it is scribbled.
-import {
-	briefLocationPlugin,
-	briefLocationRules,
-} from "./brief-location-guard.ts";
-import {
-	criticalPathSlipPlugin,
-	criticalPathSlipRules,
-} from "./critical-path-slip.ts";
-import { openWorkGatePlugin, openWorkGateRules } from "./open-work-gate.ts";
-import {
-	threatModelRequiredPlugin,
-	threatModelRules,
-} from "./threat-model-required.ts";
 import {
 	rmRelativeGuardPlugin,
 	rmRelativeGuardRules,
 } from "./rm-relative-guard.ts";
-import { tshGuardPlugin, tshGuardRules } from "./tsh-guard.ts";
 import {
 	goldmineSharedGuardPlugin,
 	goldmineSharedGuardRules,
@@ -416,35 +348,14 @@ import {
 	secretEchoGuardRules,
 } from "./secret-echo-guard.ts";
 import {
-	criticalPathLabelGuardPlugin,
-	criticalPathLabelRules,
-} from "./critical-path-label-guard.ts";
-import {
 	secretFileReadGuardPlugin,
 	secretFileReadGuardRules,
 } from "./secret-file-read-guard.ts";
 import { bwCliGuardPlugin, bwCliGuardRules } from "./bw-cli-guard.ts";
 import {
-	sliceReachDescriptors,
-	sliceReachPredicates,
-	sliceReachRules,
-} from "./slice-reach-guard.ts";
-import {
-	reconcileAcceptPlugin,
-	reconcileAcceptRules,
-} from "./reconcile-accept-guard.ts";
-import {
-	queueLandNudgePlugin,
-	queueLandNudgeRules,
-} from "./queue-land-nudge.ts";
-import {
 	pnpmLockfilePlugin,
 	pnpmLockfileRules,
 } from "./pnpm-lockfile-guard.ts";
-import {
-	prelaunchCompatPlugin,
-	prelaunchCompatRules,
-} from "./prelaunch-compat-guard.ts";
 import {
 	probeScopeGuardPlugin,
 	probeScopeGuardRules,
@@ -453,25 +364,6 @@ import {
 import { commitHookGuardPlugin, commitHookRules } from "./commit-hook-guard.ts";
 // A file's frontmatter limits (limit-lines/-bytes/-line-chars, steering-check) hold on every write/edit.
 import { frontmatterLimitPlugin, frontmatterLimitRules } from "./frontmatter-limit-guard.ts";
-import {
-	unitNameGuardPlugin,
-	unitNameGuardRules,
-} from "./unit-name-guard.ts";
-// Owner rule 2026-12-04 ("ci is disposable, the harness must stay durable"): a
-// transient `systemd-run --user` service is named pc-* (or names no unit at
-// all) so the pc-.service.d / run-.service.d drop-ins demote it.
-import {
-	unitDisposableGuardPlugin,
-	unitDisposableGuardRules,
-} from "./unit-disposable-guard.ts";
-import {
-	visionReviewPlugin,
-	visionReviewRules,
-} from "./vision-review.ts";
-import {
-	syntheticLoadGuardPlugin,
-	syntheticLoadGuardRules,
-} from "./synthetic-load-guard.ts";
 // Owner approval 2026-12-05 ("test suite ok steering"): a JS test suite runs
 // under a memory-capped cgroup (pc-test), never a bare `timeout` — the
 // 2026-12-05 ~04:30Z incident left 9-10 vitest workers at ~23 GB.
@@ -483,16 +375,6 @@ import {
 	noBareCitationPlugin,
 	noBareCitationRules,
 } from "./no-bare-citation.ts";
-import {
-	hunkApprovalPlugin,
-	hunkApprovalRules,
-} from "./hunk-approval-gate.ts";
-// Owner rule inv (2026-11-29): impl/fold briefs carry a 'Source invariant:'
-// line, and lens briefs ask the reviewer to grade it (base-rules.ts).
-import {
-	sourceInvariantPlugin,
-	sourceInvariantRules,
-} from "./base-rules.ts";
 import { homedir } from "node:os";
 import { join, sep } from "node:path";
 
@@ -525,9 +407,7 @@ const AGENT_DIR = join(homedir(), ".pi");
 const agentDirPlugin = {
 	name: "agent-dir",
 	// slice-reach-guard rides here: the plugins tuple is at its limit.
-	cliDescriptors: sliceReachDescriptors,
 	predicates: {
-		...sliceReachPredicates,
 		isUnderAgentDir: (args: unknown, ctx: { cwd: string }) => {
 			if (args !== true) return false;
 			const cwd = ctx.cwd;
@@ -586,7 +466,7 @@ const agentConfigGuardPlugin = {
 	},
 };
 
-export default defineConfig({
+const baseConfig = defineConfig({
 	// Strict-at-test-time, resilient-at-runtime: `failOnWarnings: false`
 	// keeps rails live when the merger reports KNOWN-benign diagnostics
 	// (gh descriptor overload set — first-entry-wins, pinned exactly in
@@ -604,53 +484,22 @@ export default defineConfig({
 		agentConfigGuardPlugin,
 		devShmGuardPlugin,
 		browserWindowGuardPlugin,
-		dayPrBaseGuardPlugin,
-		piercloudReposPlugin,
-		overlapGuardPlugin,
 		sharedTmpGuardPlugin,
 		refWriteGuardPlugin,
 		gitIdentityGuardPlugin,
-		mergeGuardPlugin,
-		// Day mode's ceremony exemptions (the merge carve-out rides on
-		// merge-guard's own prBaseIsDev predicate).
-		dayModePlugin,
-		// Day mode runs no tests: the classifier and the steering-repo
-		// carve-out (day-mode-no-tests.ts).
-		dayModeNoTestsPlugin,
-		primaryCheckoutGuardPlugin,
-		worktreeGuardPlugin,
-		designCheckGatePlugin,
-		briefLocationPlugin,
-		criticalPathSlipPlugin,
-		openWorkGatePlugin,
-		threatModelRequiredPlugin,
 		rmRelativeGuardPlugin,
-		tshGuardPlugin,
 		goldmineSharedGuardPlugin,
 		goldmineCommitGuardPlugin,
 		sharedStashPopGuardPlugin,
 		secretEchoGuardPlugin,
-		criticalPathLabelGuardPlugin,
 		secretFileReadGuardPlugin,
 		bwCliGuardPlugin,
-		reconcileAcceptPlugin,
 		pnpmLockfilePlugin,
-		prelaunchCompatPlugin,
 		probeScopeGuardPlugin,
 		commitHookGuardPlugin,
 		frontmatterLimitPlugin,
-		// The reserved gate/land/queue unit names, and no script ExecStart
-		// (2026-11-23: pc-gate-xbx1 held every lane's CI queue; a2-four.sh
-		// hid a worktree add from the guards).
-		unitNameGuardPlugin,
-		unitDisposableGuardPlugin,
-		syntheticLoadGuardPlugin,
 		testSuiteGuardPlugin,
-		queueLandNudgePlugin,
-		visionReviewPlugin,
 		noBareCitationPlugin,
-		hunkApprovalPlugin,
-		sourceInvariantPlugin,
 		// Session state for the truncation guard's shape 2: what the read
 		// tool actually returned, per path (pi-steering #139 bought the
 		// type budget this plugin entry needs).
@@ -660,33 +509,10 @@ export default defineConfig({
 		markdownShellWriteGuardPlugin,
 	],
 	rules: [
-		...mergeGuardRules,
-		// No hardcoded pc-host destination or default: the host piercloud runs on is
-		// named once, in pc-host's ansible/live-host.tsv (./live-host-literal-guard.ts).
-		...liveHostLiteralRules,
 		// Markdown handed to bash as a shell string: the backticks an agent
 		// meant as code spans ran, and ~630 lines of a fixtures run landed in
 		// docs/known-issues.md twice (./markdown-shell-write-guard.ts).
 		...markdownShellWriteRules,
-		// The VM half of the same two rails: a merge, or a day-branch PR onto
-		// main, typed through `limactl shell` (./limactl-shell-guard.ts; its
-		// `limactl` descriptor rides on merge-guard's plugin).
-		...limactlShellRules,
-		// Owner rule 2026-12-07 (day mode): no tests, no CI, no suites on a
-		// dev/day checkout — night mode runs them. A USER rule, so it precedes
-		// test-suite-guard's plugin rule and a day-mode session reads the day
-		// -mode message for an uncapped JS suite too.
-		...dayModeNoTestsRules,
-		// pc-host #836's turn is the cheap path; the gate-plus-pair it
-		// replaces is what sessions still type (./queue-land-nudge.ts).
-		...queueLandNudgeRules,
-		// The primary-checkout guard owns the most specific message ("edit
-		// in a worktree") for the verbs the shipped no-main-commit /
-		// no-main-ref-write rails also refuse. Both are user rules, so
-		// both precede every plugin rule.
-		...primaryCheckoutRules,
-		// pc-host #764: worktrees are created by pc-wt and removed by the reap.
-		...worktreeGuardRules,
 		{
 			name: "no-agent-config-edit",
 			tool: "edit",
@@ -734,26 +560,12 @@ export default defineConfig({
 		// Patched kernel drivers go through aurora-carry, not by hand into updates/ (2026-12-11).
 		...kernelModuleCarryRules,
 		...browserWindowRules,
-		...dayPrBaseRules,
-		// dev must contain main: a merge into dev is refused while it does not,
-		// and the sync PR that fixes it must be merged with --merge.
-		...devMainSyncRules,
-		// The release rows are append-only: a re-cut takes the next version.
-		...releaseRowRules,
-		...overlapGuardRules,
 		...sharedTmpRules,
 		...refWriteGuardRules,
 		// 2026-12-10, the third repeat: a write may not commit a truncated read
 		// (pc-control #929, pc-tenant #1255, pc-host #2482).
 		...truncationGuardRules,
 		...gitIdentityRules,
-		// Owner ruling 2026-12-04: briefs live in the orchestration briefs
-		// dir only — a brief anywhere else bypasses every gate below.
-		...briefLocationRules,
-		...designCheckRules,
-		// The consumers header and the pre-launch compatibility rule: a
-		// brief may not assume an obligation nobody has (pc-tenant #228).
-		...prelaunchCompatRules,
 		// A JS test suite gets a memory-capped cgroup, never a bare
 		// `timeout` (owner approval 2026-12-05; before the older rails
 		// because the suite shape has the more specific message).
@@ -765,19 +577,6 @@ export default defineConfig({
 		...commitHookRules,
 		// Owner 2026-11-27: limits live in the file's frontmatter, enforced on modification.
 		...frontmatterLimitRules,
-		// pc-gate-/pc-land-/pc-q*/pc-preflight- names are the merge tools'
-		// (owner rule r), and a systemd-run ExecStart may not hide its work
-		// in a /data/tmp or state-dir script (2026-11-23).
-		...unitNameGuardRules,
-		// Owner 2026-12-04: a transient --user service is named pc-* so the
-		// disposable drop-ins (CPUWeight=10, OOMScoreAdjust=800) apply.
-		...unitDisposableGuardRules,
-		// pc-host #1273: synthetic CPU load on the shared lane fails the
-		// gates; only a cgroup-capped systemd-run unit is allowed.
-		...syntheticLoadGuardRules,
-		...criticalPathSlipRules,
-		...openWorkGateRules,
-		...threatModelRules,
 		...rmRelativeGuardRules,
 		// The vault is a shared checkout: scoped commit, no autostash.
 		...goldmineSharedGuardRules,
@@ -787,8 +586,6 @@ export default defineConfig({
 		...goldmineCommitGuardRules,
 		// refs/stash is the repository's, not the worktree's.
 		...sharedStashPopGuardRules,
-		...tshGuardRules,
-		...criticalPathLabelRules,
 		// BEFORE the print rail (first-wins): when the file's bytes are being
 		// re-executed by eval / export / set, "this loads a secret" is the
 		// accurate diagnosis and its cure is the loader — a plain print
@@ -797,24 +594,164 @@ export default defineConfig({
 		...secretEchoGuardRules,
 		...secretFileReadGuardRules,
 		...bwCliGuardRules,
-		...sliceReachRules,
-		...reconcileAcceptRules,
 		...pnpmLockfileRules,
-		// pc-host #983: the vision review is graded, not just present.
-		...visionReviewRules,
 		// Owner rule R4: a PR/issue body cites code by a commit-pinned
 		// permalink or by symbol, never a bare path:NN.
 		...noBareCitationRules,
-		// pc-host #1099's steering half (owner 2026-11-28): every lens
-		// brief asks for the Blocking-hunks line, and the round-3/5 design
-		// check rules Partial-merge. Last in the array: first-wins lets the
-		// older brief rails (header contract, vision, threat model) speak
-		// before this reminder does.
-		...hunkApprovalRules,
-		// Owner rule inv (2026-11-29): an impl/fold brief names the source
-		// of the bad state it guards and whether that source already forbids
-		// it, and a lens brief asks its reviewer to grade that line. After
-		// every older rail for the same first-wins reason.
-		...sourceInvariantRules,
 	],
 });
+
+// ---------------------------------------------------------------------------
+// THE PIERCLOUD SET — imported from the dev primaries, ONLY outside a pc repo.
+//
+// Owner ruling 2026-12-14 (pcad.it-infra decision "pc-tenant is the shared
+// PUBLIC home, pc-host the shared PRIVATE one", Amendment 2): every rule that
+// exists only for a piercloud repo left this file. The PUBLIC ones live in
+// pc-tenant's .pi/steering/plugins/piercloud-*.ts, the PRIVATE ones in pc-host's
+// .pi/steering/plugins/piercloud-private-*.ts, and pc-tenant's compose.ts is the
+// one loader for both. This layer keeps the generic and personal rails above and
+// adds the composed set below.
+//
+// WHY THIS IS CONDITIONAL. pi-steering merges the project layer and this layer,
+// and a plugin or rule name present in BOTH is a collision — a warning that
+// strict mode escalates into a throw, and a throwing config leaves the session
+// UNSTEERED. Inside a pc repo the project layer (every pc repo carries
+// pc-tenant's bootstrap.ts as .pi/steering/index.ts) already provides the set,
+// so this layer provides NONE of it. That is the whole gate.
+//
+// WHY IT STILL EXISTS AT ALL. A session launched in Goldmine, $HOME or /data/tmp
+// has no project layer for the pc repo it `cd`s into later: pi-steering reads
+// <session-cwd>/.pi/steering and does not walk up. And the private process rules
+// (brief, lens and vision gates) fire on writes into Goldmine's orchestration
+// folder, which is not a pc repo.
+//
+// FAIL CLOSED. compose never throws: it answers a broken import with the
+// piercloud-steering-unavailable rules, so a missing or dirty primary blocks
+// instead of going quiet. The one case it cannot cover is its own file being
+// unreadable, and that is the fallback below.
+const PC_TENANT_DEV =
+	process.env["PC_TENANT_DEV_DIR"] ?? join(homedir(), "personal", "github", "pc-tenant-dev");
+const PC_HOST_DEV =
+	process.env["PC_HOST_DEV_DIR"] ?? join(homedir(), "personal", "github", "pc-host-dev");
+
+/**
+ * piercloud's repo-name rule, as a literal. The authoritative one is pc-tenant's
+ * `plugins/piercloud-repos.ts` (`PIERCLOUD_REPO_NAME`), read below when it can
+ * be; this copy covers the moment before that import, and it is the ONE
+ * tolerated duplicate in this file — the same shape the bootstrap keeps.
+ */
+const PIERCLOUD_REPO_NAME_FALLBACK = /^(?:pc-.+|pcad\.it-infra|terraform-piercloud-.+)$/i;
+
+/** One `git -C <cwd> <args>` line, or null when git says nothing. */
+function gitLine(cwd: string, args: string[]): string | null {
+	try {
+		const out = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", timeout: 5000 });
+		if (out.status !== 0) return null;
+		const line = (out.stdout ?? "").trim();
+		return line === "" ? null : line;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Is this session's cwd inside a piercloud repo? Answered from the git origin
+ * first — a worktree is named `<repo>-<slug>`, so the folder name alone would
+ * miss it — then from the top-level folder name.
+ *
+ * @param cwd the session's working directory
+ * @param repoName the repo-name pattern
+ * @returns true when the repo, or the folder, is piercloud's
+ */
+function inPiercloudRepo(cwd: string, repoName: RegExp): boolean {
+	const origin = gitLine(cwd, ["config", "--get", "remote.origin.url"]);
+	if (origin !== null) {
+		const match = /[:/]([^/:]+)\/([^/]+?)(?:\.git)?$/.exec(origin);
+		if (match !== null && repoName.test(match[2] ?? "")) return true;
+	}
+	const top = gitLine(cwd, ["rev-parse", "--show-toplevel"]) ?? cwd;
+	return repoName.test(basename(top));
+}
+
+/** What the composed layer contributes. */
+interface PiercloudLayer {
+	plugins: readonly unknown[];
+	rules: readonly unknown[];
+}
+
+/**
+ * Refuse everything a compose failure would have guarded: write and edit for
+ * every target, bash for the usual suspects. A rule cannot match every bash
+ * invocation (the engine routes bash rules by basename), so an exotic binary can
+ * still run — but nothing can be CHANGED, which is the part that matters.
+ *
+ * @param why what failed, in the agent's words
+ * @returns the three fail-closed rules
+ */
+function unavailableRules(why: string): readonly unknown[] {
+	const reason =
+		"the piercloud steering set did not load, so every piercloud rail is MISSING. " +
+		"Run git -C ~/personal/github/pc-tenant-dev pull --ff-only and " +
+		"git -C ~/personal/github/pc-host-dev pull --ff-only, then restart pi " +
+		"(" + why + ")";
+	return [
+		{ name: "piercloud-steering-unavailable", tool: "write", pattern: /.*/, reason },
+		{ name: "piercloud-steering-unavailable-edit", tool: "edit", pattern: /.*/, reason },
+		{
+			name: "piercloud-steering-unavailable-bash",
+			tool: "bash",
+			command: ["git", "gh", "make", "go", "cargo", "npm", "pnpm", "node", "python3", "bash", "sh"],
+			reason,
+		},
+	];
+}
+
+/**
+ * The composed piercloud set, or nothing at all inside a pc repo.
+ *
+ * @returns the plugins and rules to append after this layer's own
+ */
+async function piercloudLayer(): Promise<PiercloudLayer> {
+	const cwd = process.cwd();
+	let repoName = PIERCLOUD_REPO_NAME_FALLBACK;
+	let compose: { composePiercloud: (options: unknown) => Promise<PiercloudLayer> } | null = null;
+	try {
+		compose = (await import(
+			pathToFileURL(join(PC_TENANT_DEV, ".pi", "steering", "compose.ts")).href
+		)) as typeof compose;
+		const repos = (await import(
+			pathToFileURL(
+				join(PC_TENANT_DEV, ".pi", "steering", "plugins", "piercloud-repos.ts"),
+			).href
+		)) as { PIERCLOUD_REPO_NAME?: RegExp };
+		if (repos.PIERCLOUD_REPO_NAME instanceof RegExp) repoName = repos.PIERCLOUD_REPO_NAME;
+	} catch (err) {
+		return { plugins: [], rules: unavailableRules(err instanceof Error ? err.message : String(err)) };
+	}
+	if (inPiercloudRepo(cwd, repoName)) {
+		console.info(
+			"[pi-steering] [info] piercloud steering: this repo's own .pi/steering carries " +
+				"the set, so the global layer adds none of it",
+		);
+		return { plugins: [], rules: [] };
+	}
+	try {
+		return await compose.composePiercloud({
+			publicRequired: true,
+			privateDir: join(PC_HOST_DEV, ".pi", "steering", "plugins"),
+			// OUR launcher sets PC_STEERING_PRIVATE=required (launcher-env.sh), so a
+			// missing pc-host fails CLOSED for us. A contributor never sets it.
+			privateRequired: process.env["PC_STEERING_PRIVATE"] === "required",
+		});
+	} catch (err) {
+		return { plugins: [], rules: unavailableRules(err instanceof Error ? err.message : String(err)) };
+	}
+}
+
+const piercloud = await piercloudLayer();
+
+export default {
+	...baseConfig,
+	plugins: [...(baseConfig.plugins ?? []), ...piercloud.plugins],
+	rules: [...(baseConfig.rules ?? []), ...piercloud.rules],
+};

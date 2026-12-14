@@ -53,7 +53,7 @@
 
 import type { PredicateShape } from "@cad0p/pi-steering";
 import { join } from "node:path";
-import { BROWSER_PROFILE, HOME } from "./home.ts";
+import { BROWSER_PROFILE, HOME } from "./local-helpers.ts";
 
 /** The agent browser's profile on this machine (agent-browser.sh, both OSes). */
 export const AGENT_BROWSER_PROFILE = join(HOME, ".piercloud", "agent-browser", "profile");
