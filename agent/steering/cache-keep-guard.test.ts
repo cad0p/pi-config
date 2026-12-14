@@ -339,6 +339,13 @@ describe("cache-keep-guard", () => {
 			"/home/pier/personal/github/pc-host",
 			"~/.local/state/pc-ci/other",
 			"/var/lib/dockerfoo",
+			// A glob with an EMPTY literal prefix selects no particular root:
+			// 'beforeGlob("*.jsonl")' is "" and every root starts with "".
+			// Measured 2026-12-14: 'find . -name "*.jsonl" -delete' anywhere
+			// on the box was refused as a build-cache wipe.
+			"*.jsonl",
+			"*.log",
+			"$HOME/*",
 		]) {
 			eq(isProtectedCachePath(p, HOME), false);
 		}
@@ -350,6 +357,8 @@ describe("cache-keep-guard", () => {
 			"~/.cache/go-build",
 		]);
 		eq(protectedRemovalPaths("find", ["~/.cache/go-build", "-type", "f"], HOME), []);
+		eq(protectedRemovalPaths("find", [".", "-name", "*.jsonl", "-delete"], HOME), []);
+		eq(protectedRemovalPaths("rm", ["-rf", "*.log"], HOME), []);
 		eq(protectedRemovalPaths("cp", ["-rf", "~/.cache/go-build"], HOME), []);
 	});
 });

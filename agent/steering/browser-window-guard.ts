@@ -3,9 +3,9 @@
  * Browser window guard: an agent never puts a browser window on the owner's desktop.
  *
  * Owner rule (2026-11-05, widened 2026-11-17, vault open-source/guides/piercloud-test-browser.md):
- * agents drive the shared headless Helium on CDP :9333 (profile
- * ~/.pc/verification-browser/helium-profile) or a virtual display, never a visible
- * window and never the owner's DISPLAY / WAYLAND_DISPLAY.
+ * agents drive the shared browser on CDP :9333 (since 2026-12-10 the agent browser's profile,
+ * ~/.pc/agent-browser/profile) or a virtual display, never a visible window and never the
+ * owner's DISPLAY / WAYLAND_DISPLAY.
  *
  * Incident 2026-12-08 ~09:15Z: agents looking for a Scaleway session opened browser windows
  * in front of the owner while he was working ("why is the agent not using the Helium shared
@@ -53,7 +53,7 @@
 
 import type { PredicateShape } from "@cad0p/pi-steering";
 import { join } from "node:path";
-import { BROWSER_PROFILE, HOME } from "./local-helpers.ts";
+import { HOME } from "./local-helpers.ts";
 
 /** The agent browser's profile on this machine (agent-browser.sh, both OSes). */
 export const AGENT_BROWSER_PROFILE = join(HOME, ".pc", "agent-browser", "profile");
@@ -114,8 +114,10 @@ export const SHARED_CDP_PORT = 9333;
  * predicate sees it, so the expanded form is what usually arrives.
  */
 export const SHARED_CDP_PROFILES = [
-	"$HOME/.pc/verification-browser/helium-profile",
-	BROWSER_PROFILE,
+	// The retired headless probe's profile was here until 2026-12-14. It is not a shared profile any
+	// more, because it is not a browser any more: the probe was deleted with its profile, and a
+	// launch that still names it is a launch of something that no longer exists, not the instance
+	// every lane reuses.
 	"/data/tmp/helium-trust-profile",
 	// The agent browser (2026-12-10): the profile agent-browser.sh binds to :9333 on both OSes.
 	"$HOME/.pc/agent-browser/profile",
@@ -182,8 +184,9 @@ export const MAC_BROWSER_BUNDLE_IDS: readonly string[] = [
 
 /**
  * The owner's own browser profiles. Cookies, history and saved logins live here; an agent
- * reads none of them and writes none of them (incident 2026-12-10). The shared probe profile
- * (~/.pc/verification-browser/helium-profile) is NOT one of these and is not matched.
+ * reads none of them and writes none of them (incident 2026-12-10). The agent browser's profile
+ * (~/.pc/agent-browser/profile, and its lanes' profile-<port>) is NOT one of these and is
+ * not matched: it is the machine's agent-only browser, never one of his.
  * Compared lowercased and without a trailing slash.
  */
 export const OWNER_BROWSER_PROFILE_DIRS: readonly string[] = [

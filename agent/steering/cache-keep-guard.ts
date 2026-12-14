@@ -268,7 +268,13 @@ export function isProtectedCachePath(path: string, home: string): boolean {
 	const hasGlob = globless !== p;
 	for (const root of ABSOLUTE_CACHE_ROOTS) {
 		if (underRoot(p, root)) return true;
-		if (hasGlob && root.startsWith(globless)) return true;
+		// A glob SELECTS a root only through its literal prefix. An empty
+		// prefix ('*.jsonl', '*' — beforeGlob stops at the first glob char)
+		// selects every root, which is not what the word says: measured
+		// 2026-12-14, 'find . -name "*.jsonl" -delete' anywhere on the box was
+		// refused as a cache wipe, and that false refusal is the one a cleanup
+		// agent meets first.
+		if (hasGlob && globless !== "" && root.startsWith(globless)) return true;
 	}
 	// '.local/cut-cache*' at any depth: every segment may carry it.
 	const segs = p.split("/");
@@ -284,7 +290,9 @@ export function isProtectedCachePath(path: string, home: string): boolean {
 	const relGlobless = beforeGlob(rel);
 	for (const root of HOME_CACHE_ROOTS) {
 		if (underRoot(rel, root)) return true;
-		if (relGlobless !== rel && root.startsWith(relGlobless)) return true;
+		if (relGlobless !== rel && relGlobless !== "" && root.startsWith(relGlobless)) {
+			return true;
+		}
 	}
 	return false;
 }

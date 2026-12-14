@@ -42,6 +42,12 @@ import {
 	scriptCopiesIntoModuleUpdatesPredicate,
 	writesModuleUpdatesPredicate,
 } from "./kernel-module-carry-guard.ts";
+// 2026-12-14: session transcripts are not scratch — no agent deletes, truncates
+// or moves one to free space (./sessions-guard.ts). Same element, same reason.
+import {
+	deletesSessionTranscript,
+	movesSessionTranscriptOut,
+} from "./sessions-guard.ts";
 
 declare global {
 	interface PiSteeringPredicates {
@@ -67,6 +73,9 @@ export const DEV_SHM_WRITERS = [
 	"ln",
 	"dd",
 	"truncate",
+	// Declared here for ./sessions-guard.ts (a shred rewrites a file in place);
+	// it is a writer for /dev/shm for the same reason.
+	"shred",
 	"fallocate",
 	"mktemp",
 	"unzip",
@@ -129,6 +138,9 @@ export const devShmGuardPlugin = {
 		// ./kernel-module-carry-guard.ts — patched drivers go through aurora-carry.
 		writesModuleUpdates: writesModuleUpdatesPredicate,
 		scriptCopiesIntoModuleUpdates: scriptCopiesIntoModuleUpdatesPredicate,
+		// ./sessions-guard.ts — Pier's session transcripts are not deleted for space.
+		deletesSessionTranscript,
+		movesSessionTranscriptOut,
 		touchesDevShm: (
 			args: unknown,
 			ctx: {

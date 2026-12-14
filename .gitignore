@@ -6,6 +6,8 @@ agent/umans-concurrency.json
 agent/mcp-auth.json
 
 # --- Local state / caches ---
+# runtime state (one file per named scratch entry, e.g. an auth wait)
+agent/state/
 agent/.npmrc
 agent/**/.npmrc
 *.npmrc
