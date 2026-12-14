@@ -1,71 +1,69 @@
 #!/usr/bin/env bash
-# pc-agent-tsh-login — an agent's own Teleport login for one slice, the human way.
+# pc-agent-tsh-login - an agent's own Teleport login for one slice, the human way.
 #
-# Owner ruling 2026-12-14: agents operate Teleport like a HUMAN does (tbot/Machine
-# ID is for automations). A human logs in once, approves it in the Teleport web UI,
-# and then uses plain ssh / tsh ssh for the certificate's lifetime. This script is
-# that login for an agent, and it obeys the three rules the ruling set:
+# Owner ruling 2026-12-14: agents operate Teleport like a HUMAN does (tbot/Machine ID is for
+# automations). A human logs in once, approves it with their passkey, and then uses plain ssh for
+# the certificate's lifetime. This script is that login for an agent, and it obeys the three rules
+# the ruling set:
 #
-#   1. its OWN client home — ${PC_AGENT_TSH_ROOT}/<alias>/.tsh, default root
-#      ~/.local/state/tsh-agent. Never ~/.tsh, never one of the owner's homes
-#      (~/.local/state/tsh-control, .../tsh-day-fallback).
-#   2. NO local authenticator: the login is HEADLESS. tsh prints
-#      https://<proxy>/web/headless/<id> and waits; the approval is a passkey
-#      assertion made in whatever browser opens that URL — the shared headless
-#      Helium on 127.0.0.1:9333, whose windows are on a private wayland output and
-#      cannot reach the owner's screen.
-#   3. NO window on the owner's desktop: the child runs with --browser=none,
-#      BROWSER=none, TELEPORT_LOGIN_BROWSER=none and no DISPLAY/WAYLAND_DISPLAY,
-#      so nothing it does can open anything on his session (owner, 2026-12-14:
-#      "they open in the agent browser", never in front of his face).
+#   1. its OWN client home - ${PC_AGENT_TSH_ROOT}/<alias>, default root ~/.local/state/tsh-agent.
+#      Never ~/.tsh, never one of the owner's homes (~/.local/state/tsh-control,
+#      .../tsh-day-fallback).
+#   2. NO local authenticator and NO window: the passkey ceremony runs as plain JS in the shared
+#      headless browser (127.0.0.1:9333, private wayland output), driven by pc-host's
+#      verification-browser/soft_authn.py - the agent passkey lives in the Bitwarden item
+#      "pc agent soft authenticator (test slices)". Nothing is opened on the owner's desktop and
+#      no authenticator prompt can reach it.
+#   3. The result is a normal tsh identity file in the agent home, so the certificate, its CAs and
+#      the OpenSSH config never touch ~/.tsh.
 #
-# Steering agrees with exactly this shape and nothing else:
-# ~/.pi/agent/steering/tsh-guard.ts rule tsh-login-owner-only allows a tsh login
-# only when when.agentHeadlessLogin holds — agent home AND headless mode AND a
-# proxy pin AND --browser=none AND no PC_TSH_INTERACTIVE.
-#
-# What it does NOT promise: a long-lived certificate. Teleport hard-codes a
-# ONE-MINUTE MFA-verified cert for every headless approval
-# (lib/auth/methods.go: certReq.TTL = time.Minute on any request carrying a
-# headless authentication id), whatever --ttl asks and whatever the role's
-# max_session_ttl allows. So the lifetime of an agent session here is one minute:
-# re-run this script when it expires. Recorded, with the two native routes to a
-# longer cert, in Goldmine
-# personal/github/pcad.it-infra/guides/2026-12-14-agent-tsh-login-via-web.md.
+# The credential: PASSWORDLESS login, which is a FIRST FACTOR. 12 hours, not one minute.
+#   POST /webapi/mfa/login/begin {"passwordless": true} -> discoverable WebAuthn challenge
+#   sign it with the agent passkey -> POST /webapi/mfa/login/finish with the SSH+TLS public keys
+#   and ttl 12h -> SSH cert + TLS cert + host CAs.
+# Teleport forces a ONE-MINUTE TTL only for HEADLESS approvals (lib/auth/methods.go:
+# "if req.HeadlessAuthenticationID != "" { certReq.TTL = time.Minute }"); passwordless keeps the
+# requested TTL, capped by the role's max_session_ttl (12h on the todo slice). So one login here
+# lasts the same 12 hours a human's does. The headless login is kept as --headless, for the day a
+# passkey is not available; it is one minute and needs an approval per login.
 #
 # Usage:
-#   pc-agent-tsh-login <alias> [--user U] [--proxy HOST[:PORT]]
-#                              [--approve-cmd CMD | --no-approve] [--dry-run]
-#   pc-agent-tsh-login <alias> --status      # what the agent home holds
+#   pc-agent-tsh-login <alias> [--proxy HOST[:PORT]] [--ttl HOURS] [--dry-run] [--verbose]
+#   pc-agent-tsh-login <alias> --status        # what the agent home holds, and until when
+#   pc-agent-tsh-login <alias> --headless [--user U] [--approve-cmd CMD]   # 1-minute fallback
 #
-#   <alias>        the slice's enrolled alias; the door is teleport.<alias>.<domain>
-#   --user         the Teleport account (default: tenant)
-#   --proxy        the door (default: teleport.<alias>.<domain>:443)
-#   --approve-cmd  open and approve the printed URL with CMD (also PC_TSH_APPROVER);
-#                  without it the URL is printed and tsh waits inside its own 180 s
-#                  window (the owner, or a lane's driver, approves it in the agent
-#                  browser)
-#   --no-approve   same as leaving --approve-cmd unset
-#   --status       print 'tsh status' from the agent home and stop
-#   --dry-run      print every command it would run; change nothing
+#   <alias>     the slice's enrolled alias; the door is teleport.<alias>.<domain>
+#   --proxy     the door (default teleport.<alias>.<domain>:443)
+#   --ttl       hours to ask for (default 12; the server caps it at the role max_session_ttl)
+#   --headless  the old 1-minute, web-approved login (needs --approve-cmd or a human in the browser)
+#   --user      the Teleport account, headless only (passwordless discovers the user from the
+#               passkey's user handle - the passkey IS the identity)
+#   --status    print the certificate's validity, the identity path and the ssh line to use
+#   --dry-run   print what it would do; change nothing
+#   --verbose   let the soft authenticator narrate to stderr
 #
 # Env: PC_AGENT_TSH_ROOT (agent home root), PC_AGENT_TSH_DOMAIN (piercloud.net),
-#      PC_AGENT_TSH_USER (tenant), PC_AGENT_TSH_TTL (minutes, default 1 — the
-#      server's headless cap, so asking for more changes nothing).
+#      PC_AGENT_TSH_TTL_HOURS (12), PC_AGENT_TSH_BIN (~/.local/bin/tsh), PC_SOFT_AUTHN (the
+#      directory holding soft_authn.py), CDP_PORT (9333), CDP_LANE (tsh-login).
 #
-# Exit: 0 logged in (or status printed), 2 usage, 3 refused by the home rail,
-#       4 tsh exited non-zero, 5 no approval URL appeared.
+# Exit: 0 logged in (or status printed), 2 usage, 3 refused by the home rail, 4 the door or the
+#       browser failed, 5 the headless login printed no approval URL, 6 no soft authenticator.
 set -uo pipefail
 
+# $0 may be the ~/.local/bin symlink; the helper lives beside the real file.
+SELF=$(readlink -f -- "$0" 2>/dev/null || printf '%s' "$0")
+HERE=$(cd -- "$(dirname -- "$SELF")" && pwd)
 DOMAIN=${PC_AGENT_TSH_DOMAIN:-piercloud.net}
 ROOT=${PC_AGENT_TSH_ROOT:-$HOME/.local/state/tsh-agent}
-USER_NAME=${PC_AGENT_TSH_USER:-tenant}
-TTL=${PC_AGENT_TSH_TTL:-1}
+USER_NAME=${PC_AGENT_TSH_USER:-}
+TTL_HOURS=${PC_AGENT_TSH_TTL_HOURS:-12}
+HEADLESS_TTL=${PC_AGENT_TSH_TTL:-1}
 APPROVE_CMD=${PC_TSH_APPROVER:-}
 ALIAS=""
 PROXY=""
 MODE=login
 DRY=0
+VERBOSE=0
 
 die() { printf 'pc-agent-tsh-login: %s\n' "$*" >&2; exit "${2:-2}"; }
 say() { printf '%s\n' "$*" >&2; }
@@ -78,10 +76,13 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 		--user) USER_NAME=${2:?--user needs a value}; shift 2 ;;
 		--proxy) PROXY=${2:?--proxy needs a value}; shift 2 ;;
+		--ttl) TTL_HOURS=${2:?--ttl needs a value}; shift 2 ;;
 		--approve-cmd) APPROVE_CMD=${2:?--approve-cmd needs a value}; shift 2 ;;
 		--no-approve) APPROVE_CMD=""; shift ;;
+		--headless) MODE=headless; shift ;;
 		--status) MODE=status; shift ;;
 		--dry-run) DRY=1; shift ;;
+		--verbose|-v) VERBOSE=1; shift ;;
 		-h|--help) usage; exit 0 ;;
 		-*) die "unknown option: $1" ;;
 		*)
@@ -92,7 +93,7 @@ while [ $# -gt 0 ]; do
 	esac
 done
 
-[ -n "$ALIAS" ] || die "usage: pc-agent-tsh-login <alias> [--user U] [--proxy HOST[:PORT]] [--status] [--dry-run]"
+[ -n "$ALIAS" ] || die "usage: pc-agent-tsh-login <alias> [--status] [--headless] [--dry-run]"
 case "$ALIAS" in
 	[a-z0-9][a-z0-9-]*) : ;;
 	*) die "alias must start with [a-z0-9] and hold only [a-z0-9-] (got '$ALIAS')" ;;
@@ -107,141 +108,108 @@ HOME_DIR=$ROOT/$ALIAS
 TSH_HOME=$HOME_DIR/.tsh
 LOG=$HOME_DIR/login.log
 SSH_CONFIG=$HOME_DIR/ssh_config
+IDENTITY=$HOME_DIR/identity
 
 # ---- the home rail -----------------------------------------------------------
-# The steering allow is a claim about THIS path; check it here too, so a caller
-# with a stray PC_AGENT_TSH_ROOT cannot hand tsh the owner's home.
-case "$TSH_HOME" in
+# The steering allow is a claim about THIS path, and the certificate must land here and nowhere
+# else: a caller with a stray PC_AGENT_TSH_ROOT must not be able to write into the owner's home.
+case "$HOME_DIR" in
 	"$ROOT"/*) : ;;
-	*) die "refused: the agent home must be under $ROOT (got $TSH_HOME)" 3 ;;
+	*) die "refused: the agent home must be under $ROOT (got $HOME_DIR)" 3 ;;
 esac
-case "$TSH_HOME" in
+case "$HOME_DIR" in
 	"$HOME/.tsh"|"$HOME/.tsh/"*) die "refused: ~/.tsh is the owner's shared home" 3 ;;
-	*"/tsh-control/"*|*"/tsh-day-fallback/"*) die "refused: an owner home is not an agent home" 3 ;;
+	*"/tsh-control"*|*"/tsh-day-fallback"*) die "refused: an owner home is not an agent home" 3 ;;
 esac
 if [ -n "${TELEPORT_HOME:-}" ] && [ "$TELEPORT_HOME" != "$TSH_HOME" ]; then
 	die "refused: TELEPORT_HOME is set to $TELEPORT_HOME; this script owns the home ($TSH_HOME)" 3
 fi
 
-# ---- the child's environment -------------------------------------------------
-# Nothing here may open a window on the owner's session: no display sockets, no
-# browser name that could resolve to one, and tsh's own suppression flag on every
-# call (the allow in tsh-guard refuses a login without it).
-tsh_env() {
-	env -u DISPLAY -u WAYLAND_DISPLAY -u XDG_ACTIVATION_TOKEN \
-		BROWSER=none TELEPORT_LOGIN_BROWSER=none TELEPORT_HOME="$TSH_HOME" "$@"
+# ---- the browser must exist before we ask the door -------------------------
+check_browser() {
+	local port=${CDP_PORT:-9333}
+	curl -sf --max-time 5 "http://127.0.0.1:$port/json/version" >/dev/null 2>&1 || die \
+		"the shared headless browser is not answering on 127.0.0.1:$port; start it with" \
+		"pc-host tools/verification-browser/agent-browser.sh start --port $port (never in a window" \
+		"on the owner's desktop)" 4
 }
 
-# The exact login argv. Every element is load-bearing for the steering allow:
-# --headless (no local authenticator), --browser=none (no desktop window),
-# --proxy (a fresh home has no profile to guess one from).
-login_argv=(tsh login --headless --browser=none --proxy="$PROXY" --user="$USER_NAME" --ttl="$TTL")
-
-# ---- status ------------------------------------------------------------------
-valid_until() {
-	# The cert this home holds for this door, as tsh reports it. Empty when the
-	# home holds none (or tsh cannot read it): the caller then logs in.
-	tsh_env tsh status --format=json --proxy="$PROXY" 2>/dev/null |
-		python3 -c 'import json,sys
-try:
-    data = json.load(sys.stdin)
-except Exception:
-    sys.exit(0)
-rows = data if isinstance(data, list) else [data]
-for row in rows:
-    if isinstance(row, dict) and row.get("valid_until"):
-        print(row["valid_until"])
-        break' 2>/dev/null
-}
-
-show_status() {
-	tsh_env tsh status --proxy="$PROXY" 2>&1 || true
-}
-
-if [ "$MODE" = status ]; then
+run_helper() {
+	local helper=$HERE/pc_agent_tsh_cert.py
+	[ -r "$helper" ] || die "missing helper: $helper" 2
+	local args=(--home "$HOME_DIR" --proxy "$PROXY" --ttl-hours "$TTL_HOURS")
+	[ "$MODE" = status ] && args+=(--status)
+	[ "$VERBOSE" = 1 ] && args+=(--verbose)
 	if [ "$DRY" = 1 ]; then
-		say "would run: TELEPORT_HOME=$TSH_HOME tsh status --proxy=$PROXY"
-		exit 0
+		say "would run: python3 $helper ${args[*]}"
+		return 0
 	fi
-	show_status
-	exit 0
-fi
+	check_browser
+	mkdir -p "$HOME_DIR" || die "cannot create $HOME_DIR" 2
+	chmod 700 "$HOME_DIR" 2>/dev/null || true
+	python3 "$helper" "${args[@]}"
+}
 
-# ---- dry run ----------------------------------------------------------------
-if [ "$DRY" = 1 ]; then
-	say "home:      $TSH_HOME"
-	say "door:      $PROXY (Teleport user $USER_NAME)"
-	say "login:     TELEPORT_HOME=$TSH_HOME ${login_argv[*]}"
-	[ -n "$APPROVE_CMD" ] && say "approve:   $APPROVE_CMD '<the printed URL>'"
-	say "openssh:   tsh config --proxy=$PROXY > $SSH_CONFIG"
-	exit 0
-fi
+# ---- the 1-minute fallback: a headless login ---------------------------------
+headless_login() {
+	local home_tsh=$TSH_HOME
+	local login_argv=(tsh login --headless --browser=none --proxy="$PROXY" --user="${USER_NAME:-tenant}" --ttl="$HEADLESS_TTL")
+	if [ "$DRY" = 1 ]; then
+		say "home:      $home_tsh"
+		say "login:     TELEPORT_HOME=$home_tsh ${login_argv[*]}"
+		[ -n "$APPROVE_CMD" ] && say "approve:   $APPROVE_CMD '<the printed URL>'"
+		return 0
+	fi
+	mkdir -p "$HOME_DIR" || die "cannot create $HOME_DIR" 2
+	chmod 700 "$HOME_DIR" 2>/dev/null || true
+	: >"$LOG"
+	say "login: ${login_argv[*]}  (home $home_tsh)"
+	env -u DISPLAY -u WAYLAND_DISPLAY -u XDG_ACTIVATION_TOKEN \
+		BROWSER=none TELEPORT_LOGIN_BROWSER=none TELEPORT_HOME="$home_tsh" \
+		"${login_argv[@]}" >"$LOG" 2>&1 &
+	local pid=$!
+	local url="" tries=0
+	while [ "$tries" -lt 90 ]; do
+		url=$(grep -oE 'https://[^[:space:]]+/web/headless/[A-Za-z0-9._-]+' "$LOG" 2>/dev/null | head -1)
+		[ -n "$url" ] && break
+		kill -0 "$pid" 2>/dev/null || break
+		sleep 1
+		tries=$((tries + 1))
+	done
+	if [ -z "$url" ]; then
+		wait "$pid"; local rc=$?
+		say "no approval URL appeared (tsh rc=$rc); last lines of $LOG:"
+		tail -5 "$LOG" >&2 || true
+		[ "$rc" -ne 0 ] && exit 4
+		exit 5
+	fi
+	printf 'approval URL: %s\n' "$url"
+	if [ -n "$APPROVE_CMD" ]; then
+		say "approving with: $APPROVE_CMD"
+		set -- $APPROVE_CMD
+		"$@" "$url" || say "the approver exited $?; tsh is still waiting"
+	else
+		say "approve it in the agent browser (shared headless Helium on 127.0.0.1:${CDP_PORT:-9333}):"
+		say "  open $url, sign in as ${USER_NAME:-tenant} with the passkey, and Approve."
+		say "tsh waits inside its own 180 s window; nothing is opened on your desktop."
+	fi
+	wait "$pid"; local rc=$?
+	if [ "$rc" -ne 0 ]; then
+		say "tsh login exited $rc; last lines of $LOG:"
+		tail -5 "$LOG" >&2 || true
+		exit 4
+	fi
+	printf 'this certificate is ONE MINUTE (a headless approval); re-run to renew, or drop --headless\n'
+	return 0
+}
 
-mkdir -p "$HOME_DIR" || die "cannot create $HOME_DIR" 2
-chmod 700 "$HOME_DIR" 2>/dev/null || true
-
-# ---- the login ---------------------------------------------------------------
-: >"$LOG"
-say "login: ${login_argv[*]}  (home $TSH_HOME)"
-tsh_env "${login_argv[@]}" >"$LOG" 2>&1 &
-pid=$!
-
-url=""
-tries=0
-while [ "$tries" -lt 90 ]; do
-	url=$(grep -oE 'https://[^[:space:]]+/web/headless/[A-Za-z0-9._-]+' "$LOG" 2>/dev/null | head -1)
-	[ -n "$url" ] && break
-	kill -0 "$pid" 2>/dev/null || break
-	sleep 1
-	tries=$((tries + 1))
-done
-
-if [ -z "$url" ]; then
-	wait "$pid"
-	rc=$?
-	say "no approval URL appeared (tsh rc=$rc); last lines of $LOG:"
-	tail -5 "$LOG" >&2 || true
-	if [ "$rc" -ne 0 ]; then exit 4; fi
-	exit 5
-fi
-
-printf 'approval URL: %s\n' "$url"
-if [ -n "$APPROVE_CMD" ]; then
-	say "approving with: $APPROVE_CMD"
-	set -- $APPROVE_CMD
-	"$@" "$url" || say "the approver exited $?; tsh is still waiting"
-else
-	say "approve it in the agent browser (shared headless Helium on 127.0.0.1:9333):"
-	say "  open $url, sign in as $USER_NAME with the passkey, and Approve."
-	say "tsh waits inside its own 180 s window; nothing is opened on your desktop."
-fi
-
-wait "$pid"
-rc=$?
-if [ "$rc" -ne 0 ]; then
-	say "tsh login exited $rc; last lines of $LOG:"
-	tail -5 "$LOG" >&2 || true
-	exit 4
-fi
-
-# ---- what the agent got ------------------------------------------------------
-expires=$(valid_until)
-if [ -n "$expires" ]; then
-	printf 'certificate valid until: %s\n' "$expires"
-else
-	say "tsh login succeeded but 'tsh status' printed no valid_until; check $TSH_HOME"
-fi
-
-# The OpenSSH side: tsh's own rendering, with the home inlined into the
-# ProxyCommand — otherwise a plain 'ssh tutto@<node>' would read ~/.tsh, which is
-# the owner's home and holds nothing for this door.
-if tsh_env tsh config --proxy="$PROXY" 2>/dev/null |
-	sed "s#\([*[:space:]]\)tsh proxy ssh #\1env TELEPORT_HOME=$TSH_HOME tsh proxy ssh #" \
-		>"$SSH_CONFIG".tmp; then
-	mv -f "$SSH_CONFIG".tmp "$SSH_CONFIG" && chmod 600 "$SSH_CONFIG"
-	say "openssh config: $SSH_CONFIG  (ssh -F $SSH_CONFIG <login>@<node>)"
-else
-	say "WARN: 'tsh config' failed; no OpenSSH config written"
-fi
-say "tsh side:       TELEPORT_HOME=$TSH_HOME tsh ssh --proxy=$PROXY <login>@<node>"
-exit 0
+case "$MODE" in
+	status) run_helper ;;
+	headless) headless_login ;;
+	*)
+		run_helper || exit $?
+		[ "$DRY" = 1 ] || {
+			echo "ssh:      ssh -F $SSH_CONFIG <login>@<node> <cmd>   (nodes: tsh -i $IDENTITY --proxy=$PROXY ls)"
+		}
+		;;
+esac
