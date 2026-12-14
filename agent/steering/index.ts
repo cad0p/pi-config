@@ -360,6 +360,11 @@ import {
 } from "./secret-file-read-guard.ts";
 import { bwCliGuardPlugin, bwCliGuardRules } from "./bw-cli-guard.ts";
 import {
+	sliceReachDescriptors,
+	sliceReachPredicates,
+	sliceReachRules,
+} from "./slice-reach-guard.ts";
+import {
 	reconcileAcceptPlugin,
 	reconcileAcceptRules,
 } from "./reconcile-accept-guard.ts";
@@ -454,7 +459,10 @@ const AGENT_DIR = join(homedir(), ".pi");
 
 const agentDirPlugin = {
 	name: "agent-dir",
+	// slice-reach-guard rides here: the plugins tuple is at its limit.
+	cliDescriptors: sliceReachDescriptors,
 	predicates: {
+		...sliceReachPredicates,
 		isUnderAgentDir: (args: unknown, ctx: { cwd: string }) => {
 			if (args !== true) return false;
 			const cwd = ctx.cwd;
@@ -709,6 +717,7 @@ export default defineConfig({
 		...criticalPathLabelRules,
 		...secretFileReadGuardRules,
 		...bwCliGuardRules,
+		...sliceReachRules,
 		...reconcileAcceptRules,
 		...pnpmLockfileRules,
 		// pc-host #983: the vision review is graded, not just present.
