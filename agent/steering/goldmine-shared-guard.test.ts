@@ -239,22 +239,35 @@ describe("goldmine guard: the sanctioned sync and commit forms stay allowed", ()
 		await expectAllows(harness, { command: "git fetch origin main && git status --short", cwd: VAULT });
 		await expectAllows(harness, { command: "git log --oneline -5", cwd: VAULT });
 	});
-	// 2026-12-14: a scoped vault commit is no longer sanctioned — vault writes
-	// go through Scripts/orchestration/gm-commit.sh, and ./goldmine-commit-guard.ts
-	// (`goldmine-commit-via-gm-commit`) refuses every other `git commit` in the
-	// vault. R2 keeps its own half: it still speaks FIRST for a pathspec-less
-	// commit, and the shapes below are pinned in ./goldmine-commit-guard.test.ts.
-	it("hands a scoped commit to the vault-commit rail", async () => {
-		await expectBlocks(
-			harness,
-			{ command: "git commit -m \"note: alias refuse uppercase\" -- " + NOTE, cwd: VAULT },
-			{ rule: "goldmine-commit-via-gm-commit" },
-		);
-		await expectBlocks(
-			harness,
-			{ command: "git commit --only -m x personal/a.md", cwd: VAULT },
-			{ rule: "goldmine-commit-via-gm-commit" },
-		);
+	// Owner ruling 2026-12-14: ONE vault-commit rail. A scoped commit is
+	// allowed — R2 refuses only the pathspec-less shape — and the 2026-12-14
+	// draft that refused EVERY vault commit (`goldmine-commit-via-gm-commit`,
+	// ./goldmine-commit-guard.ts) was removed. These cases came from ITS test
+	// file, so the coverage survives the deletion.
+	it("allows a scoped commit in the vault", async () => {
+		await expectAllows(harness, {
+			command: "git commit -m \"note: alias refuse uppercase\" -- " + NOTE,
+			cwd: VAULT,
+		});
+	});
+	it("allows --only with a named path", async () => {
+		await expectAllows(harness, {
+			command: "git commit --only -m x personal/a.md",
+			cwd: VAULT,
+		});
+	});
+	it("allows --amend when it names its paths", async () => {
+		await expectAllows(harness, {
+			command: "git commit --amend --no-edit -- " + NOTE,
+			cwd: VAULT,
+		});
+	});
+	it("allows the sanctioned writer end to end (gm-commit.sh)", async () => {
+		await expectAllows(harness, {
+			command:
+				"bash " + VAULT + "/Scripts/orchestration/gm-commit.sh \"note: x\" /data/tmp/n.md:" + NOTE,
+			cwd: ELSEWHERE,
+		});
 	});
 	it("allows git add -- <paths> and a single named path", async () => {
 		await expectAllows(harness, { command: "git add -- " + NOTE, cwd: VAULT });
