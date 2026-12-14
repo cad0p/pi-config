@@ -290,6 +290,10 @@ import { dockerCacheGuardRules } from "./docker-cache-guard.ts";
 import { cacheKeepGuardRules } from "./cache-keep-guard.ts";
 import { kernelModuleCarryRules } from "./kernel-module-carry-guard.ts";
 import { browserWindowGuardPlugin, browserWindowRules } from "./browser-window-guard.ts";
+// Identifiers and paths say "pc", never "piercloud" (owner rule 2026-12-13,
+// restated 2026-12-14: "Can we change any piercloud reference in code like this
+// or in paths to just pc? I think I've asked this before in other occasions.").
+import { pcPrefixGuardPlugin, pcPrefixRules } from "./pc-prefix-guard.ts";
 import {
 	markdownShellWriteGuardPlugin,
 	markdownShellWriteRules,
@@ -488,12 +492,15 @@ const baseConfig = defineConfig({
 		// A markdown document written through a shell string: bash runs its
 		// backtick code spans as command substitutions (./markdown-shell-write-guard.ts).
 		markdownShellWriteGuardPlugin,
+		// The owner's naming rule as a refusal (./pc-prefix-guard.ts).
+		pcPrefixGuardPlugin,
 	],
 	rules: [
 		// Markdown handed to bash as a shell string: the backticks an agent
 		// meant as code spans ran, and ~630 lines of a fixtures run landed in
 		// docs/known-issues.md twice (./markdown-shell-write-guard.ts).
 		...markdownShellWriteRules,
+		...pcPrefixRules,
 		{
 			name: "no-agent-config-edit",
 			tool: "edit",
@@ -590,8 +597,8 @@ const baseConfig = defineConfig({
 // Owner ruling 2026-12-14 (pcad.it-infra decision "pc-tenant is the shared
 // PUBLIC home, pc-host the shared PRIVATE one", Amendment 2): every rule that
 // exists only for a piercloud repo left this file. The PUBLIC ones live in
-// pc-tenant's .pi/steering/plugins/piercloud-*.ts, the PRIVATE ones in pc-host's
-// .pi/steering/plugins/piercloud-private-*.ts, and pc-tenant's compose.ts is the
+// pc-tenant's .pi/steering/plugins/pc-*.ts, the PRIVATE ones in pc-host's
+// .pi/steering/plugins/pc-private-*.ts, and pc-tenant's compose.ts is the
 // one loader for both. This layer keeps the generic and personal rails above and
 // adds the composed set below.
 //
@@ -609,7 +616,7 @@ const baseConfig = defineConfig({
 // folder, which is not a pc repo.
 //
 // FAIL CLOSED. compose never throws: it answers a broken import with the
-// piercloud-steering-unavailable rules, so a missing or dirty primary blocks
+// pc-steering-unavailable rules, so a missing or dirty primary blocks
 // instead of going quiet. The one case it cannot cover is its own file being
 // unreadable, and that is the fallback below.
 const PC_TENANT_DEV =
@@ -619,11 +626,11 @@ const PC_HOST_DEV =
 
 /**
  * piercloud's repo-name rule, as a literal. The authoritative one is pc-tenant's
- * `plugins/piercloud-repos.ts` (`PIERCLOUD_REPO_NAME`), read below when it can
+ * `plugins/pc-repos.ts` (`PC_REPO_NAME`), read below when it can
  * be; this copy covers the moment before that import, and it is the ONE
  * tolerated duplicate in this file — the same shape the bootstrap keeps.
  */
-const PIERCLOUD_REPO_NAME_FALLBACK = /^(?:pc-.+|pcad\.it-infra|terraform-piercloud-.+)$/i;
+const PC_REPO_NAME_FALLBACK = /^(?:pc-.+|pcad\.it-infra|terraform-piercloud-.+)$/i;
 
 /** One `git -C <cwd> <args>` line, or null when git says nothing. */
 function gitLine(cwd: string, args: string[]): string | null {
@@ -646,7 +653,7 @@ function gitLine(cwd: string, args: string[]): string | null {
  * @param repoName the repo-name pattern
  * @returns true when the repo, or the folder, is piercloud's
  */
-function inPiercloudRepo(cwd: string, repoName: RegExp): boolean {
+function inPcRepo(cwd: string, repoName: RegExp): boolean {
 	const origin = gitLine(cwd, ["config", "--get", "remote.origin.url"]);
 	if (origin !== null) {
 		const match = /[:/]([^/:]+)\/([^/]+?)(?:\.git)?$/.exec(origin);
@@ -657,7 +664,7 @@ function inPiercloudRepo(cwd: string, repoName: RegExp): boolean {
 }
 
 /** What the composed layer contributes. */
-interface PiercloudLayer {
+interface PcLayer {
 	plugins: readonly unknown[];
 	rules: readonly unknown[];
 }
@@ -678,10 +685,10 @@ function unavailableRules(why: string): readonly unknown[] {
 		"git -C ~/personal/github/pc-host-dev pull --ff-only, then restart pi " +
 		"(" + why + ")";
 	return [
-		{ name: "piercloud-steering-unavailable", tool: "write", pattern: /.*/, reason },
-		{ name: "piercloud-steering-unavailable-edit", tool: "edit", pattern: /.*/, reason },
+		{ name: "pc-steering-unavailable", tool: "write", pattern: /.*/, reason },
+		{ name: "pc-steering-unavailable-edit", tool: "edit", pattern: /.*/, reason },
 		{
-			name: "piercloud-steering-unavailable-bash",
+			name: "pc-steering-unavailable-bash",
 			tool: "bash",
 			command: ["git", "gh", "make", "go", "cargo", "npm", "pnpm", "node", "python3", "bash", "sh"],
 			reason,
@@ -694,24 +701,24 @@ function unavailableRules(why: string): readonly unknown[] {
  *
  * @returns the plugins and rules to append after this layer's own
  */
-async function piercloudLayer(): Promise<PiercloudLayer> {
+async function pcLayer(): Promise<PcLayer> {
 	const cwd = process.cwd();
-	let repoName = PIERCLOUD_REPO_NAME_FALLBACK;
-	let compose: { composePiercloud: (options: unknown) => Promise<PiercloudLayer> } | null = null;
+	let repoName = PC_REPO_NAME_FALLBACK;
+	let compose: { composePiercloud: (options: unknown) => Promise<PcLayer> } | null = null;
 	try {
 		compose = (await import(
 			pathToFileURL(join(PC_TENANT_DEV, ".pi", "steering", "compose.ts")).href
 		)) as typeof compose;
 		const repos = (await import(
 			pathToFileURL(
-				join(PC_TENANT_DEV, ".pi", "steering", "plugins", "piercloud-repos.ts"),
+				join(PC_TENANT_DEV, ".pi", "steering", "plugins", "pc-repos.ts"),
 			).href
-		)) as { PIERCLOUD_REPO_NAME?: RegExp };
-		if (repos.PIERCLOUD_REPO_NAME instanceof RegExp) repoName = repos.PIERCLOUD_REPO_NAME;
+		)) as { PC_REPO_NAME?: RegExp };
+		if (repos.PC_REPO_NAME instanceof RegExp) repoName = repos.PC_REPO_NAME;
 	} catch (err) {
 		return { plugins: [], rules: unavailableRules(err instanceof Error ? err.message : String(err)) };
 	}
-	if (inPiercloudRepo(cwd, repoName)) {
+	if (inPcRepo(cwd, repoName)) {
 		console.info(
 			"[pi-steering] [info] piercloud steering: this repo's own .pi/steering carries " +
 				"the set, so the global layer adds none of it",
@@ -731,10 +738,10 @@ async function piercloudLayer(): Promise<PiercloudLayer> {
 	}
 }
 
-const piercloud = await piercloudLayer();
+const pcSet = await pcLayer();
 
 export default {
 	...baseConfig,
-	plugins: [...(baseConfig.plugins ?? []), ...piercloud.plugins],
-	rules: [...(baseConfig.rules ?? []), ...piercloud.rules],
+	plugins: [...(baseConfig.plugins ?? []), ...pcSet.plugins],
+	rules: [...(baseConfig.rules ?? []), ...pcSet.rules],
 };

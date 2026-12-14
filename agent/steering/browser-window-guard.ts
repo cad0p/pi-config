@@ -4,7 +4,7 @@
  *
  * Owner rule (2026-11-05, widened 2026-11-17, vault open-source/guides/piercloud-test-browser.md):
  * agents drive the shared headless Helium on CDP :9333 (profile
- * ~/.piercloud/verification-browser/helium-profile) or a virtual display, never a visible
+ * ~/.pc/verification-browser/helium-profile) or a virtual display, never a visible
  * window and never the owner's DISPLAY / WAYLAND_DISPLAY.
  *
  * Incident 2026-12-08 ~09:15Z: agents looking for a Scaleway session opened browser windows
@@ -23,7 +23,7 @@
  * refused the headless probe's login POST, so ":9333 must be headless" became ":9333 is the
  * AGENT BROWSER" - pc-host tools/verification-browser/agent-browser.sh, a HEADED Helium on a
  * private headless wayland output (sway WLR_BACKENDS=headless: a systemd-run unit on alarm, a
- * Docker Desktop container on the Mac), profile ~/.piercloud/agent-browser/profile. The intent is
+ * Docker Desktop container on the Mac), profile ~/.pc/agent-browser/profile. The intent is
  * unchanged: no window on the owner's screen, no focus steal, none of his profiles. What changed
  * is HOW: an agent never starts a headed browser by hand (still blocked below); it runs the
  * launcher, whose headed browser has no route to the owner's display.
@@ -39,7 +39,7 @@
  * his whole desktop unauthenticated; the launcher's `view` serves only the private output.
  *
  * Blocked: launching a browser binary without a --headless flag; xdg-open (hands a URL to the
- * owner's default browser); piercloud-browser (the headed scratchpad launcher); the macOS app
+ * owner's default browser); pc-browser (the headed scratchpad launcher); the macOS app
  * bundles, `open` and `osascript` spellings of the same act; and every command or written
  * script that would reach one of the owner's own browser profile directories.
  *
@@ -56,7 +56,7 @@ import { join } from "node:path";
 import { BROWSER_PROFILE, HOME } from "./local-helpers.ts";
 
 /** The agent browser's profile on this machine (agent-browser.sh, both OSes). */
-export const AGENT_BROWSER_PROFILE = join(HOME, ".piercloud", "agent-browser", "profile");
+export const AGENT_BROWSER_PROFILE = join(HOME, ".pc", "agent-browser", "profile");
 
 declare global {
 	interface PiSteeringPredicates {
@@ -109,16 +109,16 @@ export const SHARED_CDP_PORT = 9333;
 /**
  * The profiles that may bind the shared port. A lane with any other profile
  * takes its own port. The literal `$HOME` spelling is compared verbatim (an
- * unexpanded arg) and against this machine's home (`<home>/.piercloud/...`,
+ * unexpanded arg) and against this machine's home (`<home>/.pc/...`,
  * derived in ./home.ts): the walker expands the variable before the
  * predicate sees it, so the expanded form is what usually arrives.
  */
 export const SHARED_CDP_PROFILES = [
-	"$HOME/.piercloud/verification-browser/helium-profile",
+	"$HOME/.pc/verification-browser/helium-profile",
 	BROWSER_PROFILE,
 	"/data/tmp/helium-trust-profile",
 	// The agent browser (2026-12-10): the profile agent-browser.sh binds to :9333 on both OSes.
-	"$HOME/.piercloud/agent-browser/profile",
+	"$HOME/.pc/agent-browser/profile",
 	AGENT_BROWSER_PROFILE,
 ] as const;
 
@@ -183,7 +183,7 @@ export const MAC_BROWSER_BUNDLE_IDS: readonly string[] = [
 /**
  * The owner's own browser profiles. Cookies, history and saved logins live here; an agent
  * reads none of them and writes none of them (incident 2026-12-10). The shared probe profile
- * (~/.piercloud/verification-browser/helium-profile) is NOT one of these and is not matched.
+ * (~/.pc/verification-browser/helium-profile) is NOT one of these and is not matched.
  * Compared lowercased and without a trailing slash.
  */
 export const OWNER_BROWSER_PROFILE_DIRS: readonly string[] = [
@@ -417,7 +417,7 @@ export const browserWindowGuardPlugin = {
 		[
 			...BROWSER_BINARIES,
 			"xdg-open",
-			"piercloud-browser",
+			"pc-browser",
 			"open",
 			"osascript",
 			"agent-browser.sh",
@@ -470,15 +470,15 @@ export const browserWindowGuardPlugin = {
 };
 
 const LAUNCHER =
-	"Start the AGENT BROWSER instead: pc-host tools/verification-browser/agent-browser.sh (no-op when CDP :9333 already answers; reuse it). It is a HEADED Helium on a private headless wayland output - a systemd-run unit with MemoryMax/CPUQuota/TasksMax/RuntimeMaxSec on alarm, a Docker Desktop container with --memory/--cpus/--pids-limit on the Mac - so bot walls (Cloudflare Turnstile) see a desktop browser while nothing reaches Pier's screen or takes focus; profile ~/.piercloud/agent-browser/profile, never one of his own. Drive it with tools/verification-browser/cdp.py; sign in with the *_login.py helpers, which read username/password/TOTP from Bitwarden (~/.bw-session) and never print them. A lane that needs its own profile: agent-browser.sh --port auto (9334..9400), then CDP_PORT for the drivers. Guide: Goldmine personal/github/pcad.it-infra/guides/2026-12-10-drive-a-dashboard-with-the-agent-browser.md.";
+	"Start the AGENT BROWSER instead: pc-host tools/verification-browser/agent-browser.sh (no-op when CDP :9333 already answers; reuse it). It is a HEADED Helium on a private headless wayland output - a systemd-run unit with MemoryMax/CPUQuota/TasksMax/RuntimeMaxSec on alarm, a Docker Desktop container with --memory/--cpus/--pids-limit on the Mac - so bot walls (Cloudflare Turnstile) see a desktop browser while nothing reaches Pier's screen or takes focus; profile ~/.pc/agent-browser/profile, never one of his own. Drive it with tools/verification-browser/cdp.py; sign in with the *_login.py helpers, which read username/password/TOTP from Bitwarden (~/.bw-session) and never print them. A lane that needs its own profile: agent-browser.sh --port auto (9334..9400), then CDP_PORT for the drivers. Guide: Goldmine personal/github/pcad.it-infra/guides/2026-12-10-drive-a-dashboard-with-the-agent-browser.md.";
 
 const REASON =
 	"Never put a browser window on Pier's desktop and never start a browser by hand (owner rule 2026-11-17, incidents 2026-12-08 and 2026-12-10). " +
 	LAUNCHER +
-	" Never xdg-open, never piercloud-browser, never the owner's DISPLAY / WAYLAND_DISPLAY.";
+	" Never xdg-open, never pc-browser, never the owner's DISPLAY / WAYLAND_DISPLAY.";
 
 const REASON_SWAP =
-	"Refusing to take the shared CDP port :9333 with a profile that is not the shared one: that relaunch kills every page another lane has open on :9333 (incident 2026-12-09T01:15:34Z). :9333 is the agent browser (pc-host tools/verification-browser/agent-browser.sh, profile ~/.piercloud/agent-browser/profile). A lane with its own profile takes its own port: agent-browser.sh --port auto (9334..9400), and the drivers then read CDP_PORT.";
+	"Refusing to take the shared CDP port :9333 with a profile that is not the shared one: that relaunch kills every page another lane has open on :9333 (incident 2026-12-09T01:15:34Z). :9333 is the agent browser (pc-host tools/verification-browser/agent-browser.sh, profile ~/.pc/agent-browser/profile). A lane with its own profile takes its own port: agent-browser.sh --port auto (9334..9400), and the drivers then read CDP_PORT.";
 
 const REASON_MACOS_OPEN =
 	"`open` hands its argument to the owner's default browser (or activates an app), which puts a window on his desktop - the macOS form of xdg-open, and the 2026-12-10 incident. Never `open -a <browser>`, never `open -b <bundle id>`, never `open <url>`, never `osascript` that names a browser. " +
@@ -506,7 +506,7 @@ export const browserWindowRules = [
 	{
 		name: "no-xdg-open-or-headed-launcher",
 		tool: "bash" as const,
-		command: ["xdg-open", "piercloud-browser"],
+		command: ["xdg-open", "pc-browser"],
 		reason: REASON,
 	},
 	{

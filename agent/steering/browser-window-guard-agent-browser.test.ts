@@ -32,8 +32,8 @@ describe("browser-window-guard: the agent browser", () => {
 		"vncdo -s 127.0.0.1::5933 capture /tmp/ab.png",
 		"XDG_RUNTIME_DIR=/run/user/1001/agent-browser-9333 WAYLAND_DISPLAY=wayland-1 grim -o HEADLESS-1 /tmp/ab.png",
 		"vncviewer --help",
-		"/opt/helium-browser-bin/helium --headless=new --user-data-dir=$HOME/.piercloud/agent-browser/profile --remote-debugging-port=9333 about:blank",
-		"ls ~/.piercloud/agent-browser/profile",
+		"/opt/helium-browser-bin/helium --headless=new --user-data-dir=$HOME/.pc/agent-browser/profile --remote-debugging-port=9333 about:blank",
+		"ls ~/.pc/agent-browser/profile",
 		"ls " + CFG + "sway",
 	]) {
 		it(`allows the agent side: ${command}`, async () => {
@@ -52,7 +52,7 @@ describe("browser-window-guard: the agent browser", () => {
 		// a hand-run server: it would serve the agent's WAYLAND_DISPLAY, Pier's own desktop
 		"wayvnc 127.0.0.1 5933",
 		"WAYLAND_DISPLAY=wayland-1 wayvnc -o HEADLESS-1 0.0.0.0 5933",
-		"/opt/helium-browser-bin/helium --ozone-platform=wayland --user-data-dir=$HOME/.piercloud/agent-browser/profile --remote-debugging-port=9333 about:blank",
+		"/opt/helium-browser-bin/helium --ozone-platform=wayland --user-data-dir=$HOME/.pc/agent-browser/profile --remote-debugging-port=9333 about:blank",
 	]) {
 		it(`blocks a viewer window, a hand-run wayvnc and a headed browser by hand: ${command}`, async () => {
 			await expectBlocks(harness, { command });
