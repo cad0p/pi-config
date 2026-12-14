@@ -146,6 +146,18 @@
 // pnpm: run pnpm install --frozen-lockfile (one global store)"; the
 // effective directory comes from the walker's cwd plus npm --prefix,
 // owner call 11 / pc-website #80) and
+// ./secret-echo-guard.ts (2026-12-14: an agent ran `grep | sed
+// 's/^/export /'` over the file that holds the waitlist intake secret and
+// fed the result to `eval` — bash expanded it and every exported line,
+// PC_WAITLIST_INTAKE_SECRET included, printed into the transcript. The
+// SHAPE is refused: `eval`/`export`/`set` whose own text names a secret
+// file inside a substitution or a pipe. It is spread BEFORE
+// ./secret-file-read-guard.ts (first-wins), because "this loads a secret"
+// is the accurate diagnosis for a substitution and its cure is the loader
+// — a plain print never matches this rail, so `cat ~/.npmrc` still reads
+// the print message. Allowed by construction: the sanctioned loader
+// `(set -a; . <file>; set +a; <cmd>) >/dev/null`, and passing the file
+// PATH to the tool. Tests: ./secret-echo-guard.test.ts.) and
 // ./secret-file-read-guard.ts (a bash command that would print a known
 // secret file — ~/.npmrc, *.env/.env*, *.pem/*.key, ~/.ssh/id_*, gh/
 // aws/docker/rclone/restic credential files — into the transcript is
@@ -199,6 +211,29 @@
 // vault's gm-commit.sh helper stays allowed (it uses commit-tree and
 // never pulls, stashes or stages). Tests:
 // ./goldmine-shared-guard.test.ts.) and
+// ./goldmine-commit-guard.ts (2026-12-14: three agents committed vault
+// notes in the checkout and NONE of them was ever published — the vault
+// has one writer, Scripts/orchestration/gm-commit.sh "<msg>" <src>:<vault
+// path>, which builds the commit on origin/main and pushes it. R
+// goldmine-commit-via-gm-commit refuses every `git commit` whose
+// effective repo is the vault — any flags, any paths, reached through
+// `git -C` or a `cd`/`bash -c` chain — and names gm-commit.sh as the
+// cure; the plumbing that writer runs (commit-tree, read-tree,
+// update-index, push) is a different subcommand and stays allowed by
+// construction. It is spread AFTER the shared-checkout rails, so a
+// pathspec-less commit still gets R2's message first. Tests:
+// ./goldmine-commit-guard.test.ts.) and
+// ./shared-stash-pop-guard.ts (2026-12-14: a lane's bare `git stash pop`
+// in a shared worktree applied another lane's stash, because refs/stash
+// is the REPOSITORY's stack — every worktree of it shares one list and a
+// bare pop takes whatever is on top. R1 stash-pop-needs-explicit-ref
+// refuses `git stash pop`/`apply` with no entry named, in any checkout,
+// and teaches `git stash list` then `git stash pop stash@{N}`; R2
+// no-foreign-stash-pop refuses a named entry whose own message says another
+// branch (`WIP on <branch>:`), read through the engine's memoized
+// ctx.exec — fail-open on everything it cannot prove: an entry the list
+// does not name, a free-form message, a detached HEAD, a failing git.
+// Tests: ./shared-stash-pop-guard.test.ts.) and
 // ./hunk-approval-gate.ts (pc-host #1099's steering half, owner
 // 2026-11-28: every lens verdict carries one 'Blocking-hunks: <ids> |
 // none' line — a hunk no lens lists is approved — and the round-3/5
@@ -230,7 +265,12 @@
 // two 2026-11-23 specimens, and the pinned textual gaps) and
 // ./queue-land-nudge.test.ts
 // (the --mode local of the queue entry block/allow matrix, the
-// PC_MERGE_LOCAL_OK=1 escape, the fail-open states and the pinned gaps).
+// PC_MERGE_LOCAL_OK=1 escape, the fail-open states and the pinned gaps) and
+// ./secret-echo-guard.test.ts (the substitution-into-the-shell matrix, the
+// sanctioned loader, the pinned indirection gap) and
+// ./goldmine-commit-guard.test.ts (every vault-commit route, gm-commit.sh
+// and its plumbing allowed) and ./shared-stash-pop-guard.test.ts (bare and
+// foreign pops, the fail-open matrix).
 
 import { defineConfig } from "@cad0p/pi-steering";
 import type { PredicateShape } from "@cad0p/pi-steering";
@@ -350,6 +390,31 @@ import {
 	goldmineSharedGuardPlugin,
 	goldmineSharedGuardRules,
 } from "./goldmine-shared-guard.ts";
+// 2026-12-14: a vault write never goes through a local `git commit` — three
+// agents committed their notes in the checkout and none of them was ever
+// published; the vault's writer is Scripts/orchestration/gm-commit.sh
+// (commit-tree straight onto origin/main), which this rail leaves alone
+// (./goldmine-commit-guard.ts).
+import {
+	goldmineCommitGuardPlugin,
+	goldmineCommitGuardRules,
+} from "./goldmine-commit-guard.ts";
+// 2026-12-14: refs/stash is the REPOSITORY's stack, shared by every worktree
+// of it — a bare `git stash pop` applies whatever is on top, and a pop of an
+// entry taken on another branch applies that lane's work here
+// (./shared-stash-pop-guard.ts).
+import {
+	sharedStashPopGuardPlugin,
+	sharedStashPopGuardRules,
+} from "./shared-stash-pop-guard.ts";
+// 2026-12-14: a command that re-executes a secret FILE (`eval`, `export`,
+// `set -a` over a substitution) prints it into the transcript — a
+// `grep | sed s/^/export /` fed to eval printed PC_WAITLIST_INTAKE_SECRET
+// (./secret-echo-guard.ts).
+import {
+	secretEchoGuardPlugin,
+	secretEchoGuardRules,
+} from "./secret-echo-guard.ts";
 import {
 	criticalPathLabelGuardPlugin,
 	criticalPathLabelRules,
@@ -562,6 +627,9 @@ export default defineConfig({
 		rmRelativeGuardPlugin,
 		tshGuardPlugin,
 		goldmineSharedGuardPlugin,
+		goldmineCommitGuardPlugin,
+		sharedStashPopGuardPlugin,
+		secretEchoGuardPlugin,
 		criticalPathLabelGuardPlugin,
 		secretFileReadGuardPlugin,
 		bwCliGuardPlugin,
@@ -713,8 +781,20 @@ export default defineConfig({
 		...rmRelativeGuardRules,
 		// The vault is a shared checkout: scoped commit, no autostash.
 		...goldmineSharedGuardRules,
+		// AFTER the vault's own rails (first-wins): R2 speaks for a
+		// pathspec-less commit, this one for the scoped commit R2 allows —
+		// the vault writes through gm-commit.sh or not at all.
+		...goldmineCommitGuardRules,
+		// refs/stash is the repository's, not the worktree's.
+		...sharedStashPopGuardRules,
 		...tshGuardRules,
 		...criticalPathLabelRules,
+		// BEFORE the print rail (first-wins): when the file's bytes are being
+		// re-executed by eval / export / set, "this loads a secret" is the
+		// accurate diagnosis and its cure is the loader — a plain print
+		// (cat ~/.npmrc) never matches this rail, so the print message is
+		// still the one a printer reads.
+		...secretEchoGuardRules,
 		...secretFileReadGuardRules,
 		...bwCliGuardRules,
 		...sliceReachRules,
