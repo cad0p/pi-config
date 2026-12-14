@@ -120,6 +120,117 @@ describe("tsh-guard", () => {
 		await expectBlocks(harness, { command: "export TELEPORT_HOME=/data/tmp/x && tsh login" }, { rule: LOGIN });
 	});
 
+	// ---- rule 1 (2026-12-14): the agent headless login is the ONE allow ----
+	//
+	// Owner ruling 2026-12-14: agents operate Teleport like a human does, and
+	// a HEADLESS login is the one shape that runs no authenticator on this
+	// machine (it prints https://<proxy>/web/headless/<id> and the approval is
+	// a passkey assertion in the browser). The allow is narrow: the agents'
+	// own home AND headless mode AND a proxy pin AND no PC_TSH_INTERACTIVE.
+	// Every other combination below is still the popup.
+
+	const AGENT_ROOT = join(HOME, ".local/state/tsh-agent");
+	const AGENT_HOME = join(AGENT_ROOT, "tutto/.tsh");
+	const SLICE_PROXY = "teleport.tutto.piercloud.net:443";
+	const HEADLESS = `tsh login --headless --browser=none --proxy=${SLICE_PROXY} --user=tenant`;
+
+	it("allows the agent headless login in the agent home", async () => {
+		await expectAllows(harness, { command: `TELEPORT_HOME=${AGENT_HOME} ${HEADLESS}` });
+	});
+	it("allows it spelled with ~ in the home", async () => {
+		await expectAllows(harness, {
+			command: `TELEPORT_HOME=~/.local/state/tsh-agent/tutto/.tsh ${HEADLESS}`,
+		});
+	});
+	it("allows --auth=headless instead of --headless", async () => {
+		await expectAllows(harness, {
+			command: `TELEPORT_HOME=${AGENT_HOME} tsh login --auth=headless --browser=none --proxy=${SLICE_PROXY} --user=tenant`,
+		});
+	});
+	it("allows TELEPORT_HEADLESS=1 in the prefix", async () => {
+		await expectAllows(harness, {
+			command: `TELEPORT_HOME=${AGENT_HOME} TELEPORT_HEADLESS=1 tsh login --browser=none --proxy=${SLICE_PROXY} --user=tenant`,
+		});
+	});
+	it("allows an exported agent home and a separate --proxy value", async () => {
+		await expectAllows(harness, {
+			command: `export TELEPORT_HOME=${AGENT_HOME} && tsh login --headless --browser=none --proxy ${SLICE_PROXY} --user=tenant`,
+		});
+	});
+	it("allows the same login with a TELEPORT_PROXY pin instead of --proxy", async () => {
+		await expectAllows(harness, {
+			command: `TELEPORT_HOME=${AGENT_HOME} TELEPORT_PROXY=${SLICE_PROXY} tsh login --headless --browser=none --user=tenant`,
+		});
+	});
+
+	it("blocks a headless agent login with no --browser=none (it could open the desktop browser)", async () => {
+		await expectBlocks(harness, {
+			command: `TELEPORT_HOME=${AGENT_HOME} tsh login --headless --proxy=${SLICE_PROXY} --user=tenant`,
+		}, { rule: LOGIN });
+	});
+	it("blocks --browser=firefox (any other value opens something)", async () => {
+		await expectBlocks(harness, {
+			command: `TELEPORT_HOME=${AGENT_HOME} tsh login --headless --browser=firefox --proxy=${SLICE_PROXY}`,
+		}, { rule: LOGIN });
+	});
+
+	it("blocks the agent home WITHOUT --headless (that is the passwordless popup)", async () => {
+		await expectBlocks(harness, {
+			command: `TELEPORT_HOME=${AGENT_HOME} tsh login --proxy=${SLICE_PROXY} --user=tenant`,
+		}, { rule: LOGIN });
+	});
+	it("blocks the agent home with --auth=passwordless", async () => {
+		await expectBlocks(harness, {
+			command: `TELEPORT_HOME=${AGENT_HOME} tsh login --headless --browser=none --auth=passwordless --proxy=${SLICE_PROXY}`,
+		}, { rule: LOGIN });
+	});
+	it("blocks the agent home with --auth=local", async () => {
+		await expectBlocks(harness, {
+			command: `TELEPORT_HOME=${AGENT_HOME} tsh login --auth=local --proxy=${SLICE_PROXY} --user=tenant`,
+		}, { rule: LOGIN });
+	});
+	it("blocks a headless login in the shared home", async () => {
+		await expectBlocks(harness, { command: HEADLESS }, { rule: LOGIN });
+	});
+	it("blocks a headless login in the shared home spelled as ~/.tsh", async () => {
+		await expectBlocks(harness, {
+			command: `TELEPORT_HOME=~/.tsh ${HEADLESS}`,
+		}, { rule: LOGIN });
+	});
+	it("blocks a headless login in another isolated home", async () => {
+		await expectBlocks(harness, {
+			command: `TELEPORT_HOME=/data/tmp/tshhome-574/.tsh ${HEADLESS}`,
+		}, { rule: LOGIN });
+	});
+	it("blocks a headless login in a look-alike sibling of the agent root", async () => {
+		await expectBlocks(harness, {
+			command: `TELEPORT_HOME=${AGENT_ROOT}x/tutto/.tsh ${HEADLESS}`,
+		}, { rule: LOGIN });
+	});
+	it("blocks a headless login with no proxy pin (an empty home would prompt)", async () => {
+		await expectBlocks(harness, {
+			command: `TELEPORT_HOME=${AGENT_HOME} tsh login --headless --browser=none --user=tenant`,
+		}, { rule: LOGIN });
+	});
+	it("blocks an unresolvable agent home (fail-closed)", async () => {
+		await expectBlocks(harness, {
+			command: `TELEPORT_HOME=${"$"}AGENT tsh login --headless --proxy=${SLICE_PROXY}`,
+		}, { rule: LOGIN });
+	});
+	it("blocks PC_TSH_INTERACTIVE next to an otherwise allowed headless login", async () => {
+		// Rule 1 fires first, and the allow is off: the owner's opt-in is
+		// never part of an agent login, headless or not (rule 7 refuses the
+		// variable on its own for every other tsh ref).
+		await expectBlocks(harness, {
+			command: `PC_TSH_INTERACTIVE=1 TELEPORT_HOME=${AGENT_HOME} ${HEADLESS}`,
+		}, { rule: LOGIN });
+	});
+	it("blocks timeout 30 tsh login in the agent home without --headless", async () => {
+		await expectBlocks(harness, {
+			command: `TELEPORT_HOME=${AGENT_HOME} timeout 30 tsh login --proxy=${SLICE_PROXY}`,
+		}, { rule: LOGIN });
+	});
+
 	// ---- rule 2 allows: an isolated logout stays legal ----
 
 	it("allows an isolated TELEPORT_HOME logout", async () => {
