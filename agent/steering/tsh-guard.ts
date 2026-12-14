@@ -17,11 +17,26 @@
  * logins himself, in his own terminal, not through pi.
  *
  * Rules (all fail-closed: an unresolvable TELEPORT_HOME counts as shared):
- *   1. tsh-login-owner-only         — 'tsh login' in ANY form is refused,
- *      isolated TELEPORT_HOME included (2026-12-10, second incident: a
- *      login from an agent in a home without the cluster's cert is exactly
- *      the Touch ID popup; the isolated-home allow of 2026-11-08 dropped).
- *      The owner logs in himself, in his terminal, with the wrapper's
+ *   1. tsh-login-owner-only         — 'tsh login' is refused, isolated
+ *      TELEPORT_HOME included (2026-12-10, second incident: a login from
+ *      an agent in a home without the cluster's cert is exactly the Touch
+ *      ID popup; the isolated-home allow of 2026-11-08 dropped) — with ONE
+ *      allow, added 2026-12-14 on the owner's ruling that agents operate
+ *      Teleport like a human does: a HEADLESS (web-approved) login inside
+ *      the agents' own home, '<home>/.local/state/tsh-agent/<alias>/.tsh'.
+ *      A headless login runs no WebAuthn ceremony on this machine: it
+ *      prints 'https://<proxy>/web/headless/<id>' and waits, and the
+ *      approval is a passkey assertion in the browser that opens that URL
+ *      (the shared headless Helium), so no authenticator UI can reach the
+ *      owner's screen. The allow is narrow on purpose — agent home AND
+ *      headless mode AND a proxy pin AND '--browser=none' (so tsh cannot
+ *      hand the URL to the desktop browser either) AND no
+ *      PC_TSH_INTERACTIVE — because every other login shape falls back to a
+ *      LOCAL authenticator (passwordless/Touch ID, platform, cross-platform
+ *      key) the moment it starts, and an opened window is the same
+ *      interruption by another route. See 'when.agentHeadlessLogin' for the
+ *      exact test. The owner
+ *      logs in himself, in his terminal, with the wrapper's
  *      PC_TSH_INTERACTIVE=1 opt-in — which agents never set (see rule 7).
  *   2. no-shared-tsh-logout         — same condition, same message family.
  *   3. no-shared-tsh-profile-write  — write/edit tools on a path under the
@@ -170,11 +185,26 @@ declare global {
 		 * OTHER cluster. Boolean leaf.
 		 */
 		tshHomeClusterMismatch: PredicateShape<boolean>;
+		/**
+		 * when.agentHeadlessLogin — the ref is the ONE agent-started login
+		 * the 2026-12-14 ruling allows: a HEADLESS (web-approved) login in
+		 * an agents' own home (AGENT_TSH_ROOT). Boolean leaf.
+		 */
+		agentHeadlessLogin: PredicateShape<boolean>;
 	}
 }
 
 /** The shared Teleport client home: `<home>/.tsh`, derived from HOME (./home.ts). */
 export const SHARED_TSH = TSH_HOME;
+
+/**
+ * The agents' own Teleport client homes: one per slice/cluster, at
+ * `<home>/.local/state/tsh-agent/<alias>/.tsh` (the wrapper
+ * `pc-agent-tsh-login` writes and reads them). A login there changes
+ * nothing the owner's `~/.tsh` means — which is why the home is one of the
+ * three conditions of the 2026-12-14 allow.
+ */
+export const AGENT_TSH_ROOT = join(HOME, ".local", "state", "tsh-agent");
 
 /**
  * write/edit path surface: the absolute home path, ~ and $HOME all denote
@@ -353,6 +383,24 @@ export const tshReadCommand = definePredicate<BooleanLeafArgs>((args, ctx) => {
 export const noTshProxyPin = definePredicate<BooleanLeafArgs>((args, ctx) => {
 	const expected = unwrapBooleanLeafArg(args);
 	if (expected === undefined) return false;
+	return !tshProxyPinned(ctx) === expected;
+});
+
+/**
+ * Does this tsh ref pin its cluster? The --proxy flag (bound descriptor
+ * first, then a word scan, so a wrapped/indirect form still reads), or a
+ * TELEPORT_PROXY assignment / export. Shared by rule 6 (needs a pin) and
+ * the 2026-12-14 login allow (an empty home with no pin would prompt for
+ * the proxy).
+ */
+function tshProxyPinned(ctx: {
+	input?: {
+		envAssignments?: ReadonlyArray<{ value?: string; text?: string }>;
+		args?: ReadonlyArray<{ value?: string; text?: string }>;
+	};
+	command: { hasFlag: (flag: { aliases: readonly string[]; takesValue: boolean }) => boolean };
+	walkerState?: { env?: { get?: (key: string) => string | undefined } };
+}): boolean {
 	const proxyFlag = { aliases: ["--proxy"] as const, takesValue: true };
 	let pinned = false;
 	try {
@@ -376,8 +424,8 @@ export const noTshProxyPin = definePredicate<BooleanLeafArgs>((args, ctx) => {
 			(fromPrefix !== undefined && fromPrefix.trim() !== "") ||
 			(typeof fromEnv === "string" && fromEnv.trim() !== "");
 	}
-	return !pinned === expected;
-});
+	return pinned;
+}
 
 /**
  * Destination candidates of a cp/mv: -t/--target-directory values plus the
@@ -692,6 +740,131 @@ export const tshInteractiveOptIn = definePredicate<BooleanLeafArgs>(
 );
 
 /**
+ * Is this ref the ONE agent-started login the 2026-12-14 ruling allows?
+ *
+ * Five conditions, all of them necessary, each failing closed:
+ *   home   — TELEPORT_HOME (a prefix assignment wins over an exported value,
+ *            exactly as bash applies it) resolves to AGENT_TSH_ROOT/… . Unset
+ *            (the shared home), ~/.tsh, another isolated home and an
+ *            unresolvable value all refuse.
+ *   mode   — headless, spelled `--headless`, `--auth=headless` or
+ *            TELEPORT_HEADLESS=1/true. An explicit other connector
+ *            (--auth=passwordless, --auth=local, an SSO name) refuses: those
+ *            are the paths that run a ceremony on THIS machine, which is the
+ *            Touch ID popup the rail exists to prevent.
+ *   proxy  — a --proxy pin (or TELEPORT_PROXY): an empty agent home has no
+ *            profile, so an unpinned login would prompt for the proxy.
+ *   opt-in — PC_TSH_INTERACTIVE is the owner's switch and can never be part
+ *            of an allow (rule 7 refuses it on its own).
+ *   browser — '--browser=none' (or '--browser none'): tsh must never hand the
+ *            approval URL to the desktop's default browser. The approval is
+ *            driven in the shared headless Helium (127.0.0.1:9333), whose
+ *            windows cannot reach the owner's screen; a tsh that opens one
+ *            can (owner, 2026-12-14: the login opens in the agent browser,
+ *            never in front of his face).
+ *
+ * What it deliberately does not judge: the proxy's name and the user. This
+ * rule is about the home and the auth mode; a wrong-cluster reach is another
+ * rule's job, and a headless login reaches nothing but the auth service.
+ */
+function isAgentHeadlessLogin(ctx: {
+	input?: {
+		tool?: string;
+		basename?: string;
+		command?: string;
+		envAssignments?: ReadonlyArray<{ value?: string; text?: string }>;
+		args?: ReadonlyArray<{ value?: string; text?: string }>;
+	};
+	command: {
+		positionals: () => string[];
+		hasFlag: (flag: {
+			aliases: readonly string[];
+			takesValue: boolean;
+		}) => boolean;
+	};
+	walkerState?: {
+		cwd?: unknown;
+		env?: { get?: (key: string) => string | undefined };
+	};
+}): boolean {
+	if (ctx.input?.tool !== "bash") return false;
+	if (tshArgv(ctx).sub !== "login") return false;
+
+	// 1. the client home: one of the agents' own, and nothing else.
+	const rawHome =
+		prefixValue(ctx, "TELEPORT_HOME") ??
+		ctx.walkerState?.env?.get?.("TELEPORT_HOME");
+	if (typeof rawHome !== "string" || rawHome.trim() === "") return false;
+	const home = resolveOperand(rawHome, effectiveCwd(ctx));
+	if (home === null) return false;
+	if (home !== AGENT_TSH_ROOT && !home.startsWith(AGENT_TSH_ROOT + "/"))
+		return false;
+
+	// 2. never the owner's interactive opt-in.
+	const optInRaw =
+		prefixValue(ctx, "PC_TSH_INTERACTIVE") ??
+		ctx.walkerState?.env?.get?.("PC_TSH_INTERACTIVE");
+	const optInText =
+		typeof ctx.input?.command === "string" ? ctx.input.command : "";
+	if (
+		(typeof optInRaw === "string" && OPT_IN_ON.test(optInRaw.trim())) ||
+		/(?:^|[\s;&|(])PC_TSH_INTERACTIVE=(?:1|true|yes|on)\b/i.test(optInText)
+	)
+		return false;
+
+	// 3. the auth mode: headless only. (words: the ref's own tokens, used by
+	// the connector and browser conditions below.)
+	const words = (ctx.input?.args ?? []).map((w) =>
+		(w?.value ?? w?.text ?? "").trim(),
+	);
+	let connector: string | undefined;
+	for (let i = 0; i < words.length; i++) {
+		const tok = words[i] ?? "";
+		if (tok === "--auth") connector = words[i + 1];
+		else if (tok.startsWith("--auth="))
+			connector = tok.slice("--auth=".length);
+	}
+	if (connector !== undefined && connector !== "headless") return false;
+	const headlessFlag = words.some(
+		(t) => t === "--headless" || t === "--headless=true",
+	);
+	const headlessEnvRaw =
+		prefixValue(ctx, "TELEPORT_HEADLESS") ??
+		ctx.walkerState?.env?.get?.("TELEPORT_HEADLESS");
+	const headlessEnv =
+		typeof headlessEnvRaw === "string" &&
+		/^(?:1|true|yes|on)$/i.test(headlessEnvRaw.trim());
+	if (!headlessFlag && !headlessEnv && connector !== "headless") return false;
+
+	// 4. a pinned cluster: no profile exists in a fresh agent home.
+	if (!tshProxyPinned(ctx)) return false;
+
+	// 5. never the desktop's browser: the approval belongs to the shared
+	//    headless Helium, and 'none' is tsh's own suppression switch.
+	let browser: string | undefined;
+	for (let i = 0; i < words.length; i++) {
+		const tok = words[i] ?? "";
+		if (tok === "--browser") browser = words[i + 1];
+		else if (tok.startsWith("--browser="))
+			browser = tok.slice("--browser=".length);
+	}
+	return browser === "none";
+}
+
+/**
+ * when.agentHeadlessLogin — the ref is the 2026-12-14 allow (see
+ * isAgentHeadlessLogin: agent home + headless mode + proxy pin, never the
+ * owner's opt-in). Boolean leaf.
+ */
+export const agentHeadlessLogin = definePredicate<BooleanLeafArgs>(
+	(args, ctx) => {
+		const expected = unwrapBooleanLeafArg(args);
+		if (expected === undefined) return false;
+		return isAgentHeadlessLogin(ctx) === expected;
+	},
+);
+
+/**
  * Node names an ssh/scp/rsync operand reaches: 'user@' dropped, ':path'
  * dropped for the copy verbs (a local path is not a host), flags skipped.
  */
@@ -776,12 +949,13 @@ export const tshHomeClusterMismatch = definePredicate<BooleanLeafArgs>(
 );
 
 /**
- * The login message, rewritten 2026-12-10: an isolated TELEPORT_HOME is no
- * longer an allow (a login anywhere is the popup), and the variable that
- * does permit one belongs to the owner.
+ * The login message. 2026-12-10 named the incident (an isolated home is not
+ * an allow: a home without the cluster's certificate is exactly what
+ * prompts). 2026-12-14 added the one shape that cannot prompt and names it
+ * here, so the refusal teaches the allow instead of only forbidding.
  */
 const LOGIN_REASON =
-	"tsh login is the owner's, always. A login started by an agent is the Touch ID popup this rail exists to prevent (2026-12-10 18:04Z: an agent exported TELEPORT_HOME on the tsh-control home and reached pc-host-01, whose ProxyCommand started a passwordless login on the owner's screen). An isolated TELEPORT_HOME does not make it safe — a home without the cluster's certificate is exactly what prompts. The owner logs in himself, in his own terminal, with PC_TSH_INTERACTIVE=1. If a certificate is missing or expired, stop and report it (one line: the cluster, the home you used, the home that has it) instead of logging in.";
+	"tsh login runs an authenticator on THIS machine unless it is headless, and that is the Touch ID popup this rail exists to prevent (2026-12-10 18:04Z: an agent exported TELEPORT_HOME on the tsh-control home and reached pc-host-01, whose ProxyCommand started a passwordless login on the owner's screen). ONE shape is allowed (owner ruling 2026-12-14, agents operate Teleport like a human): a headless, web-approved login in an agents' own home — TELEPORT_HOME=$HOME/.local/state/tsh-agent/<alias>/.tsh tsh login --headless --browser=none --proxy=<proxy> --user=<user> — whose approval happens in the shared headless browser at the URL tsh prints (https://<proxy>/web/headless/<id>), never in a local authenticator and never in a window on the owner's desktop (--browser=none is part of the allow). Use the pc-agent-tsh-login <alias> wrapper, which sets the home, pins the proxy, suppresses the desktop browser and drives that approval in the agent browser. Everything else stays refused: the shared ~/.tsh, any other home, any non-headless auth mode (--auth=passwordless reads the platform authenticator, --auth=local and SSO open a browser login that needs a TTY), and a login that could open the desktop browser. The owner logs in himself, in his own terminal, with PC_TSH_INTERACTIVE=1, which agents never set. If a certificate is missing or expired, report it (one line: the cluster, the home you used, the home that has it).";
 
 const OPT_IN_REASON =
 	"PC_TSH_INTERACTIVE=1 is the wrapper's owner-only switch: it is what lets 'tsh login' open an interactive prompt, so an agent setting it is the one thing it must never do. The owner sets it himself, in his own terminal. An agent that needs a certificate reports the gap (the cluster, the home it used, the home that has it) and lets him log in.";
@@ -822,13 +996,16 @@ const mismatchReason = (ctx: Parameters<typeof homeClusterMismatch>[0]) => {
 
 export const tshGuardRules = [
 	{
-		// 2026-12-10: no home makes an agent-started login safe. An isolated
+		// 2026-12-10: no home makes an agent-started login safe — an isolated
 		// home without the cluster's cert is the prompt, and the shared home
-		// is the owner's state. Refused in every form.
+		// is the owner's state. 2026-12-14: ONE shape is not that prompt,
+		// the headless login in an agents' own home (when.agentHeadlessLogin:
+		// agent home AND headless mode AND a proxy pin, never the owner's
+		// opt-in). Everything else is still refused in every form.
 		name: "tsh-login-owner-only",
 		tool: "bash" as const,
 		command: ["tsh", "timeout"] as const,
-		when: { tshSubcommandIs: "login" },
+		when: { tshSubcommandIs: "login", agentHeadlessLogin: false },
 		reason: LOGIN_REASON,
 	},
 	{
@@ -964,6 +1141,7 @@ export const tshGuardPlugin = {
 		tshSingleClusterListing,
 		tshNodeWrongCluster,
 		tshInteractiveOptIn,
+		agentHeadlessLogin,
 		tshHomeClusterMismatch,
 	},
 } as const satisfies Plugin;
