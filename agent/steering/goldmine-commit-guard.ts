@@ -1,37 +1,44 @@
 // SPDX-License-Identifier: MIT
 /**
- * goldmine-commit-guard — a vault write never goes through a local
- * `git commit`.
+ * goldmine-commit-guard — a vault commit names its paths, or it is refused.
  *
- * Incident 2026-12-14: three agents each wrote a note into the Goldmine
- * vault and committed it in the checkout. The commits were correct and
- * inert: the vault's own writers publish through
- * Scripts/orchestration/gm-commit.sh, which builds the commit straight
- * onto origin/main, and nothing about a local commit reaches that path.
- * Three notes sat "committed" in a checkout nobody publishes from, and one
- * of the three landed on top of another session's index (the checkout is
- * shared — see ./goldmine-shared-guard.ts).
+ * Incident 2026-12-14, and what it really was. Three agents wrote notes into
+ * the Goldmine vault and committed them in the checkout, and for a day this
+ * rail read that as the cause: the vault publishes elsewhere, so a local
+ * commit was taken to be inert, and every one was refused. The commits were
+ * not the problem. napkin `land` (the distill autocommit) pushed its commits
+ * to origin/main from a snapshot and then refused the fast-forward of the
+ * checkout whenever a carried file had moved since — so the checkout drifted
+ * 131 commits behind with 155 files whose bytes existed only on disk, and
+ * `Scripts/gm-sync.sh`, the reconciler, skipped every run because each of
+ * those files was a dirty path in the incoming delta. An agent could not find
+ * a plan that had been on origin/main for hours. The stall was the sync, not
+ * the local commits; the guard made the recovery path (commit locally, let
+ * the post-commit hook publish) look forbidden, which is the opposite of what
+ * this vault needs.
  *
- * Refused (`when.gitCommitsInVault`): `git commit …` — with or without
- * paths, with any flags, and reached through `git -C <vault>` or a
- * `cd <vault> &&` / `bash -c` chain — when the effective repo is the vault
- * (/home/pier/personal/github/Goldmine) or a directory below it.
+ * Refused (`when.gitCommitsInVault`): a `git commit` with NO pathspec —
+ * no `-- <paths>`, so the commit takes whatever the index happens to hold —
+ * when the effective repo is the vault (/home/pier/personal/github/Goldmine)
+ * or a directory below it, however it is reached (`git -C <vault>`, a
+ * `cd <vault> &&` chain, a `bash -c` payload). The checkout is shared with
+ * every other session and with Obsidian (./goldmine-shared-guard.ts), so a
+ * pathspec-less commit is the one shape that can sweep another session's
+ * staged work into someone else's note.
  *
- * Allowed by construction:
- *   - the sanctioned writer, `Goldmine/Scripts/orchestration/gm-commit.sh
- *     "<msg>" <src>:<vault path> …` — it commits with `git commit-tree`
- *     (another subcommand) and pushes the result to main, so this rail
- *     never sees it;
+ * Allowed:
+ *   - a scoped commit, `git commit -m … -- <paths>`, which is local-first by
+ *     design: the note is in the checkout now, and the vault's post-commit
+ *     hook starts goldmine-sync, which pushes it and merges origin/main;
+ *   - `Goldmine/Scripts/orchestration/gm-commit.sh "<msg>" <src>:<vault
+ *     path> …`, the sanctioned writer: it copies the file in, makes ONE
+ *     scoped signed commit and calls that same reconciler;
  *   - every other git verb in the vault (fetch, pull, status, log, add,
- *     commit-tree, push, stash reads) — ./goldmine-shared-guard.ts owns the
- *     autostash and staging rails.
+ *     commit-tree, push, stash reads).
  *
- * Ordering: the two rails split the vault commit universe. R2
- * `goldmine-commit-needs-pathspec` (./goldmine-shared-guard.ts) is spread
- * BEFORE this one, so a pathspec-less vault commit still gets R2's message
- * (it names the other sessions' staged work) and this rail speaks for the
- * commit R2 allows — the scoped one, which is the shape that cost three
- * notes.
+ * Ordering: ./goldmine-shared-guard.ts R2 is spread BEFORE this rail and
+ * also refuses a pathspec-less commit, naming the other sessions' staged
+ * work; the two agree, and R2 is the message a user sees first.
  *
  * Known gaps (pinned in the test file):
  *   - an unresolvable target (`cd "$VAULT" && git commit`, a command
@@ -84,6 +91,13 @@ export function isVaultRepo(repo: string | null): boolean {
 	return under(resolve(repo), VAULT);
 }
 
+/** Does this `git commit` name paths after a `--` separator? */
+export function hasPathspec(rest: readonly string[]): boolean {
+	const at = rest.indexOf("--");
+	if (at === -1) return false;
+	return rest.slice(at + 1).some((word) => word !== "");
+}
+
 /**
  * The breach one `git <args>` suffix makes, or null. Exported for tests:
  * `words` are the args AFTER the `git` basename, `baseCwd` is the walker's
@@ -95,6 +109,10 @@ export function vaultCommitBreach(
 ): GoldmineBreach | null {
 	const call = parseGitCall(words, baseCwd);
 	if (call === null || call.subcommand !== "commit") return null;
+	// A scoped commit is the vault's local-first path (see the header): the
+	// post-commit hook publishes it. Only a commit that would take the whole
+	// index is refused.
+	if (hasPathspec(call.rest)) return null;
 	return isVaultRepo(call.repo) ? "commit" : null;
 }
 
@@ -148,11 +166,11 @@ export const gitCommitsInVault = definePredicate<BooleanLeafArgs>((args, ctx) =>
 });
 
 const REASON =
-	"Vault notes go through the vault's own writer, never a local commit: run `Goldmine/Scripts/orchestration/gm-commit.sh \"<msg>\" <src>:<vault path> [<src2>:<vault path2>]` — it commits the note straight onto origin/main (temp index, commit-tree, push) and kicks goldmine-sync.service. A `git commit` here is invisible to every reader of the vault: on 2026-12-14 three agents committed their notes in the checkout and none of them was ever published. To read what is in the vault, `git fetch origin main` and read origin/main.";
+	"This checkout is shared: a `git commit` with no pathspec takes whatever the index holds, so it can sweep another session's staged note into yours. Name your paths — `git commit -m \"…\" -- <paths>` — or run `Goldmine/Scripts/orchestration/gm-commit.sh \"<msg>\" <src>:<vault path> [<src2>:<vault path2>]`, which copies the file in, makes one scoped signed commit and calls the vault's reconciler. Both are local-first: the note is in the checkout at once, and the post-commit hook starts goldmine-sync, which pushes it. On 2026-12-14 the vault checkout sat 131 commits behind while the reconciler skipped every run; the fix was to get commits into the checkout, not to keep them out of it.";
 
 export const goldmineCommitGuardRules = [
 	{
-		name: "goldmine-commit-via-gm-commit",
+		name: "goldmine-commit-needs-pathspec",
 		tool: "bash" as const,
 		command: ["git", "bash", "sh"],
 		when: { gitCommitsInVault: true },

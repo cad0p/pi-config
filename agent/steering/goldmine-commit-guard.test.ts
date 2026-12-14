@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: MIT
 /**
- * The vault-commit block/allow matrix (incident 2026-12-14: three agents
- * committed their notes into the Goldmine checkout and none of them was
- * ever published — the vault's writer is Scripts/orchestration/gm-commit.sh,
- * which builds the commit onto origin/main and pushes it).
+ * The vault-commit matrix, after 2026-12-14 was re-read.
  *
- * One rail, one message: a `git commit` whose effective repo is the vault
- * (or below it) is refused, however it is reached (`-C`, a `cd` in the same
- * chain, a `bash -c` payload). The sanctioned writer stays allowed BY
- * CONSTRUCTION — it commits with `git commit-tree`, another subcommand — and
- * the pinned gap at the bottom asserts exactly what
+ * The rail refuses a `git commit` with NO pathspec in the shared Goldmine
+ * checkout, and allows a scoped one: `git commit -m … -- <paths>` is the
+ * vault's local-first path, because the post-commit hook starts
+ * goldmine-sync, which pushes it and merges origin/main. The 2026-12-14
+ * stall was a checkout 131 commits behind that the reconciler skipped, not a
+ * local commit: the incident note lives in
+ * ./goldmine-commit-guard.ts, and the sanctioned writer
+ * (Scripts/orchestration/gm-commit.sh) is now itself a scoped local commit
+ * plus a call to that reconciler.
+ *
+ * The pinned gap at the bottom asserts exactly what
  * ./goldmine-commit-guard.ts documents.
  */
 
@@ -31,13 +34,13 @@ after(cleanupTestHome);
 const NOTE = "personal/github/pc-control/prs/2026-12-14-a-note.md";
 /** Not a primary checkout under the pc-* areas and not the vault. */
 const ELSEWHERE = "/home/u/work";
-const RULE = "goldmine-commit-via-gm-commit";
 
 const harness = loadHarness({ config });
 
 /**
  * A host whose exec answers the one git query the git plugin's branch
- * tracker asks, so a commit is judged on a feature branch instead of main.
+ * tracker asks, so a commit is judged on a feature branch instead of main
+ * and an allow can only come from this rail.
  */
 function harnessOnBranch(branch: string) {
 	return loadHarness({ config, host: createRecordingHost({
@@ -50,66 +53,85 @@ function harnessOnBranch(branch: string) {
 	}) });
 }
 
-describe("goldmine-commit-via-gm-commit", () => {
-	it("blocks a scoped commit in the vault", async () => {
-		await expectBlocks(
-			harness,
-			{ command: "git commit -m \"note: 2026-12-14\" -- " + NOTE, cwd: VAULT },
-			{ rule: RULE },
-		);
+/** The vault, on a feature branch, so only this rail can speak. */
+const vaultFeature = harnessOnBranch("feature/x");
+
+describe("goldmine-commit-needs-pathspec", () => {
+	it("allows a scoped commit in the vault", async () => {
+		await expectAllows(vaultFeature, {
+			command: "git commit -m \"note: 2026-12-14\" -- " + NOTE,
+			cwd: VAULT,
+		});
 	});
-	it("carries the cure in its message", async () => {
-		await expectBlocks(
-			harness,
-			{ command: "git commit -m x -- " + NOTE, cwd: VAULT },
-			{ rule: RULE, reason: /Scripts\/orchestration\/gm-commit\.sh/ },
-		);
+	it("allows a scoped commit from a vault subdirectory", async () => {
+		await expectAllows(vaultFeature, {
+			command: "git commit -m x -- " + NOTE,
+			cwd: VAULT + "/personal",
+		});
 	});
-	it("blocks a commit from a vault subdirectory", async () => {
-		await expectBlocks(
-			harness,
-			{ command: "git commit -m x -- " + NOTE, cwd: VAULT + "/personal" },
-			{ rule: RULE },
-		);
+	it("allows a scoped commit reached through cd in the same chain", async () => {
+		await expectAllows(vaultFeature, {
+			command: "cd " + VAULT + " && git commit -m x -- " + NOTE,
+			cwd: ELSEWHERE,
+		});
 	});
-	it("blocks a commit reached through cd in the same chain", async () => {
-		await expectBlocks(
-			harness,
-			{ command: "cd " + VAULT + " && git commit -m x -- " + NOTE, cwd: ELSEWHERE },
-			{ rule: RULE },
-		);
+	it("allows git -C <vault> commit -- <paths>, glued or not", async () => {
+		await expectAllows(vaultFeature, {
+			command: "git -C " + VAULT + " commit -m x -- " + NOTE,
+			cwd: ELSEWHERE,
+		});
+		await expectAllows(vaultFeature, {
+			command: "git -C" + VAULT + " commit -m x -- " + NOTE,
+			cwd: ELSEWHERE,
+		});
 	});
-	it("blocks git -C <vault> commit from elsewhere", async () => {
-		await expectBlocks(
-			harness,
-			{ command: "git -C " + VAULT + " commit -m x -- " + NOTE, cwd: ELSEWHERE },
-			{ rule: RULE },
-		);
+	it("allows a scoped commit nested in bash -c with its own cd", async () => {
+		await expectAllows(vaultFeature, {
+			command: "bash -c 'cd " + VAULT + " && git commit -m x -- " + NOTE + "'",
+			cwd: ELSEWHERE,
+		});
 	});
-	it("blocks -Cvault (the glued spelling)", async () => {
-		await expectBlocks(
-			harness,
-			{ command: "git -C" + VAULT + " commit -m x -- " + NOTE, cwd: ELSEWHERE },
-			{ rule: RULE },
-		);
+	it("allows --amend when it names its paths", async () => {
+		await expectAllows(vaultFeature, {
+			command: "git commit --amend -m x -- " + NOTE,
+			cwd: VAULT,
+		});
 	});
-	it("blocks a commit nested in bash -c with its own cd", async () => {
-		await expectBlocks(
-			harness,
-			{ command: "bash -c 'cd " + VAULT + " && git commit -m x -- " + NOTE + "'", cwd: ELSEWHERE },
-			{ rule: RULE },
-		);
-	});
-	it("blocks --amend with paths, and the loose forms via the older rail", async () => {
-		await expectBlocks(
-			harness,
-			{ command: "git commit --amend -m x -- " + NOTE, cwd: VAULT },
-			{ rule: RULE },
-		);
-		// A pathspec-less commit is R2's message first (./goldmine-shared-guard.ts
-		// is spread BEFORE this rail) — refused either way.
+
+	// A pathspec-less commit is refused by ./goldmine-shared-guard.ts R2 first
+	// (it is spread BEFORE this rail), so the assertions here name the shape and
+	// the cure R2 prints, not this rail's own name: both rails refuse it, and the
+	// one the user sees is R2's.
+	it("blocks a pathspec-less commit in the vault, with R2's cure", async () => {
 		await expectBlocks(harness, { command: "git commit -a -m x", cwd: VAULT });
-		await expectBlocks(harness, { command: "git commit --amend --no-edit", cwd: VAULT });
+		await expectBlocks(
+			harness,
+			{ command: "git commit --amend --no-edit", cwd: VAULT },
+			{ reason: /git commit -m .*-- <path>/ },
+		);
+	});
+	it("blocks a pathspec-less commit from a vault subdirectory", async () => {
+		await expectBlocks(
+			harness,
+			{ command: "git commit --amend --no-edit", cwd: VAULT + "/personal" },
+		);
+	});
+	it("blocks a pathspec-less commit reached through cd, -C and bash -c", async () => {
+		await expectBlocks(
+			harness,
+			{ command: "cd " + VAULT + " && git commit --amend --no-edit", cwd: ELSEWHERE },
+		);
+		await expectBlocks(
+			harness,
+			{ command: "git -C " + VAULT + " commit --amend --no-edit", cwd: ELSEWHERE },
+		);
+		await expectBlocks(
+			harness,
+			{ command: "bash -c 'cd " + VAULT + " && git commit --amend --no-edit'", cwd: ELSEWHERE },
+		);
+	});
+	it("blocks a -- separator with no path after it", async () => {
+		await expectBlocks(harness, { command: "git commit -a -m x --", cwd: VAULT });
 	});
 
 	it("allows the sanctioned writer (gm-commit.sh)", async () => {
@@ -120,15 +142,17 @@ describe("goldmine-commit-via-gm-commit", () => {
 		});
 	});
 	it("allows the plumbing gm-commit.sh itself runs", async () => {
-		// fetch, rev-parse, read-tree, hash-object, update-index, write-tree,
-		// commit-tree, push — no `git commit` in any of them.
+		await expectAllows(
+			harness,
+			{ command: "git add -- " + NOTE + " && git status --porcelain -- " + NOTE, cwd: VAULT },
+		);
 		await expectAllows(
 			harness,
 			{ command: "git commit-tree -S -p origin/main -m \"note: x\" 4b825dc642cb6eb9a060e54bf8d69288fbee4904", cwd: VAULT },
 		);
 		await expectAllows(
 			harness,
-			{ command: "git fetch -q origin main && git read-tree origin/main && git push -q origin abc123:main", cwd: VAULT },
+			{ command: "git fetch -q origin main && git rev-list --left-right --count HEAD...origin/main && git push -q origin HEAD:refs/heads/main", cwd: VAULT },
 		);
 	});
 	it("allows reads and the other git verbs in the vault", async () => {
@@ -136,9 +160,6 @@ describe("goldmine-commit-via-gm-commit", () => {
 		await expectAllows(harness, { command: "git pull --no-rebase origin main", cwd: VAULT });
 	});
 	it("allows a commit in another repo", async () => {
-		// A feature branch is stubbed in (the git plugin's no-main-commit is
-		// the other rail that would speak here) so a block can only be this
-		// rail's.
 		await expectAllows(harnessOnBranch("feature/x"), {
 			command: "git commit -m x -- " + NOTE,
 			cwd: ELSEWHERE,
@@ -153,7 +174,7 @@ describe("goldmine-commit-via-gm-commit", () => {
 	it("KNOWN GAP: a vault named by a variable never reaches this rail", async () => {
 		await expectBlocks(
 			harness,
-			{ command: "cd \"$V\" && git commit -m x -- " + NOTE, cwd: ELSEWHERE },
+			{ command: "cd \"$V\" && git commit --amend --no-edit", cwd: ELSEWHERE },
 			{ reason: /^(?!.*gm-commit\.sh)/ },
 		);
 	});
