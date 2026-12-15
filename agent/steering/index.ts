@@ -274,6 +274,7 @@
 // matrix) and the vault-commit corpus R2 inherited from the removed rail.
 
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { pathToFileURL } from "node:url";
 import { defineConfig } from "@cad0p/pi-steering";
@@ -686,6 +687,21 @@ function gitLine(cwd: string, args: string[]): string | null {
  * @param repoName the repo-name pattern
  * @returns true when the repo, or the folder, is piercloud's
  */
+/**
+ * Does this checkout carry a steering layer of its own — the two files pi's
+ * loader reads, and nothing else? `.pi/steering.ts` (single file) or
+ * `.pi/steering/index.ts` (directory form).
+ *
+ * Deliberately NOT "is this a pc repo": see the stand-down branch in
+ * `pcLayer` for the two days that question cost us.
+ */
+function projectLayerPresent(cwd: string): boolean {
+	return (
+		existsSync(join(cwd, ".pi", "steering.ts")) ||
+		existsSync(join(cwd, ".pi", "steering", "index.ts"))
+	);
+}
+
 function inPcRepo(cwd: string, repoName: RegExp): boolean {
 	const origin = gitLine(cwd, ["config", "--get", "remote.origin.url"]);
 	if (origin !== null) {
@@ -751,7 +767,22 @@ async function pcLayer(): Promise<PcLayer> {
 	} catch (err) {
 		return { plugins: [], rules: unavailableRules(err instanceof Error ? err.message : String(err)) };
 	}
-	if (inPcRepo(cwd, repoName)) {
+	// STAND DOWN ONLY WHERE SOMETHING ELSE REALLY CARRIES THE SET.
+	//
+	// This used to be "inside a pc repo", full stop — and that is not the same
+	// question. A pc checkout whose own layer is not checked out (pc-host's
+	// main primary: the layer ships on `dev` only) matched here, the global
+	// layer added nothing, pi's project layer had nothing to load, and the
+	// session ran with NO rails at all — the one checkout an agent lands in by
+	// default. Measured 2026-12-16: a fresh `pi -p` in
+	// ~/personal/github/pc-host ran `git reset --soft origin/dev` unguarded.
+	//
+	// The condition is now the file pi's own loader would read: the standalone
+	// `.pi/steering.ts` or the `.pi/steering/index.ts` directory form
+	// (loader.ts: exactly these two, no walk-up). Present → the project layer
+	// owns the set and a second copy here would only be a shadow; absent →
+	// this layer composes it, which is what "the repo is guarded" must mean.
+	if (inPcRepo(cwd, repoName) && projectLayerPresent(cwd)) {
 		console.info(
 			"[pi-steering] [info] piercloud steering: this repo's own .pi/steering carries " +
 				"the set, so the global layer adds none of it",
