@@ -408,6 +408,11 @@ describe("global config — shape", () => {
 			// backticks an agent meant as code spans) — landed in #52 without
 			// this roster entry, which kept the snapshot red until 2026-12-14.
 			"markdown-shell-write-guard",
+			// The split as a refusal: a NEW file in this config's steering
+			// directory that names a piercloud repo or path is refused, since
+			// those rails live in pc-tenant's public set or pc-host's private
+			// one (agent-steering-scope-guard.ts).
+			"agent-steering-scope-guard",
 		]);
 	});
 
