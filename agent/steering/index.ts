@@ -308,10 +308,11 @@ import { cacheKeepGuardRules } from "./cache-keep-guard.ts";
 import { sessionsGuardRules } from "./sessions-guard.ts";
 import { kernelModuleCarryRules } from "./kernel-module-carry-guard.ts";
 import { browserWindowGuardPlugin, browserWindowRules } from "./browser-window-guard.ts";
-// Identifiers and paths say "pc", never "piercloud" (owner rule 2026-12-13,
-// restated 2026-12-14: "Can we change any piercloud reference in code like this
-// or in paths to just pc? I think I've asked this before in other occasions.").
-import { pcPrefixGuardPlugin, pcPrefixRules } from "./pc-prefix-guard.ts";
+// The owner's naming rule (identifiers and paths say "pc", never "piercloud")
+// is NOT here any more: it moved to pc-tenant's public set as
+// .pi/steering/plugins/pc-prefix-guard.ts (pc-tenant #1892). It names our repos
+// and our product, so it belongs to the piercloud set — which every pc session
+// and this layer's own compose load — not to every session on this machine.
 import {
 	markdownShellWriteGuardPlugin,
 	markdownShellWriteRules,
@@ -514,8 +515,6 @@ const baseConfig = defineConfig({
 		// A markdown document written through a shell string: bash runs its
 		// backtick code spans as command substitutions (./markdown-shell-write-guard.ts).
 		markdownShellWriteGuardPlugin,
-		// The owner's naming rule as a refusal (./pc-prefix-guard.ts).
-		pcPrefixGuardPlugin,
 		// A piercloud rail may not be CREATED in this config: it belongs to
 		// pc-tenant's public set or pc-host's private one
 		// (./agent-steering-scope-guard.ts).
@@ -526,7 +525,6 @@ const baseConfig = defineConfig({
 		// meant as code spans ran, and ~630 lines of a fixtures run landed in
 		// docs/known-issues.md twice (./markdown-shell-write-guard.ts).
 		...markdownShellWriteRules,
-		...pcPrefixRules,
 		{
 			name: "no-agent-config-edit",
 			tool: "edit",
