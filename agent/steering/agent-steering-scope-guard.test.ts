@@ -4,11 +4,11 @@
 // The rail (./agent-steering-scope-guard.ts) refuses a NEW file under this
 // config's steering directory whose content names a piercloud repo or path, so
 // a third copy of piercloud's rules cannot land here (the migration rail did,
-// the day after the split ruling). Two harnesses, as in
-// ./migration-number-guard.test.ts: a MINIMAL one (this plugin's rules alone)
-// for the matrix, so a rule from another layer cannot answer for this one, and
-// the REAL config for the wiring — no harness there, because the composed
-// piercloud set arrives or not depending on the session's cwd.
+// the day after the split ruling). Two views, as ./pc-prefix-guard.test.ts
+// splits them: a MINIMAL harness (this plugin's rules alone) for the matrix, so
+// a rule from another layer cannot answer for this one, and the REAL config for
+// the wiring — no harness there, because the composed piercloud set arrives or
+// not depending on the session's cwd.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
