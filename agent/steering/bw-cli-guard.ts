@@ -274,6 +274,158 @@ export const echoesBwSession = definePredicate<BooleanLeafArgs>((args, ctx) => {
 	return mentions === expected;
 });
 
+/**
+ * Object names that are NOT verbs. 'bw item edit <id> <payload>' was one of tonight's two leaks:
+ * the reversed order, and the CLI answered "Invalid command" by ECHOING ITS ARGV, which was the
+ * base64 item payload. The real form is 'bw edit item <id> [encodedJson]', and the payload can be
+ * piped on stdin. These words are the objects bw get/edit/create/delete take, so any of them in the
+ * verb position is a reversed command.
+ */
+const OBJECT_AS_VERB = new Set([
+	"item",
+	"item-collections",
+	"notes",
+	"note",
+	"password",
+	"username",
+	"uri",
+	"totp",
+	"folder",
+	"collection",
+	"org-collection",
+	"organization",
+	"attachment",
+	"attachments",
+	"exposed",
+	"fingerprint",
+	"template",
+	"send",
+]);
+
+/** A word that is base64 and nothing else: no spaces, no dashes. */
+const BASE64_WORD = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/** The base64 prefix of a JSON object or array: eyJ is an encoded '{"', ewo an encoded '{\n'. */
+const BASE64_JSON_TELL = /^(eyJ|ewo|ewJ)/;
+
+/**
+ * Is this argv word an ENCODED PAYLOAD? A raw JSON document, a base64 blob long enough to be one
+ * (a 64-character floor, plus the eyJ/ewo tell for shorter ones), or a JSON-looking token. Item and
+ * folder ids are 36-character UUIDs WITH dashes, so they are not base64 words and never match; a
+ * session key on --session does, and refusing that is the point (a full-vault bearer token in argv).
+ */
+function looksLikePayload(word: string): boolean {
+	const w = word.trim();
+	if (w.length < 16) return false;
+	if (w.startsWith("{") || w.startsWith("[")) return true;
+	if (!BASE64_WORD.test(w)) return false;
+	return w.length >= 64 || BASE64_JSON_TELL.test(w);
+}
+
+/**
+ * when.bwPayloadInArgv - a bw/bwbio ref that hands the CLI a payload in argv, OR uses an object
+ * where the verb goes. Both shapes end the way tonight did: an error message that quotes argv, and a
+ * value in the transcript.
+ */
+export const bwPayloadInArgv = definePredicate<BooleanLeafArgs>((args, ctx) => {
+	const expected = unwrapBooleanLeafArg(args);
+	if (expected === undefined) return false;
+	if (ctx.input?.tool !== "bash") return false;
+	const basename = ctx.input.basename;
+	if (basename !== "bw" && basename !== "bwbio") return false;
+	if (informational(ctx)) return false === expected;
+	// EVERY word, not just the positionals: a payload as a FLAG VALUE is the same leak, and
+	// positionals() deliberately skips the value of --session/--itemid/... (a real session key
+	// belongs in that slot, and it is a full-vault bearer token).
+	const payload = (ctx.input.args ?? []).some((w) =>
+		looksLikePayload(w.value ?? w.text ?? ""),
+	);
+	const ops = positionals(ctx);
+	const objectAsVerb = ops.length > 0 && OBJECT_AS_VERB.has(ops[0] ?? "");
+	return (payload || objectAsVerb) === expected;
+});
+
+/** The interpreters whose program can reach the vault. */
+const INTERPRETERS = new Set(["python", "python3", "node", "perl", "bash", "sh"]);
+
+/** A raw vault read, as it appears in a program's own text. */
+const VAULT_READ_IN_TEXT =
+	/\b(bw|bwbio)\b[^\n]{0,40}?\b(get["']?[\s,]+["']?(item|notes|password|totp|attachment|exposed)|list["']?[\s,]+["']?items|export)\b/;
+
+/** Something that puts bytes on stdout: a print, an echo, a stdout write. */
+const PRINTS_IN_TEXT =
+	/(^|[^.\w])(print|println|pprint|echo|printf|cat|jq)\b|console\.log|process\.stdout|sys\.stdout/m;
+
+/** Flags whose VALUE is the program text itself. */
+const INLINE_PROGRAM_FLAGS = new Set(["-c", "-e", "--eval", "-E"]);
+
+/** A word that may name a script to read: it has a path separator or a program suffix. */
+function looksLikeScriptPath(word: string): boolean {
+	const w = word.trim();
+	if (w === "" || w.startsWith("-")) return false;
+	return w.includes("/") || /\.(py|mjs|cjs|js|sh|pl|rb)$/.test(w);
+}
+
+/** Drop whole-line program comments: a file that only MENTIONS a read in prose is not a reader. */
+function stripComments(text: string): string {
+	return text
+		.split("\n")
+		.filter((line) => !/^\s*(#|\/\/)/.test(line))
+		.join("\n");
+}
+
+/** Does this program text read the vault AND print something? */
+function readsAndPrints(text: string): boolean {
+	const body = stripComments(text);
+	return VAULT_READ_IN_TEXT.test(body) && PRINTS_IN_TEXT.test(body);
+}
+
+/**
+ * when.bwReadInHelper - an interpreter whose PROGRAM (inline, or the script file it names) reads the
+ * vault with the raw CLI and prints. Tonight's second leak was exactly this: a helper that dumped a
+ * secure note's fields through a partial allowlist and printed a private key.
+ *
+ * FAIL OPEN on anything it cannot read: a script that is missing, not a regular file, or too big is
+ * not refused here (the read shapes themselves are refused by the rules above), and a program that
+ * reads the vault but prints nothing is allowed - that is what pm.sh's own arms do.
+ */
+export async function bwReadInHelper(
+	args: unknown,
+	ctx: {
+		input?: {
+			tool?: string;
+			basename?: string;
+			args?: ReadonlyArray<{ value?: string; text?: string; rawText?: string }>;
+		};
+		readFile?: (path: string, opts?: { maxBytes?: number }) => Promise<string | null>;
+	},
+): Promise<boolean> {
+	const expected = unwrapBooleanLeafArg(args as BooleanLeafArgs);
+	if (expected === undefined) return false;
+	if (ctx.input?.tool !== "bash") return false;
+	const basename = ctx.input.basename ?? "";
+	if (!INTERPRETERS.has(basename)) return false;
+	const words = (ctx.input.args ?? []).map((w) => (w.value ?? w.text ?? "").trim());
+	// The inline program, when the ref carries one.
+	for (let i = 0; i < words.length; i++) {
+		if (!INLINE_PROGRAM_FLAGS.has(words[i] ?? "")) continue;
+		const next = ctx.input.args?.[i + 1];
+		const program = (next?.text ?? next?.value ?? "").trim();
+		if (program !== "" && readsAndPrints(program)) return true === expected;
+	}
+	// A script the ref names, read the only safe way (ctx.readFile never throws, never blocks).
+	const readFile = ctx.readFile;
+	if (typeof readFile !== "function") return false === expected;
+	for (const word of words) {
+		if (!looksLikeScriptPath(word)) continue;
+		if (/(^|\/)pm\.sh$/.test(word)) continue;
+		const text = await readFile(word, { maxBytes: 262_144 }).catch(() => null);
+		if (typeof text !== "string") continue;
+		if (readsAndPrints(text)) return true === expected;
+	}
+	return false === expected;
+}
+
 const PRINT_REASON =
 	"This command would print a Bitwarden vault secret into the session transcript (bw get password|totp|notes|item|attachment, bw list items, bw export). A printed value must be rotated. pi-steering sees each command ref without its pipe/capture wrapper, so it cannot prove the value stays out of the transcript and refuses the printing shapes; do the read inside a helper script or the repo tooling (tools/pm.sh consumes BW_SESSION and never prints a value), or ask the owner. For non-secret fields use bw get username|uri or bw list folders.";
 
@@ -285,6 +437,12 @@ const BWBIO_REASON =
 
 const ECHO_REASON =
 	"Do not echo/printf BW_SESSION: the Bitwarden session key is a full-vault bearer token and the transcript keeps it (guide: never export it shell-wide). Capture it into one process instead: BW_SESSION=\"$(cat ~/.bw-session)\" bw <cmd>, or rely on the ~/.local/bin shims, which inject it per invocation.";
+
+const ARGV_REASON =
+	"This bw command hands the CLI a PAYLOAD IN ARGV, or uses an object where the verb goes. Tonight that shape leaked: bw item edit is a reversed command, the CLI answered \"Invalid command\" by ECHOING ITS ARGV, and argv was the base64 item payload - an AWS access key and a notification topic name in the transcript. The correct order is 'bw edit item <id> [encodedJson]', and the payload can be PIPED on stdin. Use the repo tooling instead: 'tools/pm.sh fields <item>' prints field NAMES (never a value), 'tools/pm.sh get <item> <field> --to <file>' writes ONE value to a mode-0600 file (or '--env NAME -- <cmd>' for one child's environment), and 'tools/pm.sh merge <item> <file>' sends a mode-0600 JSON object of updates to the CLI on STDIN. Any value the CLI printed must be rotated.";
+
+const HELPER_REASON =
+	"This helper reads the Bitwarden vault with the raw CLI and prints, which is tonight's second leak: a helper dumped a secure note's fields through a partial allowlist and printed a private key into the transcript. Do not read the vault from a program at all - use the repo tooling: 'tools/pm.sh fields <item>' prints field NAMES (never a value), 'tools/pm.sh get <item> <field> --to <file>' writes ONE value to a mode-0600 file (or '--env NAME -- <cmd>' for one child's environment), and 'tools/pm.sh merge <item> <file>' applies field updates from a mode-0600 JSON file through stdin. A helper that needs the value reads the file pm.sh wrote and prints only what is not a secret.";
 
 export const bwCliGuardRules = [
 	{
@@ -307,6 +465,22 @@ export const bwCliGuardRules = [
 		command: ["bw", "bwbio"] as const,
 		when: { bwPrintsSecret: true },
 		reason: PRINT_REASON,
+	},
+	{
+		// Tonight's first leak, in one rule: the payload was in argv, and an ERROR echoed it.
+		name: "no-bw-payload-in-argv",
+		tool: "bash" as const,
+		command: ["bw", "bwbio"] as const,
+		when: { bwPayloadInArgv: true },
+		reason: ARGV_REASON,
+	},
+	{
+		// Tonight's second leak: a helper that read the item and printed a field.
+		name: "no-bw-read-in-helper",
+		tool: "bash" as const,
+		command: ["python", "python3", "node", "perl", "bash", "sh"] as const,
+		when: { bwReadInHelper: true },
+		reason: HELPER_REASON,
 	},
 	{
 		name: "no-bw-session-echo",
@@ -350,5 +524,7 @@ export const bwCliGuardPlugin = {
 		bwMintsSession,
 		bwbioImplicitRotation,
 		echoesBwSession,
+		bwPayloadInArgv,
+		bwReadInHelper,
 	},
 } as const satisfies Plugin;

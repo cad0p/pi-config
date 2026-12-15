@@ -10,6 +10,9 @@
 // its own, so a capture ($(...)) or a pipe consumer is invisible; those
 // non-printing shapes are refused too (fail-closed).
 
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
 	expectAllows,
@@ -243,5 +246,115 @@ describe("bw-cli-guard", () => {
 	});
 	it("KNOWN GAP: blocks a redirected bw get (redirect not visible)", async () => {
 		await expectBlocks(harness, { command: "bw get password X > /data/tmp/x" }, { rule: PRINT });
+	});
+});
+
+
+// ---- tonight's two leaks (2026-12-15) -----------------------------------------------------------
+//
+// 1. bw item edit <id> <payload> - the reversed command, and the CLI answered "Invalid command" by
+//    ECHOING ITS ARGV, which was the base64 item payload. Refused by no-bw-payload-in-argv.
+// 2. a helper that read a secure note's fields and printed one. Refused by no-bw-read-in-helper,
+//    which reads the inline program or the script file the ref names, and FAILS OPEN when it
+//    cannot read it (the read rules above already refuse the raw reads themselves).
+const ARGV = "no-bw-payload-in-argv";
+const HELPER = "no-bw-read-in-helper";
+
+/** Base64 of a JSON object that starts with a name: the shape bw encode emits. */
+const PAYLOAD = "eyJuYW1lIjoicGllcmNsb3VkLm5ldCAodGVzdCkiLCJub3RlcyI6ImFwcF9pZD0xMjM0In0=";
+
+describe("bw-cli-guard: a payload in argv, or an object where the verb goes", () => {
+	const harness = loadHarness({ config });
+
+	it("blocks the incident shape: bw item edit <id> <base64 payload>", async () => {
+		await expectBlocks(harness, { command: "bw item edit 11111111-2222-3333-4444-555555555555 " + PAYLOAD }, { rule: ARGV });
+	});
+	it("blocks the right order with the payload still in argv", async () => {
+		await expectBlocks(harness, { command: "bw edit item 11111111-2222-3333-4444-555555555555 " + PAYLOAD }, { rule: ARGV });
+	});
+	it("blocks a raw JSON document as an argument", async () => {
+		await expectBlocks(harness, { command: "bw create item '{\"name\":\"x\",\"notes\":\"app_id=1\"}'" }, { rule: ARGV });
+	});
+	it("blocks a session key in argv (a full-vault bearer token)", async () => {
+		await expectBlocks(harness, { command: "bw get username x --session " + PAYLOAD }, { rule: ARGV });
+	});
+	it("blocks every object used in the verb position", async () => {
+		for (const object of ["item", "notes", "password", "folder", "attachment"]) {
+			await expectBlocks(harness, { command: "bw " + object + " edit 11111111-2222-3333-4444-555555555555" }, { rule: ARGV });
+		}
+	});
+	it("allows the safe form: the payload on STDIN", async () => {
+		await expectAllows(harness, { command: "bw edit item 11111111-2222-3333-4444-555555555555 < /data/tmp/payload.b64" });
+	});
+	it("allows bw create item with the payload on STDIN", async () => {
+		await expectAllows(harness, { command: "bw create item < /data/tmp/payload.b64" });
+	});
+	it("allows the read-free shapes", async () => {
+		await expectAllows(harness, { command: "bw status" });
+		await expectAllows(harness, { command: "bw list folders" });
+		await expectAllows(harness, { command: "bw get username X" });
+	});
+	it("allows the pm.sh safe verbs, whose whole point is that they never print a value", async () => {
+		await expectAllows(harness, { command: "tools/pm.sh fields test-item" });
+		await expectAllows(harness, { command: "tools/pm.sh get test-item notes.app_id --to /data/tmp/v" });
+		await expectAllows(harness, { command: "tools/pm.sh merge test-item /data/tmp/patch.json" });
+	});
+});
+
+describe("bw-cli-guard: a helper that reads the vault and prints", () => {
+	const harness = loadHarness({ config });
+	// TMPDIR first: this host's machine-local scratch rule refuses a bash command that NAMES /tmp,
+	// and the harness evaluates the ref exactly as it would in a session.
+	const dir = mkdtempSync(join(process.env["TMPDIR"] ?? tmpdir(), "bw-guard-"));
+	const helper = join(dir, "dump.py");
+	writeFileSync(
+		helper,
+		[
+			"import subprocess",
+			"out = subprocess.check_output(['bw', 'get', 'item', 'piercloud.net (x)'])",
+			"print(out.decode()[:200])",
+			"",
+		].join("\n"),
+	);
+	const quiet = join(dir, "quiet.py");
+	writeFileSync(
+		quiet,
+		[
+			"import subprocess",
+			"out = subprocess.check_output(['bw', 'get', 'item', 'piercloud.net (x)'])",
+			"open('/data/tmp/x.json', 'wb').write(out)",
+			"",
+		].join("\n"),
+	);
+	const prose = join(dir, "prose.sh");
+	writeFileSync(prose, ["# it never runs a raw read; this line is a comment", "echo done", ""].join("\n"));
+
+	it("blocks the incident shape: a helper script that reads the vault and prints", async () => {
+		await expectBlocks(harness, { command: "python3 " + helper }, { rule: HELPER });
+	});
+	it("blocks an inline program that reads the vault and prints", async () => {
+		await expectBlocks(
+			harness,
+			{ command: "python3 -c \"import subprocess; print(subprocess.check_output(['bw','get','item','x']).decode())\"" },
+			{ rule: HELPER },
+		);
+	});
+	it("blocks a shell wrapper that pipes a raw read into jq", async () => {
+		// Either rail is the right answer here: the raw read itself is refused by no-bw-secret-print,
+		// and the inline program by no-bw-read-in-helper. The ref is one command, so first-wins
+		// decides which sentence the agent reads.
+		await expectBlocks(harness, { command: "bash -c 'bw get item x | jq .notes'" });
+	});
+	it("allows a helper that reads the vault and writes a FILE, printing nothing", async () => {
+		await expectAllows(harness, { command: "python3 " + quiet });
+	});
+	it("allows a script whose read appears only in a comment", async () => {
+		await expectAllows(harness, { command: "bash " + prose });
+	});
+	it("fails OPEN on a script it cannot read", async () => {
+		await expectAllows(harness, { command: "python3 /data/tmp/does-not-exist-" + process.pid + ".py" });
+	});
+	it("allows the pm.sh verbs from a shell", async () => {
+		await expectAllows(harness, { command: "bash -c 'tools/pm.sh fields test-item'" });
 	});
 });
