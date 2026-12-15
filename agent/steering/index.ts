@@ -146,6 +146,16 @@
 // pnpm: run pnpm install --frozen-lockfile (one global store)"; the
 // effective directory comes from the walker's cwd plus npm --prefix,
 // owner call 11 / pc-website #80) and
+// ./agent-steering-scope-guard.ts (a write or edit that CREATES a file
+// under this config's steering directory — ~/.pi/agent/steering, or any
+// agent/steering tree of this repo — whose content names a piercloud repo
+// (pc-<something>) or a piercloud path (~/personal/github/pc-, ~/.cache/pc,
+// /srv/pc-*, pcad.it) is refused: the split ruling puts every piercloud rail
+// in pc-tenant's public set or pc-host's private set, and this layer keeps
+// only the generic rules. The migration rail landed here the day after that
+// ruling and had to be moved, so the split is now a refusal. An EXISTING
+// file stays editable, so a legacy rail can be removed while its replacement
+// lands. Tests: ./agent-steering-scope-guard.test.ts.) and
 // ./secret-echo-guard.ts (2026-12-14: an agent ran `grep | sed
 // 's/^/export /'` over the file that holds the waitlist intake secret and
 // fed the result to `eval` — bash expanded it and every exported line,
@@ -350,6 +360,10 @@ import {
 	pnpmLockfileRules,
 } from "./pnpm-lockfile-guard.ts";
 import {
+	agentSteeringScopePlugin,
+	agentSteeringScopeRules,
+} from "./agent-steering-scope-guard.ts";
+import {
 	probeScopeGuardPlugin,
 	probeScopeGuardRules,
 } from "./probe-scope-guard.ts";
@@ -501,6 +515,10 @@ const baseConfig = defineConfig({
 		markdownShellWriteGuardPlugin,
 		// The owner's naming rule as a refusal (./pc-prefix-guard.ts).
 		pcPrefixGuardPlugin,
+		// A piercloud rail may not be CREATED in this config: it belongs to
+		// pc-tenant's public set or pc-host's private one
+		// (./agent-steering-scope-guard.ts).
+		agentSteeringScopePlugin,
 	],
 	rules: [
 		// Markdown handed to bash as a shell string: the backticks an agent
@@ -596,6 +614,10 @@ const baseConfig = defineConfig({
 		...secretFileReadGuardRules,
 		...bwCliGuardRules,
 		...pnpmLockfileRules,
+		// The split as a refusal: a NEW file in this config's steering
+		// directory that names a piercloud repo or path
+		// (./agent-steering-scope-guard.ts). An existing file stays editable.
+		...agentSteeringScopeRules,
 		// Owner rule R4: a PR/issue body cites code by a commit-pinned
 		// permalink or by symbol, never a bare path:NN.
 		...noBareCitationRules,

@@ -38,6 +38,8 @@
 		"agent-launch-gate.ts",
 		"agent-launch-gate.test.ts",
 		"truncation-guard.test.ts",
-		"markdown-shell-write-guard.test.ts"
+		"markdown-shell-write-guard.test.ts",
+		"agent-steering-scope-guard.ts",
+		"agent-steering-scope-guard.test.ts"
 	]
 }
