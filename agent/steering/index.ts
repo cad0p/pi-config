@@ -146,17 +146,6 @@
 // pnpm: run pnpm install --frozen-lockfile (one global store)"; the
 // effective directory comes from the walker's cwd plus npm --prefix,
 // owner call 11 / pc-website #80) and
-// ./migration-number-guard.ts (a `gh pr merge` whose PR ADDS a
-// '…/migrations/<digits>_…' file whose version the PR's own base branch
-// already holds is refused, naming the file, the version, the branch, the
-// holder and the next free version: 2026-12-14, two day-mode pc-control PRs
-// each wrote migrations/00147_…, the version was free when each branch was
-// cut and taken when the second merged, git conflicted on nothing, and
-// golang-migrate keys on the version, so the migrate step of dev went dirty
-// instead — two API reads, the PR's file list and the base branch's own
-// listing; fail-open on a read that cannot answer, and every unknown that is
-// not a positive clash: no repo list, no branch list, the shape is the rule)
-// and
 // ./secret-echo-guard.ts (2026-12-14: an agent ran `grep | sed
 // 's/^/export /'` over the file that holds the waitlist intake secret and
 // fed the result to `eval` — bash expanded it and every exported line,
@@ -360,12 +349,6 @@ import {
 	pnpmLockfilePlugin,
 	pnpmLockfileRules,
 } from "./pnpm-lockfile-guard.ts";
-// A merge that reuses a migration version already on its base branch
-// (pc-control #1745, 2026-12-14).
-import {
-	migrationNumberGuardPlugin,
-	migrationNumberRules,
-} from "./migration-number-guard.ts";
 import {
 	probeScopeGuardPlugin,
 	probeScopeGuardRules,
@@ -516,9 +499,6 @@ const baseConfig = defineConfig({
 		// A markdown document written through a shell string: bash runs its
 		// backtick code spans as command substitutions (./markdown-shell-write-guard.ts).
 		markdownShellWriteGuardPlugin,
-		// A merge that reuses an already-taken migration version
-		// (./migration-number-guard.ts).
-		migrationNumberGuardPlugin,
 		// The owner's naming rule as a refusal (./pc-prefix-guard.ts).
 		pcPrefixGuardPlugin,
 	],
@@ -616,10 +596,6 @@ const baseConfig = defineConfig({
 		...secretFileReadGuardRules,
 		...bwCliGuardRules,
 		...pnpmLockfileRules,
-		// A merge may not reuse a migration version its base branch holds:
-		// golang-migrate keys on it, so a duplicate is a dirty migrate step on
-		// dev and not a git conflict (pc-control #1745, 2026-12-14).
-		...migrationNumberRules,
 		// Owner rule R4: a PR/issue body cites code by a commit-pinned
 		// permalink or by symbol, never a bare path:NN.
 		...noBareCitationRules,
