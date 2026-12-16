@@ -1,4 +1,4 @@
-#!/usr/bin/bash
+#!/usr/bin/env bash
 # pi bash tool shell (settings.json "shellPath"). Every tool command runs in its own
 # transient scope under pc-tools.slice, so a memory blow-up is killed there (memcg OOM
 # or systemd-oomd picks the tool scope) instead of oomd killing the terminal scope that
@@ -8,6 +8,15 @@
 if [ -z "${PI_TOOLS_SCOPED:-}" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -S "${XDG_RUNTIME_DIR}/systemd/private" ] && command -v systemd-run >/dev/null 2>&1; then
   export PI_TOOLS_SCOPED=1
   exec systemd-run --user --scope --quiet --collect --expand-environment=no --slice=pc-tools.slice \
-    --unit="pc-tool-$$-${RANDOM}" -- /usr/bin/bash "$@"
+    --unit="pc-tool-$$-${RANDOM}" -- "$BASH" "$@"
 fi
-exec /usr/bin/bash "$@"
+# Darwin: no cgroups and no user systemd, so containment is impossible -- there is nothing
+# to charge a tool command's memory to. Best effort at victim selection only: drop this
+# command's jetsam band so the kernel prefers it over pi/Ghostty under pressure. This is
+# NOT a memory bound; the allocation still happens, and the clamp also deprioritises CPU
+# and I/O, which every tool command pays for.
+if [ -z "${PI_TOOLS_SCOPED:-}" ] && [ "$(uname -s)" = Darwin ] && [ -x /usr/sbin/taskpolicy ]; then
+  export PI_TOOLS_SCOPED=1
+  exec /usr/sbin/taskpolicy -c background "$BASH" "$@"
+fi
+exec "$BASH" "$@"
