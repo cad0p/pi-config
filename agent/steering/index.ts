@@ -849,6 +849,22 @@ export default {
 	// 2026-12-16: 42 → 43 errors, every one of them pre-existing on main).
 	// Same layer, same order: these rules are evaluated BEFORE the composed set's,
 	// so an agent's `tsh login` hears the one message and not a cluster's.
-	plugins: [...(baseConfig.plugins ?? []), tshLoginGuardPlugin, ...pcSet.plugins],
+	plugins: [
+		...(baseConfig.plugins ?? []),
+		tshLoginGuardPlugin,
+		// pi-steering 0.2.0-20261216.2 refuses to load a config whose rules route on a
+		// basename no plugin declares. These names are routed on (sessions-guard's
+		// unlink, day-mode-no-tests' runners) but never argv-read: declare them strict-empty.
+		{
+			name: "routed-basenames",
+			cliDescriptors: Object.fromEntries(
+				[
+					"unlink", "pytest", "py.test", "tox", "nox", "bats", "ansible-test", "pc-test",
+					"ci.sh", "ci-run.sh", "ci-jobs.sh", "lens-classes.sh", "gate-client.sh", "gate-runner.sh",
+				].map((b) => [b, {}]),
+			),
+		},
+		...pcSet.plugins,
+	],
 	rules: [...(baseConfig.rules ?? []), ...tshLoginRules, ...pcSet.rules],
 };
