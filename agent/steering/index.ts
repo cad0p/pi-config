@@ -892,6 +892,9 @@ export default {
 				[
 					"unlink", "pytest", "py.test", "tox", "nox", "bats", "ansible-test", "pc-test",
 					"ci.sh", "ci-run.sh", "ci-jobs.sh", "lens-classes.sh", "gate-client.sh", "gate-runner.sh",
+					// test-suite-guard / probe-scope-guard route on these and leave them to
+					// DECLARED_ELSEWHERE; when no other layer declares them the config won't load.
+					...["timeout", "nice"],
 				].map((b) => [b, {}]),
 			),
 		},
