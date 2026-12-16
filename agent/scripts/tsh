@@ -1,13 +1,68 @@
 #!/usr/bin/env bash
-# tsh — Pier's Mac wrapper around the signed Teleport client.
+# tsh — Pier's wrapper around the signed Teleport client.
 #
-# Installed as ~/.local/bin/tsh and /usr/local/bin/tsh (both symlinks to this
-# file); the client it wraps is /usr/local/bin/tsh-real -> /Applications/
-# tsh.app/Contents/MacOS/tsh.
+# Job 0 of this file is the one the owner cares about: a tsh call NEVER starts a
+# login by surprise. Everything else here (the 7-day TTL, the CA pin) exists to
+# keep that first job from breaking real work.
 #
-# Two jobs.
+# WHERE IT SITS. ~/.local/bin/tsh (and, on the Mac, /usr/local/bin/tsh) is a
+# symlink to THIS file; the client it wraps is <dir>/tsh-real (this machine:
+# ~/.local/bin/tsh-real; the Mac: /usr/local/bin/tsh-real ->
+# /Applications/tsh.app/Contents/MacOS/tsh). Both paths a tsh call can travel
+# land here: `tsh` on PATH (agents, tools, scripts) and the absolute path
+# ~/.ssh/config's ProxyCommand writes. Re-pointing ~/.local/bin/tsh at a
+# downloaded binary — that is what an upgrade does if you let it — silently
+# removes every rail below: move the new build to <dir>/tsh-real instead.
 #
-# 1. TTL (2026-12-10). A plain `tsh login` gets --ttl=10080 (7 days). Why a
+# 1. NO PROMPT (2026-12-10, second incident; re-ruled 2026-12-16). A caller
+#    whose TELEPORT_HOME holds no valid certificate for the proxy its command
+#    targets makes tsh open an INTERACTIVE LOGIN — on the Mac, a Touch ID popup
+#    on the owner's screen, from a command the agent thought was read-only.
+#    Measured 2026-12-16: an agent exported
+#    TELEPORT_HOME=~/.local/state/tsh-control/.tsh (a home that holds the
+#    control cluster ONLY) and reached pc-host-02, whose ProxyCommand is
+#    `tsh proxy ssh --proxy=teleport-admin.piercloud.net` — no admin profile in
+#    that home, so tsh started a passwordless login.
+#
+#    An isolated home is LEGITIMATE (another user, another identity), so the
+#    home is not the harm: the surprise is. The rule is therefore about the
+#    PROFILE, not the folder —
+#
+#      status, version,     passed through: they do not authenticate.
+#      help, config, logout
+#      tsh login ...        the ONE deliberate shape: refused unless
+#                           PC_TSH_ALLOW_LOGIN=1 (or the owner's older
+#                           PC_TSH_INTERACTIVE=1) is in the same command.
+#                           Agents never set either; steering refuses an
+#                           agent's `tsh login` without it. The owner asks for
+#                           it explicitly when he means it.
+#      any other auth cmd   ssh, scp, proxy, ls, db, kube, ping, apps, play,
+#                           exec, mfa: if the effective home
+#                           (${TELEPORT_HOME:-~/.tsh}) holds no valid, unexpired
+#                           certificate for the proxy the call targets
+#                           (--proxy, --cluster, TELEPORT_PROXY, else the
+#                           home's current-profile), the call is REFUSED with
+#                           one line naming the proxy, the home read and the
+#                           home that has it — exit 78, no prompt, and nothing
+#                           logged in. When the local certificate does not
+#                           settle it, one read-only probe decides:
+#                           `tsh status --format=json --proxy=<cluster>` with
+#                           stdin on /dev/null, bounded by timeout.
+#
+#    There is NO implicit login anywhere: not for the owner, not on a
+#    controlling terminal, not after a failed probe. An expired certificate
+#    refuses every caller; the owner logs in with the explicit shape.
+#
+#    The probe is only reached when the certificate is not already valid
+#    locally: a cert that parses, covers now, carries the home's user, and is
+#    signed by the CA this wrapper pinned for that home+proxy passes at once.
+#    The probe costs ~0.3 s (tsh's own startup plus its proxy round trip),
+#    which would otherwise be paid on every ssh connection. The pin is
+#    trust-on-first-use and is refreshed only by an explicit login: if a
+#    cluster's CA changes, agent calls stop instead of prompting, and the
+#    owner's next login re-pins.
+#
+# 2. TTL (2026-12-10). A plain `tsh login` gets --ttl=10080 (7 days). Why a
 #    wrapper and not the fork binary: the fork's tsh (cad0p/teleport
 #    feat/teleport-7d-ping-default) is self-built and UNSIGNED — no FIDO2, so
 #    --auth=passwordless dies with "FIDO2 unavailable in current build" and
@@ -18,85 +73,73 @@
 #      tsh login            -> tsh login --ttl=10080   (10080 min = 7 days)
 #      tsh login --ttl=2h   -> unchanged (an explicit TTL always wins)
 #
-# 2. NO PROMPT (2026-12-10, second incident). A caller whose TELEPORT_HOME
-#    holds no valid certificate for the cluster it is about to reach makes tsh
-#    open an INTERACTIVE LOGIN — on this Mac, a Touch ID popup on the owner's
-#    screen. Refusing is the rule (pc-host docs/invariants/no-interactive-tsh-
-#    login.md); this wrapper enforces it for EVERY caller, because it sits at
-#    both paths a tsh call travels: `tsh` on PATH (agents, tools, scripts) and
-#    /usr/local/bin/tsh, which is what ~/.ssh/config's ProxyCommand and
-#    `tsh config` write.
-#
-#      owner's terminal     (a controlling terminal and no PI_CODING_AGENT) —
-#                           tsh login passes, and any auth cmd whose home has
-#                           no valid certificate logs in first (7 days, prompt
-#                           on /dev/tty, output on stderr) and then runs.
-#      tsh login ...        otherwise refused unless PC_TSH_INTERACTIVE=1 AND
-#                           stdin and stdout are a TTY.
-#                           Agents never set that variable, and steering
-#                           refuses it.
-#      any other auth cmd   ssh, scp, proxy, ls, db, kube, ping, apps, play,
-#                           exec, mfa: if the effective home has no valid,
-#                           unexpired certificate for the target cluster, one
-#                           read-only probe decides —
-#                           `tsh status --format=json --proxy=<cluster>` with
-#                           stdin on /dev/null, bounded by timeout. rc != 0
-#                           refuses with ONE line naming the cluster, the home
-#                           read and the home that has it; exit 78. rc == 0
-#                           passes the call through.
-#      status, version,     passed through: they do not authenticate.
-#      help, config, logout
-#
-#    The probe is only reached when the certificate is not already valid
-#    locally: a cert that parses, covers now, carries the home's user, and is
-#    signed by the CA this wrapper pinned for that home+proxy passes at once.
-#    The probe costs ~0.3 s (tsh's own startup plus its proxy round trip),
-#    which would otherwise be paid on every ssh connection. The pin is
-#    trust-on-first-use and is refreshed only by the owner's interactive login:
-#    if a cluster's CA changes, agent calls stop instead of prompting, and the
-#    owner's next `tsh login` re-pins.
-#
 # The TTL subcommand rule is deliberately narrow: inject only when argv[0] is
 # `login`, or when argv[0] is a flag and `login` is a later token (the
 # `tsh --proxy=x login` shape). `tsh ssh host login` is never touched.
 #
 # Env:
-#   PC_TSH_REAL            real client (default /usr/local/bin/tsh-real)
+#   PC_TSH_REAL            real client (default: first of /usr/local/bin/tsh-real,
+#                          ~/.local/bin/tsh-real, /opt/homebrew/bin/tsh-real)
+#   PC_TSH_ALLOW_LOGIN=1   this login is deliberate (an agent never sets it)
+#   PC_TSH_INTERACTIVE=1   the owner's older spelling of the same opt-in
 #   PC_TSH_LOGIN_TTL       TTL minutes for a bare login (default 10080)
-#   PC_TSH_INTERACTIVE=1   owner-only: allow `tsh login` from a TTY
+#   PC_TSH_HOME_ADMIN      the home that carries the admin cluster (default ~/.tsh)
+#   PC_TSH_HOME_CONTROL    the home that carries the control cluster
+#                          (default ~/.local/state/tsh-control/.tsh)
 #   PC_TSH_GUARD_LOG       refusal log (default ~/.local/state/tsh-refusals.log)
 #   PC_TSH_WRAPPER_DEBUG=1 print the final argv on stderr
 set -Eeuo pipefail
 
-REAL="${PC_TSH_REAL:-/usr/local/bin/tsh-real}"
+# The real client: the first candidate that exists and is executable. Every
+# candidate lives NEXT TO the wrapper (a tsh upgrade must land as <dir>/tsh-real,
+# see the header) or, on the Mac, at the path the signed app installs.
+real_client() {
+  local c
+  for c in ${PC_TSH_REAL:-} /usr/local/bin/tsh-real "$HOME/.local/bin/tsh-real" /opt/homebrew/bin/tsh-real; do
+    if [ -n "$c" ] && [ -x "$c" ]; then printf '%s' "$c"; return 0; fi
+  done
+  return 1
+}
+
 LOGIN_TTL="${PC_TSH_LOGIN_TTL:-10080}"
 GUARD_LOG="${PC_TSH_GUARD_LOG:-$HOME/.local/state/tsh-refusals.log}"
 PIN_FILE="${PC_TSH_PIN_FILE:-$HOME/.local/state/tsh-guard/ca-pins}"
 
-# Day-mode homes on this Mac serve ONE cluster each; ~/.tsh serves all three.
-DAY_ADMIN_HOME="$HOME/.local/state/tsh-day-fallback/.tsh"
-DAY_CONTROL_HOME="$HOME/.local/state/tsh-control/.tsh"
+# ~/.tsh carries BOTH clusters (admin until 2026-12-23, control likewise) with
+# the near-root roles, which need no per-session MFA — the owner's identity.
 SHARED_HOME="$HOME/.tsh"
+ADMIN_HOME="${PC_TSH_HOME_ADMIN:-$SHARED_HOME}"
+CONTROL_HOME="${PC_TSH_HOME_CONTROL:-$HOME/.local/state/tsh-control/.tsh}"
 
-SSH_KEYGEN="$(command -v ssh-keygen || printf %s /usr/bin/ssh-keygen)"
-
-[[ -x "$REAL" ]] || {
-  printf 'tsh: no real client at %s — /usr/local/bin/tsh is this wrapper, the client is /usr/local/bin/tsh-real\n' "$REAL" >&2
+REAL="$(real_client)" || {
+  printf 'tsh: no real Teleport client found — expected %s/tsh-real (an upgrade that overwrote the wrapper must land there; see ~/.pi/agent/scripts/tsh)\n' \
+    "$HOME/.local/bin" >&2
   exit 127
 }
 
+SSH_KEYGEN="$(command -v ssh-keygen || printf %s /usr/bin/ssh-keygen)"
+
 # ---- one-line refusal ---------------------------------------------------
-refuse() {  # cluster home right-home why
+# The owner's words, verbatim: a caller reads WHICH proxy it failed to find, in
+# WHICH home it looked, and the two ways out.
+# Name the caller: the log's whole job is to answer "which action did this"
+# without an hour of 'log show' archaeology (the 18:04:19Z popup on 2026-12-10
+# was traced by hand). Parent pid + command line, same shape as
+# ~/.local/state/tsh-prompts.log, so one grep names a tool or an ssh client.
+log_refusal() {  # proxy home why
   local caller
-  printf 'tsh: refused — %s: cluster=%s home=%s right-home=%s (nothing was prompted; pc-host docs/invariants/no-interactive-tsh-login.md)\n' \
-    "$4" "$1" "$2" "$3" >&2
-  # Name the caller: the log's whole job is to answer "which action did this"
-  # without an hour of 'log show' archaeology (the 18:04:19Z popup on 2026-12-10
-  # was traced by hand). Parent pid + command line, same shape as
-  # ~/.local/state/tsh-prompts.log, so one grep names a tool or an ssh client.
   caller="$(ps -o command= -p "${PPID:-0}" 2>/dev/null | head -1 | cut -c1-300 || true)"
-  { printf '%s pid=%s parent=%s parent_cmd=%s cluster=%s home=%s\n' \
-      "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$$" "${PPID:-?}" "${caller:-?}" "$1" "$2" >>"$GUARD_LOG"; } 2>/dev/null || true
+  { printf '%s pid=%s parent=%s parent_cmd=%s proxy=%s home=%s why=%s\n' \
+      "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$$" "${PPID:-?}" "${caller:-?}" "$1" "$2" "$3" >>"$GUARD_LOG"; } 2>/dev/null || true
+}
+
+refuse() {  # proxy home right-home why
+  printf 'tsh: no valid %s login in %s; use ~/.tsh, or log that home in deliberately (nothing was prompted — %s)\n' \
+    "$1" "$2" "$4" >&2
+  if [ -n "${3:-}" ] && [ "$3" != "$2" ]; then
+    printf 'tsh: %s holds that login — to log that home in deliberately: PC_TSH_ALLOW_LOGIN=1 tsh login --proxy=%s\n' "$3" "$1" >&2
+  fi
+  log_refusal "$1" "$2" "$4"
   exit 78
 }
 
@@ -162,8 +205,8 @@ pin_ca() {  # home key fingerprint
 # The glob used to be read with 'head -1', i.e. ALPHABETICALLY first, so
 # 2026-12-10 19:22Z the wrapper read pc-admin-recovery's cert (expired
 # 2026-09-27) while pier's was valid to 2026-12-17: a VALID certificate was
-# reported as absent, which prompted a Touch ID login in the owner's terminal
-# and refused agents (~/.local/state/tsh-refusals.log 19:23:39Z; rows 25/37).
+# reported as absent, which refused agents (~/.local/state/tsh-refusals.log
+# 19:23:39Z; rows 25/37).
 cert_candidates() {  # home key
   ls -t "$1/keys/$2/"*-ssh/*-cert.pub 2>/dev/null || true
 }
@@ -173,7 +216,11 @@ cert_candidates() {  # home key
 cert_ok_one() {  # home key user cert
   local h="$1" k="$2" want="$3" cert="$4" dump ca_fp pinned from to now keyid
   [ -n "$cert" ] || return 1
-  dump="$("$SSH_KEYGEN" -L -f "$cert" 2>/dev/null)" || return 1
+  # ssh-keygen prints the validity window in LOCAL time; 'now' below is UTC.
+  # Comparing the two made every fresh certificate look not-yet-valid (measured
+  # 2026-12-16 16:12Z: cert from 16:40:46 local, now 16:12:28 UTC), so cert_ok
+  # fell through to a network probe on EVERY call. Pin the dump to UTC instead.
+  dump="$(TZ=UTC "$SSH_KEYGEN" -L -f "$cert" 2>/dev/null)" || return 1
   now="$(date -u +%Y-%m-%dT%H:%M:%S)"
   # 'Valid: forever' has no dates; the case below accepts it.
   case "$dump" in
@@ -214,7 +261,14 @@ cert_ok() {  # home key user
   return 1
 }
 
-# Re-pin every cluster present in a home (after the owner's own login).
+# Does this home even MENTION this proxy? No yaml and no keys dir means there is
+# nothing to log in with locally, so tsh's next move would be a fresh login;
+# refusing then needs no probe (and costs no network round trip).
+home_knows() {  # home key
+  [ -f "$1/$2.yaml" ] || [ -d "$1/keys/$2" ]
+}
+
+# Re-pin every cluster present in a home (after an explicit login).
 repin_home() {  # home
   local h="$1" dir k fp
   for dir in "$h"/keys/*/; do
@@ -231,34 +285,24 @@ repin_home() {  # home
 # The home that carries this cluster, for the refusal line.
 home_for() {  # cluster
   case "$1" in
-    teleport-control*) printf '%s' "$DAY_CONTROL_HOME" ;;
-    pc-host-*) printf '%s' "$DAY_ADMIN_HOME" ;;
-    *.piercloud.net) printf '%s' "$DAY_ADMIN_HOME" ;;
-    *) printf '%s' "$SHARED_HOME" ;;
+    teleport-control*|*control*cluster*) printf '%s' "$CONTROL_HOME" ;;
+    *) printf '%s' "$ADMIN_HOME" ;;
   esac
 }
 
 # The read-only verdict: tsh status with stdin closed, bounded in time.
-probe() {  # cluster
+probe() {  # cluster home
   if command -v timeout >/dev/null 2>&1; then
-    timeout 10 "$REAL" status --format=json --proxy="$1" </dev/null >/dev/null 2>&1
+    TELEPORT_HOME="$2" timeout 10 "$REAL" status --format=json --proxy="$1" </dev/null >/dev/null 2>&1
   else
-    "$REAL" status --format=json --proxy="$1" </dev/null >/dev/null 2>&1
+    TELEPORT_HOME="$2" "$REAL" status --format=json --proxy="$1" </dev/null >/dev/null 2>&1
   fi
 }
 
-# The owner at his own terminal: a controlling terminal AND not a coding agent.
-# Pi's bash tool (and every subagent) runs with no controlling terminal and with
-# PI_CODING_AGENT set, so both have to fail for an agent to pass. ssh's
-# ProxyCommand inherits the owner's controlling terminal even though its stdin
-# and stdout are the ssh stream, which is why the test is /dev/tty, not -t 0/-t 1.
-# Owner ruling 2026-12-10 ~19:25Z: "it should prompt" — in his terminal, an
-# expired certificate prompts a login instead of refusing.
-owner_terminal() {
-  [ -z "${PI_CODING_AGENT:-}" ] || return 1
-  [ -z "${PC_TSH_NO_PROMPT:-}" ] || return 1
-  (exec </dev/tty) 2>/dev/null || return 1
-  return 0
+# Is the deliberate-login opt-in set for THIS command? Both spellings: the
+# owner's older PC_TSH_INTERACTIVE and the one that names what it does.
+login_allowed() {
+  [ "${PC_TSH_ALLOW_LOGIN:-0}" = "1" ] || [ "${PC_TSH_INTERACTIVE:-0}" = "1" ]
 }
 
 # ---- subcommand gate ----------------------------------------------------
@@ -266,11 +310,16 @@ case "$sub" in
   status|version|help|config|logout|env|completion|"")
     : ;;                                   # local verbs: never authenticate
   login)
-    if owner_terminal; then
-      :
-    elif [ "${PC_TSH_INTERACTIVE:-0}" != "1" ] || [ ! -t 0 ] || [ ! -t 1 ]; then
-      refuse login "${TELEPORT_HOME:-$SHARED_HOME}" "n/a" \
-        "an interactive tsh login belongs to the owner: run 'PC_TSH_INTERACTIVE=1 tsh login' yourself in your own terminal (agents never set it, and steering refuses it)"
+    # 'tsh login --help' asks tsh a question, it does not authenticate: only an
+    # argv with no help flag on it reaches the gate.
+    for a in "${argv[@]}"; do
+      case "$a" in --help|-h) sub=help ;; esac
+    done
+    if [ "$sub" != help ] && ! login_allowed; then
+      printf 'tsh: refused a tsh login — it opens an authenticator on this machine and pops a prompt on the owner'"'"'s desktop (nothing was prompted).\n' >&2
+      printf 'tsh: ask the owner to log in, or set PC_TSH_ALLOW_LOGIN=1 in the same command when the login IS the intent. Agents never set it.\n' >&2
+      log_refusal login "${TELEPORT_HOME:-$SHARED_HOME}" "an explicit login without PC_TSH_ALLOW_LOGIN=1"
+      exit 78
     fi ;;
   *)
     home="${TELEPORT_HOME:-$SHARED_HOME}"
@@ -283,25 +332,18 @@ case "$sub" in
     key="${key%%:*}"
     if [ -z "$key" ]; then
       refuse "<none: the home has no current profile>" "$home" "$SHARED_HOME" \
-        "no cluster can be named for this call, so tsh would fall back to an interactive login"
+        "no proxy can be named for this call, so tsh would fall back to an interactive login"
     fi
     if ! cert_ok "$home" "$key" "$(flag_value --user)"; then
-      probe_rc=0
-      probe "$key" || probe_rc=$?
-      if [ "$probe_rc" -ne 0 ] && owner_terminal; then
-        # The owner's terminal: log in first (7 days, prompts on /dev/tty and
-        # writes to stderr, never stdout: under ssh's ProxyCommand stdout is
-        # the ssh stream), re-pin, then run the call he typed.
-        printf 'tsh: no valid certificate for %s in %s — logging you in (7 days)\n' "$key" "$home" >&2
-        login_rc=0
-        "$REAL" login --proxy="$key" --ttl="$LOGIN_TTL" </dev/tty >&2 || login_rc=$?
-        [ "$login_rc" -eq 0 ] || exit "$login_rc"
-        repin_home "$home"
-        probe_rc=0
+      if ! home_knows "$home" "$key"; then
+        refuse "$key" "$home" "$(home_for "$key")" \
+          "this home has no profile for that proxy, so tsh would start a login"
       fi
+      probe_rc=0
+      probe "$key" "$home" || probe_rc=$?
       if [ "$probe_rc" -ne 0 ]; then
         refuse "$key" "$home" "$(home_for "$key")" \
-          "no valid certificate for this cluster in the home read (tsh status rc=$probe_rc), so tsh would start an interactive login"
+          "no valid certificate for that proxy in the home read (tsh status rc=$probe_rc), so tsh would start an interactive login"
       fi
     fi ;;
 esac
@@ -326,8 +368,8 @@ if [ -n "${PC_TSH_WRAPPER_DEBUG:-}" ]; then
   printf 'tsh-wrapper: %s %s\n' "$REAL" "${argv[*]}" >&2
 fi
 
-# The owner's login is the only event that may re-pin a cluster's CA, so it
-# runs here (not via exec) and re-pins on success.
+# An explicit login is the only event that may re-pin a cluster's CA, so it runs
+# here (not via exec) and re-pins on success.
 if [ "$sub" = login ]; then
   rc=0
   "$REAL" "${argv[@]}" || rc=$?
