@@ -1,0 +1,50 @@
+name: steering suite
+
+# The global pi-steering config in agent/steering is code: the guards it
+# ships are only worth what their tests prove. Nothing ran them before this
+# workflow — a red suite (stdin-freeze, 2026-12-09 -> 2026-12-16) stayed
+# unnoticed until a human ran `pnpm test` by hand.
+#
+# KNOWN RED at introduction: the suite loads the GLOBAL config, which
+# composes the piercloud set from the pc-tenant-dev / pc-host-dev clones, and
+# `pnpm typecheck` has one stale SteeringConfig literal
+# (truncation-guard.test.ts:250). Both need their own fix before this job can
+# be required; until then it reports the state instead of hiding it.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: agent/steering
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      # The suite is its own launcher: `node --test`, one process (see
+      # agent/steering/test-suite-guard.ts — a worker pool is what the cgroup
+      # rule is about).
+      - name: Test
+        run: pnpm test
