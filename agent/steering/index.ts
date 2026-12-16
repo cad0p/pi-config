@@ -275,6 +275,7 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { composeRequested } from "./compose-gate.ts";
 import { basename } from "node:path";
 import { pathToFileURL } from "node:url";
 import { defineConfig } from "@cad0p/pi-steering";
@@ -717,30 +718,22 @@ interface PcLayer {
 }
 
 /**
- * Refuse everything a compose failure would have guarded: write and edit for
- * every target, bash for the usual suspects. A rule cannot match every bash
- * invocation (the engine routes bash rules by basename), so an exotic binary can
- * still run — but nothing can be CHANGED, which is the part that matters.
+ * The piercloud set could not be composed. THROW rather than return rules: while
+ * the config will not load, pi-steering's own guard refuses every mutating tool
+ * (`MUTATING_TOOLS` = bash, write, edit), which no rule can express — a bash
+ * rule routes on named basenames only, so a list of "usual suspects" always
+ * leaks (`mv`, `cp`, `rm`, `perl -pi`, `tee`, `find -delete`).
  *
  * @param why what failed, in the agent's words
- * @returns the three fail-closed rules
  */
-function unavailableRules(why: string): readonly unknown[] {
-	const reason =
+function unavailable(why: string): never {
+	throw new Error(
 		"the piercloud steering set did not load, so every piercloud rail is MISSING. " +
-		"Run git -C ~/personal/github/pc-tenant-dev pull --ff-only and " +
-		"git -C ~/personal/github/pc-host-dev pull --ff-only, then restart pi " +
-		"(" + why + ")";
-	return [
-		{ name: "pc-steering-unavailable", tool: "write", pattern: /.*/, reason },
-		{ name: "pc-steering-unavailable-edit", tool: "edit", pattern: /.*/, reason },
-		{
-			name: "pc-steering-unavailable-bash",
-			tool: "bash",
-			command: ["git", "gh", "make", "go", "cargo", "npm", "pnpm", "node", "python3", "bash", "sh"],
-			reason,
-		},
-	];
+			"Fetch first — a pull cannot see a checkout older than the rule move: " +
+			"git -C ~/personal/github/pc-tenant fetch --prune, then " +
+			"git -C ~/personal/github/pc-tenant-dev pull --ff-only, then /reload " +
+			"(" + why + ")",
+	);
 }
 
 /**
@@ -752,6 +745,18 @@ async function pcLayer(): Promise<PcLayer> {
 	const cwd = process.cwd();
 	let repoName = PC_REPO_NAME_FALLBACK;
 	let compose: { composePiercloud: (options: unknown) => Promise<PcLayer> } | null = null;
+
+	// Absent primaries are a FACT, not a fault (see compose-gate.ts): a machine that
+	// never had them is not one that should carry the set. An explicit
+	// PC_TENANT_DEV_DIR pointing at nothing is an assertion, so it still fails closed.
+	if (composeRequested(PC_TENANT_DEV, "PC_TENANT_DEV_DIR") === "skip") {
+		console.info(
+			"[pi-steering] [info] piercloud steering: no primaries at " + PC_TENANT_DEV +
+				" — pc rails are OFF on this machine, including the private process rules " +
+				"over Goldmine's orchestration folder",
+		);
+		return { plugins: [], rules: [] };
+	}
 	try {
 		compose = (await import(
 			pathToFileURL(join(PC_TENANT_DEV, ".pi", "steering", "compose.ts")).href
@@ -763,7 +768,7 @@ async function pcLayer(): Promise<PcLayer> {
 		)) as { PC_REPO_NAME?: RegExp };
 		if (repos.PC_REPO_NAME instanceof RegExp) repoName = repos.PC_REPO_NAME;
 	} catch (err) {
-		return { plugins: [], rules: unavailableRules(err instanceof Error ? err.message : String(err)) };
+		unavailable(err instanceof Error ? err.message : String(err));
 	}
 	// STAND DOWN ONLY WHERE SOMETHING ELSE REALLY CARRIES THE SET.
 	//
@@ -796,7 +801,7 @@ async function pcLayer(): Promise<PcLayer> {
 			privateRequired: process.env["PC_STEERING_PRIVATE"] === "required",
 		});
 	} catch (err) {
-		return { plugins: [], rules: unavailableRules(err instanceof Error ? err.message : String(err)) };
+		unavailable(err instanceof Error ? err.message : String(err));
 	}
 }
 
