@@ -21,6 +21,12 @@
  * the owner's screen. The owner asks for one explicitly; an agent asks its
  * orchestrator, which asks the owner.
  *
+ * The agent's own path exists and the refusal below names it FIRST, because on
+ * 2026-12-16 a lane read a refusal that only said "ask the owner" and concluded
+ * a slice's Teleport was out of reach: `pc-agent-tsh-login <alias>` (installed
+ * 2026-12-14, own TELEPORT_HOME under ~/.local/state/tsh-agent, the passkey
+ * ceremony in the shared headless browser) logs in with no prompt at all.
+ *
  * The opt-in is read from the SAME command, three ways the login's environment
  * can carry it: a prefix assignment (`PC_TSH_ALLOW_LOGIN=1 tsh login`), an
  * export earlier in the chain, or — for a shell string the walker does not
@@ -157,9 +163,10 @@ export const tshLoginGuardPlugin = {
 };
 
 const REASON =
-	"A tsh login is not an agent's call: it opens an authenticator on this machine and pops a prompt on the owner's desktop. " +
+	"An agent logs in to a slice's Teleport with `pc-agent-tsh-login <alias>` (passwordless, headless browser, no prompt; `--status` prints the ssh line); only a login to another cluster needs the owner, and that one carries PC_TSH_ALLOW_LOGIN=1 in the same command. " +
+	"A bare tsh login is not an agent's call: it opens an authenticator on this machine and pops a prompt on the owner's desktop. " +
 	"The default ~/.tsh already holds a valid login for every cluster this machine uses, with the near-root roles that need no per-session MFA — use it, no TELEPORT_HOME needed. " +
-	"If a login has expired, ask the orchestrator, which asks the owner; only a login the owner has approved may be run, and it carries PC_TSH_ALLOW_LOGIN=1 in the same command.";
+	"If a login has expired, ask the orchestrator, which asks the owner.";
 
 export const tshLoginRules = [
 	{
