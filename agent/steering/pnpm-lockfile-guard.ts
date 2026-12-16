@@ -124,7 +124,7 @@ export function findPnpmLockfile(start: string): string | null {
  * the base cannot be resolved statically (fail-closed callers decide
  * what unknown means).
  */
-function placePath(raw: string, base: string | null): string | null {
+export function placePath(raw: string, base: string | null): string | null {
 	let p = raw.trim().replace(/^["']+|["']+$/g, "");
 	if (p === "") return null;
 	if (p === "~" || p.startsWith("~/")) p = join(homedir(), p.slice(1));
@@ -136,7 +136,7 @@ function placePath(raw: string, base: string | null): string | null {
 }
 
 /** The walker's effective cwd for this ref, or null when it is unknown. */
-function effectiveCwd(ctx: PredicateContext): string | null {
+export function effectiveCwd(ctx: PredicateContext): string | null {
 	const fromWalker = ctx.walkerState?.cwd;
 	if (typeof fromWalker === "string" && fromWalker !== "" && fromWalker !== "unknown") {
 		return fromWalker;

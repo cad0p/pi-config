@@ -146,6 +146,19 @@
 // pnpm: run pnpm install --frozen-lockfile (one global store)"; the
 // effective directory comes from the walker's cwd plus npm --prefix,
 // owner call 11 / pc-website #80) and
+// ./agent-npm-install-guard.ts (2026-12-16: a bare `pnpm install` in
+// ~/.pi/agent/npm rewrote the lockfile — 1241 lines — and materialized
+// pi-ai's anthropic/aws SDKs, because a hand-run install leaves
+// autoInstallPeers at the package manager's default. pi's own managed
+// install passes --config.auto-install-peers=false and
+// strict-peer-dependencies=false for exactly this reason, and says so:
+// stale auto-installed pi peers block later updates. The rule refuses an
+// npm/pnpm/bun install verb whose effective directory is a pi-managed root
+// (`<agentDir>/npm`, or `<project>/.pi/npm` for `pi install -l`) and names
+// `pi install` / `pi update --extension` / `pi update --all` as the way.
+// It fails OPEN on an unplaceable directory — a false block would stop
+// ordinary installs everywhere. Tests: ./agent-npm-install-guard.test.ts.)
+// and
 // ./agent-steering-scope-guard.ts (a write or edit that CREATES a file
 // under this config's steering directory — ~/.pi/agent/steering, or any
 // agent/steering tree of this repo — whose content names a piercloud repo
@@ -363,6 +376,10 @@ import {
 	pnpmLockfileRules,
 } from "./pnpm-lockfile-guard.ts";
 import {
+	agentNpmInstallPlugin,
+	agentNpmInstallRules,
+} from "./agent-npm-install-guard.ts";
+import {
 	agentSteeringScopePlugin,
 	agentSteeringScopeRules,
 } from "./agent-steering-scope-guard.ts";
@@ -504,6 +521,7 @@ const baseConfig = defineConfig({
 		secretFileReadGuardPlugin,
 		bwCliGuardPlugin,
 		pnpmLockfilePlugin,
+		agentNpmInstallPlugin,
 		probeScopeGuardPlugin,
 		commitHookGuardPlugin,
 		frontmatterLimitPlugin,
@@ -614,6 +632,11 @@ const baseConfig = defineConfig({
 		...secretFileReadGuardRules,
 		...bwCliGuardRules,
 		...pnpmLockfileRules,
+		// The pi-managed dependency root is written only by pi
+		// (./agent-npm-install-guard.ts): a bare pnpm/npm/bun install in
+		// ~/.pi/agent/npm rewrites the lockfile and installs the
+		// host-provided pi peers that pi's managed install disables.
+		...agentNpmInstallRules,
 		// The split as a refusal: a NEW file in this config's steering
 		// directory that names a piercloud repo or path
 		// (./agent-steering-scope-guard.ts). An existing file stays editable.
