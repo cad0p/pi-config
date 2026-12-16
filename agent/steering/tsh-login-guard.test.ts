@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { expectAllows, expectBlocks, loadHarness } from "@cad0p/pi-steering/testing";
 import { tshLoginGuardPlugin, tshLoginRules } from "./tsh-login-guard.ts";
@@ -44,6 +45,32 @@ describe("no-agent-tsh-login: the act it refuses", () => {
 	});
 	it("blocks a shell string", async () => {
 		await expectBlocks(harness, { cwd: CWD, command: "bash -c 'tsh login --proxy=a.example.net'" });
+	});
+});
+
+/**
+ * The 2026-12-16 near-miss: a lane read the refusal, found only "ask the
+ * orchestrator, which asks the owner", and concluded a slice's Teleport was out
+ * of reach — while `pc-agent-tsh-login <alias>` had been installed two days
+ * earlier. The wrapper must be the FIRST thing the block reason says, ahead of
+ * the owner's fallback and ahead of the desktop prompt it exists to avoid.
+ */
+describe("no-agent-tsh-login: the sentence the refusal leads with", () => {
+	it("names pc-agent-tsh-login before the owner and before the prompt", () => {
+		const reason = tshLoginRules.map((rule) => rule.reason).join("\n");
+		const wrapper = reason.indexOf("pc-agent-tsh-login <alias>");
+		assert.ok(wrapper >= 0, "the refusal must name the sanctioned agent login");
+		const optIn = reason.indexOf("PC_TSH_ALLOW_LOGIN");
+		assert.ok(optIn >= 0, "the refusal must still state the owner's opt-in");
+		assert.ok(
+			wrapper < optIn,
+			"the wrapper is named before the owner's opt-in, which is a login to another cluster",
+		);
+		const prompt = reason.indexOf("authenticator");
+		assert.ok(
+			prompt < 0 || wrapper < prompt,
+			"the wrapper is named before the desktop prompt it replaces",
+		);
 	});
 });
 
