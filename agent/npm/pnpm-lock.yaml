@@ -24,8 +24,8 @@ importers:
         specifier: 0.0.1-20261211.0
         version: 0.0.1-20261211.0
       '@cad0p/pi-napkin':
-        specifier: 0.7.3-20261215.1
-        version: 0.7.3-20261215.1
+        specifier: 0.7.3-20261215.3
+        version: 0.7.3-20261215.3
       '@cad0p/pi-pioneer-provider':
         specifier: 0.2.4-20261102.0
         version: 0.2.4-20261102.0
@@ -45,8 +45,8 @@ importers:
         specifier: 0.3.0-20261211.1
         version: 0.3.0-20261211.1(typebox@1.3.37)
       '@cad0p/pi-usage':
-        specifier: ^0.11.6-20261207.0
-        version: 0.11.6-20261207.0
+        specifier: ^0.11.6-20261215.0
+        version: 0.11.6-20261215.0
       '@getpipher/vision':
         specifier: ^0.5.3
         version: 0.5.3(typebox@1.3.37)
@@ -106,8 +106,8 @@ packages:
     peerDependencies:
       '@earendil-works/pi-coding-agent': '>=0.84.0'
 
-  '@cad0p/pi-napkin@0.7.3-20261215.1':
-    resolution: {integrity: sha512-18uvcE35KSkj9kZduzBQX5K9uql8BteVs053FCtEvPsLjf4gHv1kU6mqTri3fjrMJthdnR9XSWlt3FKHGXBPxQ==}
+  '@cad0p/pi-napkin@0.7.3-20261215.3':
+    resolution: {integrity: sha512-/Kb7Y1vVXc0y4sguPt/j/mG+p5zAI9Aa5JglB2tExi9UOzMae35J2L48Jp7vGn+l6KYAe8/DFCKu+yJxJWuwBw==}
     peerDependencies:
       '@earendil-works/pi-coding-agent': '>=0.86.0'
       '@earendil-works/pi-tui': '>=0.74.0'
@@ -154,8 +154,8 @@ packages:
       '@earendil-works/pi-tui': '>=0.87.0'
       typebox: ^1.0.0
 
-  '@cad0p/pi-usage@0.11.6-20261207.0':
-    resolution: {integrity: sha512-zdDigThFCIA9KZGcopuTASPqQDDo80bVCKUC36sVECJ8cPCDbPATP0tLRCagsKbFfUeKUpImNhAB6+Qa3mz9rA==}
+  '@cad0p/pi-usage@0.11.6-20261215.0':
+    resolution: {integrity: sha512-eln93zZAq+ke8LMQRFIvkzFxB3x6dyzcryoxul0/uTbOYXrZ8cVXChkT+Ux45uPBaEdViT6I8qeHIXYB+Lzv8g==}
     engines: {node: '>=22.19.0'}
     hasBin: true
 
@@ -329,7 +329,7 @@ snapshots:
     dependencies:
       '@cad0p/pi-background-work': 0.0.1-20261028.2
 
-  '@cad0p/pi-napkin@0.7.3-20261215.1':
+  '@cad0p/pi-napkin@0.7.3-20261215.3':
     dependencies:
       '@cad0p/napkin': 0.14.0-20261214.0
       '@cad0p/unbash-walker': 0.1.0-20260904.0
@@ -358,7 +358,7 @@ snapshots:
       '@cad0p/pi-background-work': 0.0.2
       typebox: 1.3.37
 
-  '@cad0p/pi-usage@0.11.6-20261207.0': {}
+  '@cad0p/pi-usage@0.11.6-20261215.0': {}
 
   '@cad0p/unbash-walker@0.1.0-20260904.0':
     dependencies:
