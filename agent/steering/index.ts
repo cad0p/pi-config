@@ -96,15 +96,23 @@
 // ./rm-relative-guard.ts (a recursive rm on a relative path is
 // refused unless the same command &&-chains an absolute cd —
 // incident 2026-11-07 rm in the wrong cwd deleted pc-tenant/.local) and
-// ./tsh-guard.ts (no agent may change the shared Teleport client state
-// ~/.tsh: no login/logout without an isolated TELEPORT_HOME, no
-// write/edit/cp/mv/rm/tee/sed -i into it, tsh ssh/scp/proxy/db/kube need
-// --proxy= or TELEPORT_PROXY= on the shared home — owner ruling
-// 2026-11-08 — and, since the 2026-11-22 discovery incident, a
-// shared-home bare 'tsh ls' (no --all/-R) is refused: list every cluster
-// with the native 'tsh ls --all' instead (status is read-only and always
-// passes), and a tsh ssh/scp naming a known node of the other cluster is
-// refused with the right proxy) and
+// ./tsh-login-guard.ts (2026-12-16: a Teleport login is the owner's
+// call, never an agent's. Refused is the ACT `tsh login` — direct,
+// under env/sudo/timeout, or in a bash/sh shell string — unless
+// PC_TSH_ALLOW_LOGIN=1 is set in the SAME command; every other tsh
+// subcommand, and every isolated TELEPORT_HOME that holds a profile for
+// the proxy it targets, stays allowed. What makes the login dangerous is
+// that it opens an authenticator on this machine: the incident was a
+// command that reached a node whose ~/.ssh/config ProxyCommand is
+// `tsh proxy ssh --proxy=…`, found no profile for that cluster in the
+// home the agent had exported, and started a passwordless login — a
+// prompt on the owner's desktop. The other half of the ruling is the
+// entry point itself, ~/.pi/agent/scripts/tsh in front of the real
+// client: it refuses any auth command whose effective home holds no
+// valid certificate for the target proxy, naming the proxy and the home
+// instead of prompting. The cluster-specific Teleport rails (shared-home
+// writes, --proxy pins, 'tsh ls --all', the wrong-cluster node check)
+// live in the piercloud sets, not here) and
 // ./critical-path-label-guard.ts (agents never apply or remove the
 // owner's critical-path label on a cad0p/pc-* repo: the merge queue's
 // actor check binds the flag to account 14107574, which agent sessions
@@ -387,6 +395,8 @@ import {
 	probeScopeGuardPlugin,
 	probeScopeGuardRules,
 } from "./probe-scope-guard.ts";
+// A Teleport login is the owner's call, never an agent's (./tsh-login-guard.ts).
+import { tshLoginGuardPlugin, tshLoginRules } from "./tsh-login-guard.ts";
 // Owner ruling 2026-11-27: no commit-time git hooks, anywhere.
 import { commitHookGuardPlugin, commitHookRules } from "./commit-hook-guard.ts";
 // A file's frontmatter limits (limit-lines/-bytes/-line-chars, steering-check) hold on every write/edit.
@@ -832,6 +842,13 @@ const pcSet = await pcLayer();
 
 export default {
 	...baseConfig,
-	plugins: [...(baseConfig.plugins ?? []), ...pcSet.plugins],
-	rules: [...(baseConfig.rules ?? []), ...pcSet.rules],
+	// The Teleport login rail rides the LAYER, not the `defineConfig` site above:
+	// its rule carries the match-all arm (`command: { any: true }`, no basename to
+	// declare), and that narrowed site is at its instantiation limit — one more
+	// spread rule array surfaces TS2375 on the whole rule tuple (measured
+	// 2026-12-16: 42 → 43 errors, every one of them pre-existing on main).
+	// Same layer, same order: these rules are evaluated BEFORE the composed set's,
+	// so an agent's `tsh login` hears the one message and not a cluster's.
+	plugins: [...(baseConfig.plugins ?? []), tshLoginGuardPlugin, ...pcSet.plugins],
+	rules: [...(baseConfig.rules ?? []), ...tshLoginRules, ...pcSet.rules],
 };

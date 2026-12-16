@@ -9,14 +9,14 @@ importers:
   .:
     devDependencies:
       '@cad0p/pi-napkin':
-        specifier: 0.7.0-20260814.2
-        version: 0.7.0-20260814.2(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3))(@earendil-works/pi-tui@0.85.1)(@sinclair/typebox@0.34.52)
+        specifier: 0.7.3-20261215.3
+        version: 0.7.3-20261215.3(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3))(@earendil-works/pi-tui@0.85.1)(@sinclair/typebox@0.34.52)
       '@cad0p/pi-steering':
-        specifier: 0.2.0-20261215.0
-        version: 0.2.0-20261215.0(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3))
+        specifier: 0.2.0-20261216.2
+        version: 0.2.0-20261216.2(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3))
       '@cad0p/pi-steering-github':
         specifier: 0.1.0-20261211.0
-        version: 0.1.0-20261211.0(@cad0p/pi-steering@0.2.0-20261215.0(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3)))(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3))(@earendil-works/pi-tui@0.85.1)(@sinclair/typebox@0.34.52)
+        version: 0.1.0-20261211.0(@cad0p/pi-steering@0.2.0-20261216.2(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3)))(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3))(@earendil-works/pi-tui@0.85.1)(@sinclair/typebox@0.34.52)
       '@earendil-works/pi-coding-agent':
         specifier: 0.85.1
         version: 0.85.1(ws@8.21.3)
@@ -143,8 +143,9 @@ packages:
     resolution: {integrity: sha512-NVpXZ0fdRk9P0T3ZMipe29b1rpjlqfqOHqwILO2gfUDSOxS6h4wUp5425W7qxq4R5ku0MW/f1jXg/JzHLm9Ftw==}
     hasBin: true
 
-  '@cad0p/napkin@0.14.0-20260814.2':
-    resolution: {integrity: sha512-PGhpY5v1FgrqIboE7ZZSicg17yXCkJUDmKRiQI9D66q/97WsYtYv34Qw7kOIrWZymYyzyuMPTfRs3uLq0wPBPw==}
+  '@cad0p/napkin@0.14.0-20261214.0':
+    resolution: {integrity: sha512-DmrnWSgVtpTPc7eFpP3fEdP7+MrcH0rERc6asy7qhJwbYRMHGo9an4vzIkN2aWDpOzusDWtTnip55ykMZn+uwQ==}
+    engines: {node: '>=22.16'}
     hasBin: true
 
   '@cad0p/pi-napkin@0.7.0-20260814.0':
@@ -154,10 +155,10 @@ packages:
       '@earendil-works/pi-tui': '>=0.74.0'
       '@sinclair/typebox': ^0.34.49
 
-  '@cad0p/pi-napkin@0.7.0-20260814.2':
-    resolution: {integrity: sha512-nolRgsQqlPZfQWEPfkByZo0/nJwpNnNkTwQpLBv0M6IqiQpWiU7wePIWcOtLDJyAVV3cvT/DhOgPFSaf93cGpQ==}
+  '@cad0p/pi-napkin@0.7.3-20261215.3':
+    resolution: {integrity: sha512-/Kb7Y1vVXc0y4sguPt/j/mG+p5zAI9Aa5JglB2tExi9UOzMae35J2L48Jp7vGn+l6KYAe8/DFCKu+yJxJWuwBw==}
     peerDependencies:
-      '@earendil-works/pi-coding-agent': '>=0.74.0'
+      '@earendil-works/pi-coding-agent': '>=0.86.0'
       '@earendil-works/pi-tui': '>=0.74.0'
       '@sinclair/typebox': ^0.34.49
 
@@ -173,12 +174,16 @@ packages:
     peerDependencies:
       '@cad0p/pi-steering': 0.2.0-20261211.0
 
-  '@cad0p/pi-steering@0.2.0-20261215.0':
-    resolution: {integrity: sha512-huJAzvgkKK77dtYv/DGz5pBwpSQgXQn5sp4bMCjf0ryHoC9EJmhNPy1iMwgc5Arfej23KqULItERUO1bJKyJHA==}
+  '@cad0p/pi-steering@0.2.0-20261216.2':
+    resolution: {integrity: sha512-EhLDXssaEcpJmED/YA6tySyzlNe6TfCZevSci1csE7CqJ1TCTSbkceuio5raowehlgW8uo6vcsXV6dSNn81ykQ==}
     engines: {node: '>=22.19.0'}
     hasBin: true
     peerDependencies:
       '@earendil-works/pi-coding-agent': '>=0.79.1'
+
+  '@cad0p/unbash-walker@0.1.0-20260904.0':
+    resolution: {integrity: sha512-FWstcWAriXgYnLJZcyj1E2ExRvYDku3CARRorQX1ROVFRjbjfN4QaiQ1LumpXbPa4MtoZAAqnX+yc1m2LM8ZUw==}
+    engines: {node: '>=22'}
 
   '@cad0p/unbash-walker@0.1.0-20261211.0':
     resolution: {integrity: sha512-1REB8KTly1Pn+A5MDU5vll4E1BStiT5N1P3gS+zZsGFepJWKcRLvWsKPBpJyi8JxBN/N/Kwj6rC4x8hxGcUtQg==}
@@ -1110,7 +1115,7 @@ snapshots:
     optionalDependencies:
       glimpseui: 0.3.7
 
-  '@cad0p/napkin@0.14.0-20260814.2':
+  '@cad0p/napkin@0.14.0-20261214.0':
     dependencies:
       chalk: 5.6.2
       commander: 14.0.3
@@ -1130,33 +1135,39 @@ snapshots:
       '@earendil-works/pi-tui': 0.85.1
       '@sinclair/typebox': 0.34.52
 
-  '@cad0p/pi-napkin@0.7.0-20260814.2(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3))(@earendil-works/pi-tui@0.85.1)(@sinclair/typebox@0.34.52)':
+  '@cad0p/pi-napkin@0.7.3-20261215.3(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3))(@earendil-works/pi-tui@0.85.1)(@sinclair/typebox@0.34.52)':
     dependencies:
-      '@cad0p/napkin': 0.14.0-20260814.2
+      '@cad0p/napkin': 0.14.0-20261214.0
+      '@cad0p/unbash-walker': 0.1.0-20260904.0
       '@earendil-works/pi-coding-agent': 0.85.1(ws@8.21.3)
       '@earendil-works/pi-tui': 0.85.1
       '@sinclair/typebox': 0.34.52
+      unbash: 4.0.11
 
-  '@cad0p/pi-steering-flags@0.1.1-20261211.0(@cad0p/pi-steering@0.2.0-20261215.0(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3)))':
+  '@cad0p/pi-steering-flags@0.1.1-20261211.0(@cad0p/pi-steering@0.2.0-20261216.2(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3)))':
     dependencies:
-      '@cad0p/pi-steering': 0.2.0-20261215.0(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3))
+      '@cad0p/pi-steering': 0.2.0-20261216.2(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3))
 
-  '@cad0p/pi-steering-github@0.1.0-20261211.0(@cad0p/pi-steering@0.2.0-20261215.0(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3)))(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3))(@earendil-works/pi-tui@0.85.1)(@sinclair/typebox@0.34.52)':
+  '@cad0p/pi-steering-github@0.1.0-20261211.0(@cad0p/pi-steering@0.2.0-20261216.2(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3)))(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3))(@earendil-works/pi-tui@0.85.1)(@sinclair/typebox@0.34.52)':
     dependencies:
       '@cad0p/pi-napkin': 0.7.0-20260814.0(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3))(@earendil-works/pi-tui@0.85.1)(@sinclair/typebox@0.34.52)
-      '@cad0p/pi-steering': 0.2.0-20261215.0(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3))
-      '@cad0p/pi-steering-flags': 0.1.1-20261211.0(@cad0p/pi-steering@0.2.0-20261215.0(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3)))
+      '@cad0p/pi-steering': 0.2.0-20261216.2(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3))
+      '@cad0p/pi-steering-flags': 0.1.1-20261211.0(@cad0p/pi-steering@0.2.0-20261216.2(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3)))
     transitivePeerDependencies:
       - '@earendil-works/pi-coding-agent'
       - '@earendil-works/pi-tui'
       - '@sinclair/typebox'
 
-  '@cad0p/pi-steering@0.2.0-20261215.0(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3))':
+  '@cad0p/pi-steering@0.2.0-20261216.2(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3))':
     dependencies:
       '@cad0p/unbash-walker': 0.1.0-20261211.0
       '@earendil-works/pi-coding-agent': 0.85.1(ws@8.21.3)
       jiti: 2.7.0
       unbash: 3.0.0
+
+  '@cad0p/unbash-walker@0.1.0-20260904.0':
+    dependencies:
+      unbash: 4.0.11
 
   '@cad0p/unbash-walker@0.1.0-20261211.0':
     dependencies:
