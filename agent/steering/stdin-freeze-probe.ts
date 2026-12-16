@@ -9,6 +9,17 @@
  *
  * Prints one JSON line: { done, readers } — readers are the functions
  * (`<file>:<function>`) that opened the FIFO, so the test can prove each reader was reached.
+ *
+ * Two passes, because the shipped config routes the same command away from
+ * one of the readers. Evaluated first-match-wins, `pr-body-from-vault-file`
+ * sits before `pr-create-needs-issue-link` and refuses every DIRECT
+ * `--body-file` path ("only the pinned substitution is accepted"), so the
+ * closing-keyword reader is unreachable while the body-file rules are on —
+ * asserting it there would only ever test the routing. Pass 2 disables the
+ * two body-file rules (the documented raw-body combo), which lands the
+ * command on that rule's direct-path fallback: `ctx.readFile` -> core's
+ * non-blocking open -> the FIFO. The union of both passes is what the test
+ * compares against.
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -63,15 +74,30 @@ const commands = [
 	`gh api repos/cad0p/pc-host/issues/1/comments -F body=@${fifo}`,
 	`gh api repos/cad0p/pc-host/issues/1/comments --input ${fifo}`,
 ];
-for (const cwd of [dir, clone]) {
-	for (const command of commands) {
-		try {
-			await expectAllows(harness, { command, cwd });
-		} catch {
-			// a block is fine: only a hang is the failure under test
+async function evaluateAll(candidate: typeof harness): Promise<void> {
+	for (const cwd of [dir, clone]) {
+		for (const command of commands) {
+			try {
+				await expectAllows(candidate, { command, cwd });
+			} catch {
+				// a block is fine: only a hang is the failure under test
+			}
 		}
 	}
 }
+
+// Pass 1: the shipped config, every rule on.
+await evaluateAll(harness);
+
+// Pass 2: the same commands with the body-file rules off, so the
+// closing-keyword reader's direct-path fallback runs (see the header).
+const rawBodyHarness = loadHarness({
+	config: {
+		...config,
+		disabledRules: ["pr-body-from-vault-file", "issue-body-from-vault-file"],
+	},
+});
+await evaluateAll(rawBodyHarness);
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(JSON.stringify({ done: true, readers: [...readers].sort() }));
 process.exit(0);
