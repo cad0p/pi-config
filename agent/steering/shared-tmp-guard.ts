@@ -20,6 +20,7 @@
  * the same list as the /dev/shm guard. Known gap, as there: an absolute
  * redirect target (`> /tmp/x`) is not visible to predicates.
  */
+import type { Rule } from "@cad0p/pi-steering";
 
 import { existsSync } from "node:fs";
 import { readRegularFile } from "./safe-read.ts";
@@ -123,4 +124,4 @@ export const sharedTmpRules = [
 		when: { touchesSharedTmp: true },
 		reason,
 	},
-];
+] as const satisfies readonly Rule[];

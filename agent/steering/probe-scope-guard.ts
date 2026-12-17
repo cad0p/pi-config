@@ -54,6 +54,7 @@
  *     starts another script) is invisible; steering sees only the
  *     agent's own argv.
  */
+import type { Rule } from "@cad0p/pi-steering";
 
 import { definePredicate, unwrapBooleanLeafArg } from "@cad0p/pi-steering";
 import type {
@@ -243,7 +244,7 @@ export const probeScopeGuardRules = [
 		when: { leaksUnboundedProbe: true },
 		reason: REASON,
 	},
-];
+] as const satisfies readonly Rule[];
 
 export const probeScopeGuardPlugin = {
 	name: "probe-scope-guard",

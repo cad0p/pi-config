@@ -22,6 +22,8 @@
  * Known gap (same as ./dev-shm-guard.ts): a bare redirect
  * (`cat > .git/hooks/pre-commit`) is invisible to predicates.
  */
+import type { Plugin } from "@cad0p/pi-steering";
+import type { Rule } from "@cad0p/pi-steering";
 
 import type { PredicateShape } from "@cad0p/pi-steering";
 
@@ -90,7 +92,7 @@ export const commitHookGuardPlugin = {
 			return !!m && m[2] !== "/dev/null";
 		},
 	},
-};
+} as const satisfies Plugin;
 
 const REASON =
 	"No commit-time git hooks (pre-commit, prepare-commit-msg, commit-msg, pre-merge-commit), no hook managers (pre-commit, husky, lefthook) and no core.hooksPath: owner ruling 2026-11-27, hooks slow down every lane's every commit. Put the check in CI or in the tick duty instead. Reading, listing and removing existing hooks is allowed.";
@@ -107,4 +109,4 @@ export const commitHookRules = [
 	},
 	{ name: "no-hook-manager", tool: "bash" as const, command: [...HOOK_MANAGERS], reason: REASON },
 	{ name: "no-hooks-path", tool: "bash" as const, command: "git", when: { setsHooksPath: true }, reason: REASON },
-];
+] as const satisfies readonly Rule[];

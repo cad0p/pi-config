@@ -66,6 +66,7 @@
  * `(` subshell that `cd`s is not). The temporary scope (`pi install` from a
  * throwaway dir) is not covered: its path is not stable enough to name.
  */
+import type { Rule } from "@cad0p/pi-steering";
 import { definePredicate, unwrapBooleanLeafArg } from "@cad0p/pi-steering";
 import type {
 	BooleanLeafArgs,
@@ -178,7 +179,10 @@ function scan(
 	tool: Installer,
 ): { verb: string | undefined; relocation: string | null } {
 	const words = argv(ctx);
-	const { dir, value: valueFlags } = FLAGS[tool];
+	// `FLAGS[tool]` is a union of readonly tuples, so `.includes(x)` on the
+	// union resolves its parameter to `never`. Widen once, keep the literals.
+	const dir: readonly string[] = FLAGS[tool].dir;
+	const valueFlags: readonly string[] = FLAGS[tool].value;
 	let verb: string | undefined;
 	let relocation: string | null = null;
 	for (let i = 0; i < words.length; i++) {
@@ -269,7 +273,7 @@ export const agentNpmInstallRules = [
 		when: { installTargetsAgentNpmRoot: true },
 		reason: AGENT_NPM_INSTALL_REASON,
 	},
-];
+] as const satisfies readonly Rule[];
 
 export const agentNpmInstallPlugin = {
 	name: "agent-npm-install-guard",

@@ -74,6 +74,7 @@
  *     and read constantly, and a refusal there teaches an agent to route
  *     around the guard.
  */
+import type { Rule } from "@cad0p/pi-steering";
 
 import { definePredicate, unwrapBooleanLeafArg } from "@cad0p/pi-steering";
 import type {
@@ -409,7 +410,7 @@ export const secretFileReadGuardRules = [
 		when: { printsSecretFile: true },
 		reason: REASON,
 	},
-];
+] as const satisfies readonly Rule[];
 
 export const secretFileReadGuardPlugin = {
 	name: "secret-file-read-guard",

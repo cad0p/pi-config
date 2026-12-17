@@ -61,6 +61,7 @@
  *     are not agents' tool calls: they are bounded where they live, in pc-host.
  *     This file only refuses a session that would do the same thing by hand.
  */
+import type { Rule } from "@cad0p/pi-steering";
 
 import { homedir } from "node:os";
 import { definePredicate, unwrapBooleanLeafArg } from "@cad0p/pi-steering";
@@ -451,4 +452,4 @@ export const cacheKeepGuardRules = [
 		when: { deletesBuildCacheRoot: true },
 		reason: ROOT_REASON,
 	},
-];
+] as const satisfies readonly Rule[];

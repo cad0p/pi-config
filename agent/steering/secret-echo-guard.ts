@@ -53,6 +53,7 @@
  *     PATH entry);
  *   - the READ tool: pi-steering 0.2.0 gates bash / write / edit only.
  */
+import type { Rule } from "@cad0p/pi-steering";
 
 import { definePredicate, unwrapBooleanLeafArg } from "@cad0p/pi-steering";
 import type {
@@ -165,7 +166,7 @@ export const secretEchoGuardRules = [
 		when: { echoesSecretIntoShell: true },
 		reason: REASON,
 	},
-];
+] as const satisfies readonly Rule[];
 
 export const secretEchoGuardPlugin = {
 	name: "secret-echo-guard",

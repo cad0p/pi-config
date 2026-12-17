@@ -56,6 +56,7 @@
  *     reached through an alias/variable — steering sees only the
  *     agent's own commands.
  */
+import type { Rule } from "@cad0p/pi-steering";
 
 import { definePredicate, unwrapBooleanLeafArg } from "@cad0p/pi-steering";
 import type {
@@ -172,7 +173,7 @@ export const rmRelativeGuardRules = [
 		},
 		reason: REASON,
 	} as const,
-];
+] as const satisfies readonly Rule[];
 
 export const rmRelativeGuardPlugin = {
 	name: "rm-relative-guard",

@@ -328,7 +328,7 @@ import { composeRequested } from "./compose-gate.ts";
 import { basename } from "node:path";
 import { pathToFileURL } from "node:url";
 import { defineConfig } from "@cad0p/pi-steering";
-import type { PredicateShape } from "@cad0p/pi-steering";
+import type { Plugin, PredicateShape, Rule } from "@cad0p/pi-steering";
 import gitPlugin from "@cad0p/pi-steering/plugins/git";
 import rmPlugin from "@cad0p/pi-steering/plugins/rm";
 import napkinSteeringPlugin from "@cad0p/pi-napkin/steering";
@@ -784,10 +784,19 @@ function inPcRepo(cwd: string, repoName: RegExp): boolean {
 	return repoName.test(basename(top));
 }
 
-/** What the composed layer contributes. */
+/**
+ * What the composed layer contributes.
+ *
+ * Typed with pi-steering's own `Plugin` / `Rule` rather than `unknown`: the
+ * composed files are outside this TS program (dynamic `import()` of another
+ * checkout), so literals cannot narrow here — but the SHAPE can and must, or
+ * every downstream consumer (the default export, each guard test's
+ * `loadHarness({ config })`) sees `unknown[]` and stops being type-checked at
+ * all. Name-level narrowing across the boundary stays a load-time job.
+ */
 interface PcLayer {
-	plugins: readonly unknown[];
-	rules: readonly unknown[];
+	plugins: readonly Plugin[];
+	rules: readonly Rule[];
 }
 
 /**
@@ -817,7 +826,7 @@ function unavailable(why: string): never {
 async function pcLayer(): Promise<PcLayer> {
 	const cwd = process.cwd();
 	let repoName = PC_REPO_NAME_FALLBACK;
-	let compose: { composePiercloud: (options: unknown) => Promise<PcLayer> } | null = null;
+	let compose: { composePiercloud: (options: unknown) => Promise<PcLayer> };
 
 	// Absent primaries are a FACT, not a fault (see compose-gate.ts): a machine that
 	// never had them is not one that should carry the set. An explicit

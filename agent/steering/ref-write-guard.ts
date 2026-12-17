@@ -33,6 +33,8 @@
  *   - A shell wrapper that rebuilds the command internally
  *     ('bash -c "$CMD"') is not visible.
  */
+import type { Plugin } from "@cad0p/pi-steering";
+import type { Rule } from "@cad0p/pi-steering";
 
 import type { PredicateShape } from "@cad0p/pi-steering";
 
@@ -250,7 +252,7 @@ export const refWriteGuardPlugin = {
 			return writesMainRef(words);
 		},
 	},
-};
+} as const satisfies Plugin;
 
 const REASON =
 	"Do not rewrite main/master with git plumbing (update-ref, branch -f, checkout -B, switch -C, a forced fetch refspec, symbolic-ref). Plumbing writes bypass the fast-forward check and can orphan another session's unpushed commits. Land the change with 'git merge <source>' (or 'git pull --no-rebase'), or do the work on a feature branch and merge it. 'reset --hard' and 'push --force' are already refused by their own rules.";
@@ -263,4 +265,4 @@ export const refWriteGuardRules = [
 		when: { writesMainRef: true },
 		reason: REASON,
 	},
-];
+] as const satisfies readonly Rule[];

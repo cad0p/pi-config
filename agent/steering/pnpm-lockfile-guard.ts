@@ -57,6 +57,7 @@
  *   - a script or Makefile that runs npm internally — steering sees only
  *     the agent's own commands.
  */
+import type { Rule } from "@cad0p/pi-steering";
 
 import { definePredicate, unwrapBooleanLeafArg } from "@cad0p/pi-steering";
 import type {
@@ -199,7 +200,7 @@ export const pnpmLockfileRules = [
 		when: { npmInstallInPnpmRepo: true },
 		reason: REASON,
 	},
-];
+] as const satisfies readonly Rule[];
 
 export const pnpmLockfilePlugin = {
 	name: "pnpm-lockfile-guard",

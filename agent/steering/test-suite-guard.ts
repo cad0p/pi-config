@@ -66,6 +66,7 @@
  *     named anything but test*) is invisible; steering sees only the
  *     agent's own argv.
  */
+import type { Rule } from "@cad0p/pi-steering";
 
 import { definePredicate, unwrapBooleanLeafArg } from "@cad0p/pi-steering";
 import type {
@@ -471,7 +472,7 @@ export const testSuiteGuardRules = [
 		when: { runsUnboundedTestSuite: true },
 		reason: REASON,
 	},
-];
+] as const satisfies readonly Rule[];
 
 export const testSuiteGuardPlugin = {
 	name: "test-suite-guard",

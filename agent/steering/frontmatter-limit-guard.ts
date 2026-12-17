@@ -24,6 +24,8 @@
  * tool, which runs the check. Known gap (as ./dev-shm-guard.ts): a bare
  * redirect (`> file`) and interpreter writes (python3/node/awk) are not seen.
  */
+import type { Plugin } from "@cad0p/pi-steering";
+import type { Rule } from "@cad0p/pi-steering";
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -186,7 +188,7 @@ export const frontmatterLimitPlugin = {
 			return targets.some((t) => t && hasLimits(abs(t)));
 		},
 	},
-};
+} as const satisfies Plugin;
 
 async function editReason(ctx: Ctx): Promise<string> {
 	const c = candidateOf(ctx.input ?? {}, ctx.cwd ?? "");
@@ -207,4 +209,4 @@ export const frontmatterLimitRules = [
 		when: { shellWritesLimitedFile: true },
 		reason: SHELL_REASON,
 	},
-];
+] as const satisfies readonly Rule[];

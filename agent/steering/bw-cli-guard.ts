@@ -48,6 +48,7 @@
  * inside a helper script (or the repo tooling: tools/pm.sh consumes
  * BW_SESSION and never prints a value), or ask the owner.
  */
+import type { Rule } from "@cad0p/pi-steering";
 
 import { definePredicate, unwrapBooleanLeafArg } from "@cad0p/pi-steering";
 import type {
@@ -66,6 +67,17 @@ declare global {
 		bwbioImplicitRotation: PredicateShape<boolean>;
 		/** `when.echoesBwSession` — echo/printf of BW_SESSION. */
 		echoesBwSession: PredicateShape<boolean>;
+		/**
+		 * `when.bwPayloadInArgv` — a bw/bwbio ref that hands the CLI a payload in
+		 * argv, or puts an object where the verb goes.
+		 */
+		bwPayloadInArgv: PredicateShape<boolean>;
+		/**
+		 * `when.bwReadInHelper` — an interpreter whose program (inline, or the
+		 * script file it names) reads the vault and prints. Async: the engine
+		 * awaits it.
+		 */
+		bwReadInHelper: PredicateShape<boolean>;
 	}
 }
 
@@ -489,7 +501,7 @@ export const bwCliGuardRules = [
 		when: { echoesBwSession: true },
 		reason: ECHO_REASON,
 	},
-];
+] as const satisfies readonly Rule[];
 
 export const bwCliGuardPlugin = {
 	name: "bw-cli-guard",

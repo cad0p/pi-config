@@ -15,6 +15,7 @@
  * script (any non-markdown file) that copies files into such a path. Reads, rm and modinfo stay
  * allowed. DKMS and aurora-carry write there from their own processes, which this does not see.
  */
+import type { Rule } from "@cad0p/pi-steering";
 
 import type { PredicateShape } from "@cad0p/pi-steering";
 
@@ -117,4 +118,4 @@ export const kernelModuleCarryRules = [
 		when: { scriptCopiesIntoModuleUpdates: true },
 		reason: REASON,
 	},
-];
+] as const satisfies readonly Rule[];

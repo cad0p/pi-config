@@ -42,6 +42,7 @@
  *   - a prune reached through a shell hop the walker does not expand (ssh, a
  *     script file) is not visible here.
  */
+import type { Rule } from "@cad0p/pi-steering";
 
 import { definePredicate, unwrapBooleanLeafArg } from "@cad0p/pi-steering";
 import type { BooleanLeafArgs, PredicateShape } from "@cad0p/pi-steering";
@@ -197,4 +198,4 @@ export const dockerCacheGuardRules = [
 		when: { unscopedDockerCachePrune: true },
 		reason: REASON,
 	},
-];
+] as const satisfies readonly Rule[];

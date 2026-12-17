@@ -46,6 +46,7 @@
  * allowed (it carries no document signal), and a top-level \`cat >> f.md
  * <<EOF\` is invisible to every bash rule, so only its \`-c\` form is refused.
  */
+import type { Plugin } from "@cad0p/pi-steering";
 
 import type { PredicateShape, Rule } from "@cad0p/pi-steering";
 
@@ -268,9 +269,9 @@ export const markdownShellWriteGuardPlugin = {
 			return evaluatingBacktickSpans(evaluatingPayload(payload)).length > 0;
 		},
 	},
-};
+} as const satisfies Plugin;
 
-export const markdownShellWriteRules: Rule[] = [
+export const markdownShellWriteRules = [
 	{
 		name: "no-shell-backtick-document-write",
 		tool: "bash",
@@ -285,4 +286,4 @@ export const markdownShellWriteRules: Rule[] = [
 		when: { shellDashCFeedsDocument: true },
 		reason: REASON,
 	},
-];
+] as const satisfies readonly Rule[];

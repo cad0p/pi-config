@@ -65,6 +65,7 @@
  *     `env bash -c`), and a script that runs git internally —
  *     steering only ever sees the agent's own commands.
  */
+import type { Rule } from "@cad0p/pi-steering";
 
 import { definePredicate, unwrapBooleanLeafArg } from "@cad0p/pi-steering";
 import type {
@@ -436,7 +437,7 @@ export const goldmineSharedGuardRules = [
 		when: { goldmineCommitWithoutPathspec: true },
 		reason: COMMIT_REASON,
 	},
-];
+] as const satisfies readonly Rule[];
 
 export const goldmineSharedGuardPlugin = {
 	name: "goldmine-shared-guard",

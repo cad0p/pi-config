@@ -35,6 +35,8 @@
  * internally is invisible here — steering sees only the agent's own
  * commands. Isolate those at the source (HOME / GIT_CONFIG_GLOBAL).
  */
+import type { Plugin } from "@cad0p/pi-steering";
+import type { Rule } from "@cad0p/pi-steering";
 
 import type { PredicateShape } from "@cad0p/pi-steering";
 import { homedir } from "node:os";
@@ -303,7 +305,7 @@ export const gitIdentityGuardPlugin = {
 			return foreignIdentityIn(words, envOf(ctx), typeof cwd === "string" ? cwd : undefined);
 		},
 	},
-};
+} as const satisfies Plugin;
 
 const REASON =
 	"Do not change the global git identity (user.name / user.email / signing key / gpgsign) or rewrite ~/.gitconfig / ~/.config/git/config: on 2026-10-30 it was set to `t <t@t>` and every later push failed signature verification. Use a one-off `git -c user.email=… commit`, a repo-local `git config user.email …`, or an isolated HOME / GIT_CONFIG_GLOBAL for tests. Ask the user for global changes.";
@@ -347,4 +349,4 @@ export const gitIdentityRules = [
 		when: { touchesGlobalGitConfig: true },
 		reason: REASON,
 	},
-];
+] as const satisfies readonly Rule[];

@@ -50,6 +50,8 @@
  * path in a script), the split-word form (an UNQUOTED path, argv[0] "/Applications/Google") is
  * a declared command name, and the profile rules catch why an agent reaches for it at all.
  */
+import type { Plugin } from "@cad0p/pi-steering";
+import type { Rule } from "@cad0p/pi-steering";
 
 import type { PredicateShape } from "@cad0p/pi-steering";
 import { join } from "node:path";
@@ -470,7 +472,7 @@ export const browserWindowGuardPlugin = {
 			return writesOwnerBrowserControl(content, input?.path ?? "");
 		},
 	},
-};
+} as const satisfies Plugin;
 
 const LAUNCHER =
 	"Start the AGENT BROWSER instead: pc-host tools/verification-browser/agent-browser.sh (no-op when CDP :9333 already answers; reuse it). It is a HEADED Helium on a private headless wayland output - a systemd-run unit with MemoryMax/CPUQuota/TasksMax/RuntimeMaxSec on alarm, a Docker Desktop container with --memory/--cpus/--pids-limit on the Mac - so bot walls (Cloudflare Turnstile) see a desktop browser while nothing reaches Pier's screen or takes focus; profile ~/.pc/agent-browser/profile, never one of his own. Drive it with tools/verification-browser/cdp.py; sign in with the *_login.py helpers, which read username/password/TOTP from Bitwarden (~/.bw-session) and never print them. A lane that needs its own profile: agent-browser.sh --port auto (9334..9400), then CDP_PORT for the drivers. Guide: Goldmine personal/github/pcad.it-infra/guides/2026-12-10-drive-a-dashboard-with-the-agent-browser.md.";
@@ -593,4 +595,4 @@ export const browserWindowRules = [
 		when: { ownerBrowserProfileWrite: true },
 		reason: REASON_PROFILE,
 	},
-];
+] as const satisfies readonly Rule[];

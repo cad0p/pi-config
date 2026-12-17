@@ -43,6 +43,7 @@
  * piercloud name assembled at runtime is invisible. The point is the ordinary
  * mistake: an agent writing the rail here because it was working in a pc repo.
  */
+import type { Rule } from "@cad0p/pi-steering";
 
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -155,7 +156,7 @@ export const agentSteeringScopeRules = [
 		when: { addsPiercloudRuleToAgentSteering: true },
 		reason: AGENT_STEERING_SCOPE_REASON,
 	},
-];
+] as const satisfies readonly Rule[];
 
 /**
  * The plugin: the predicate (typing for `when.addsPiercloudRuleToAgentSteering`)

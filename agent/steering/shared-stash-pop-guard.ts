@@ -44,6 +44,7 @@
  *     payload is not threaded for R2 (`parseGitCall` resolves against the
  *     walker's cwd): an unplaceable repo allows.
  */
+import type { Rule } from "@cad0p/pi-steering";
 
 import { definePredicate, unwrapBooleanLeafArg } from "@cad0p/pi-steering";
 import type {
@@ -252,7 +253,7 @@ export const sharedStashPopGuardRules = [
 		when: { foreignStashPop: true },
 		reason: FOREIGN_REASON,
 	},
-];
+] as const satisfies readonly Rule[];
 
 export const sharedStashPopGuardPlugin = {
 	name: "shared-stash-pop-guard",

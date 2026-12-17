@@ -112,6 +112,7 @@
  *     scope for this draft (the owner rule also names docs; see
  *     README "open toggles").
  */
+import type { Plugin } from "@cad0p/pi-steering";
 
 import type { PredicateContext, PredicateShape, Rule } from "@cad0p/pi-steering";
 import { readRegularFile } from "./safe-read.ts";
@@ -1137,7 +1138,7 @@ const citationReason = async (ctx: PredicateContext): Promise<string> => {
 export const noBareCitationPlugin = {
 	name: "pinned-citation",
 	predicates: { bodyHasBareCitation },
-};
+} as const satisfies Plugin;
 
 /**
  * The rule. `gh` routes through the descriptor owned by
