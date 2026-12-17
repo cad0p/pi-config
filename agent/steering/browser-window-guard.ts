@@ -382,55 +382,66 @@ export const OWNER_PROFILE_CONSUMERS = [
 	"plutil",
 ] as const;
 
-/**
- * Consumer names another plugin in this config already declares (agent-config-guard, the rm
- * plugin, dev-shm-guard, secret-file-read-guard). Re-declaring one only produces a
- * descriptor-collision warning and the merger keeps the first: leave it to its owner. The
- * rules still route on them - a descriptor declared anywhere resolves the basename.
- */
-const DECLARED_ELSEWHERE = new Set([
-	"awk",
-	"base64",
-	"cat",
-	"chmod",
-	"cp",
-	"grep",
-	"head",
-	"jq",
-	"less",
-	"ln",
-	"more",
-	"mv",
-	"node",
-	"od",
-	"python",
-	"python3",
-	"rg",
-	"rm",
-	"rsync",
-	"sed",
-	"strings",
-	"tac",
-	"tail",
-	"tar",
-	"xxd",
-]);
-
 export const browserWindowGuardPlugin = {
 	name: "browser-window-guard",
-	cliDescriptors: Object.fromEntries(
-		[
-			...BROWSER_BINARIES,
-			"xdg-open",
-			"pc-browser",
-			"open",
-			"osascript",
-			"agent-browser.sh",
-			"wayvnc",
-			...VNC_VIEWER_BINARIES,
-			...OWNER_PROFILE_CONSUMERS.filter((c) => !DECLARED_ELSEWHERE.has(c)),
-		].map((b) => [b, {}]),
-	),
+	// Literal keys, not a computed map: `Object.fromEntries` types every key as
+	// `string`, so the basename union defineConfig threads into
+	// BashRule.command would accept `command: "crhomium"`. The consumer half
+	// omits the names another plugin in this config already declares
+	// (agent-config-guard, the rm plugin, dev-shm-guard, secret-file-read-guard):
+	// re-declaring one only produces a descriptor-collision warning and the
+	// merger keeps the first. The rules above still route on them - a descriptor
+	// declared anywhere resolves the basename.
+	cliDescriptors: {
+		// BROWSER_BINARIES
+		"chromium": {},
+		"chromium-browser": {},
+		"helium": {},
+		"google-chrome": {},
+		"google-chrome-stable": {},
+		"chrome": {},
+		"firefox": {},
+		"brave": {},
+		"microsoft-edge": {},
+		"microsoft-edge-stable": {},
+		"Helium": {},
+		"Chromium": {},
+		"Safari": {},
+		"Google": {},
+		"CfT": {},
+		// launchers
+		"xdg-open": {},
+		"pc-browser": {},
+		"open": {},
+		"osascript": {},
+		"agent-browser.sh": {},
+		"wayvnc": {},
+		// VNC_VIEWER_BINARIES
+		"vncviewer": {},
+		"xvncviewer": {},
+		"xtigervncviewer": {},
+		"tigervncviewer": {},
+		"realvnc-vncviewer": {},
+		"ssvncviewer": {},
+		"gvncviewer": {},
+		"wlvncc": {},
+		"remmina": {},
+		"vinagre": {},
+		"krdc": {},
+		"Screen": {},
+		// OWNER_PROFILE_CONSUMERS minus the descriptors other plugins own
+		"ls": {},
+		"find": {},
+		"stat": {},
+		"du": {},
+		"file": {},
+		"chown": {},
+		"zip": {},
+		"scp": {},
+		"sqlite3": {},
+		"defaults": {},
+		"plutil": {},
+	},
 	predicates: {
 		headedBrowserLaunch: (args: unknown, ctx: Ctx) => {
 			if (args !== true) return false;

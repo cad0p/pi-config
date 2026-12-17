@@ -73,7 +73,16 @@ const cmdOf = (ctx: { input?: { command?: string } }) =>
 
 export const commitHookGuardPlugin = {
 	name: "commit-hook-guard",
-	cliDescriptors: Object.fromEntries(HOOK_MANAGERS.map((b) => [b, {}])),
+	// Literal keys, not `Object.fromEntries(HOOK_MANAGERS)`: a computed map types
+	// every key as `string`, so this plugin contributes nothing to the basename
+	// union defineConfig threads into BashRule.command and `"pre-comit"` would
+	// typecheck. HOOK_MANAGERS above stays the routing source: a new manager goes
+	// in both (pi-steering #150 names the drift at load).
+	cliDescriptors: {
+		"pre-commit": {},
+		husky: {},
+		lefthook: {},
+	},
 	predicates: {
 		installsCommitHook: (args: unknown, ctx: { input?: { command?: string } }) => {
 			if (args !== true) return false;

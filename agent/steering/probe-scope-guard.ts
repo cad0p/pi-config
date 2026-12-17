@@ -83,20 +83,6 @@ export const PROBE_LAUNCHERS = [
 	"sleep",
 ] as const;
 
-/**
- * Basenames another plugin already declares (agent-config-guard in
- * index.ts owns bash/sh/python/python3; tsh-guard owns timeout;
- * re-declaring a descriptor is a merger warning, and warnings disable
- * steering in strict mode).
- */
-const DECLARED_ELSEWHERE = new Set([
-	"bash",
-	"sh",
-	"python",
-	"python3",
-	"timeout",
-]);
-
 /** Read-only inspection: never routed, so the pattern may be an argument. */
 export const READ_ONLY_INSPECTION = [
 	"ps",
@@ -248,11 +234,19 @@ export const probeScopeGuardRules = [
 
 export const probeScopeGuardPlugin = {
 	name: "probe-scope-guard",
-	cliDescriptors: Object.fromEntries(
-		PROBE_LAUNCHERS.filter((b) => !DECLARED_ELSEWHERE.has(b)).map((b) => [
-			b,
-			{},
-		]),
-	),
+	// Literal keys, not a computed map: `Object.fromEntries` types every key as
+	// `string`, so the basename union defineConfig threads into
+	// BashRule.command would accept `command: "setssid"`. The five launchers
+	// this plugin routes on but does not declare - bash/sh/python/python3
+	// (agent-config-guard in index.ts) and timeout (tsh-guard) - are absent on
+	// purpose: re-declaring a descriptor is a merger warning, and warnings
+	// disable steering in strict mode. A descriptor declared anywhere in the
+	// config still resolves the basename for the rules above.
+	cliDescriptors: {
+		setsid: {},
+		nohup: {},
+		"systemd-run": {},
+		sleep: {},
+	},
 	predicates: { leaksUnboundedProbe: leaksUnboundedProbePredicate },
 } as const satisfies Plugin;

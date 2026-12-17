@@ -175,9 +175,6 @@ export const SECRET_PRINT_CONSUMERS = [
 	"dd",
 ] as const;
 
-/** Basenames whose descriptors already exist in this config. */
-const DECLARED_ELSEWHERE = new Set(["cp", "dd", "sed", "awk"]);
-
 /** Expand the home spellings the walker may leave unresolved. */
 function expandHome(p: string): string {
 	return p
@@ -414,10 +411,34 @@ export const secretFileReadGuardRules = [
 
 export const secretFileReadGuardPlugin = {
 	name: "secret-file-read-guard",
-	cliDescriptors: Object.fromEntries(
-		SECRET_PRINT_CONSUMERS.filter((b) => !DECLARED_ELSEWHERE.has(b)).map(
-			(b) => [b, {}],
-		),
-	),
+	// Literal keys, not a computed map: `Object.fromEntries` types every key as
+	// `string`, so the basename union defineConfig threads into
+	// BashRule.command would accept `command: "caat"`. cp/dd/sed/awk are absent
+	// on purpose (another plugin already declares those descriptors;
+	// re-declaring one is a merger warning, and warnings disable steering in
+	// strict mode) - the rules above still route on them.
+	cliDescriptors: {
+		cat: {},
+		tac: {},
+		less: {},
+		more: {},
+		most: {},
+		bat: {},
+		batcat: {},
+		nl: {},
+		head: {},
+		tail: {},
+		strings: {},
+		xxd: {},
+		od: {},
+		hexdump: {},
+		base64: {},
+		jq: {},
+		yq: {},
+		diff: {},
+		cmp: {},
+		grep: {},
+		rg: {},
+	},
 	predicates: { printsSecretFile },
 } as const satisfies Plugin;

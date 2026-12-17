@@ -170,6 +170,13 @@ export const secretEchoGuardRules = [
 
 export const secretEchoGuardPlugin = {
 	name: "secret-echo-guard",
-	cliDescriptors: Object.fromEntries(SECRET_ECHO_FEEDERS.map((b) => [b, {}])),
+	// Literal keys: see commit-hook-guard.ts - a computed map widens them to
+	// `string` and hides a `command: "evl"` typo from tsc. SECRET_ECHO_FEEDERS
+	// above stays the routing source; a new feeder goes in both.
+	cliDescriptors: {
+		eval: {},
+		export: {},
+		set: {},
+	},
 	predicates: { echoesSecretIntoShell },
 } as const satisfies Plugin;
