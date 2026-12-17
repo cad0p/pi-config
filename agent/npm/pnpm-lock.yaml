@@ -33,8 +33,11 @@ importers:
         specifier: 1.4.0-20261102.0
         version: 1.4.0-20261102.0
       '@cad0p/pi-steering':
-        specifier: 0.2.0-20261215.0
-        version: 0.2.0-20261215.0
+        specifier: 0.2.0-20261216.2
+        version: 0.2.0-20261216.2
+      '@cad0p/pi-steering-github':
+        specifier: 0.1.0-20261211.0
+        version: 0.1.0-20261211.0(@cad0p/pi-steering@0.2.0-20261216.2)
       '@cad0p/pi-subagents-tintinweb':
         specifier: 0.22.0-20261213.0
         version: 0.22.0-20261213.0
@@ -65,6 +68,10 @@ packages:
   '@babel/runtime@7.29.7':
     resolution: {integrity: sha512-Nq8OhGWiZIZGV6hLHoyAKLLcJihP/xFeBMGJoUrxTX2psI8dCifzLhZISFb+VWS3wFMRDmCGw5R+dOySCqPLhw==}
     engines: {node: '>=6.9.0'}
+
+  '@cad0p/napkin@0.14.0':
+    resolution: {integrity: sha512-ZAzS1Wxn5j/sxAbfa2QI6/5vK/aDgb38earcESDqp8h6O/4lepNqsFMOOV/TYkIbL1U8ZgpCuTGgp9Wm81843A==}
+    hasBin: true
 
   '@cad0p/napkin@0.14.0-20261214.0':
     resolution: {integrity: sha512-DmrnWSgVtpTPc7eFpP3fEdP7+MrcH0rERc6asy7qhJwbYRMHGo9an4vzIkN2aWDpOzusDWtTnip55ykMZn+uwQ==}
@@ -106,6 +113,13 @@ packages:
     peerDependencies:
       '@earendil-works/pi-coding-agent': '>=0.84.0'
 
+  '@cad0p/pi-napkin@0.7.0-20260814.0':
+    resolution: {integrity: sha512-xRCSD644EP77A2AAtLSxF0jBiMthFMTLxdMyboYwGGwq0QucJb7ccwpXPLE9im9KIYjqtlrVsb/JJq8y9NvDgQ==}
+    peerDependencies:
+      '@earendil-works/pi-coding-agent': '>=0.74.0'
+      '@earendil-works/pi-tui': '>=0.74.0'
+      '@sinclair/typebox': ^0.34.49
+
   '@cad0p/pi-napkin@0.7.3-20261215.3':
     resolution: {integrity: sha512-/Kb7Y1vVXc0y4sguPt/j/mG+p5zAI9Aa5JglB2tExi9UOzMae35J2L48Jp7vGn+l6KYAe8/DFCKu+yJxJWuwBw==}
     peerDependencies:
@@ -123,8 +137,20 @@ packages:
     resolution: {integrity: sha512-YQtcWpltIenRyFyoiK3BimI8SWYMiP5+7nN2+D09mwX+iQMlOcwQiW9rbHAtrhF1IpcyeNCyX8yWPHoKuxuvWw==}
     engines: {node: '>=22.19.0'}
 
-  '@cad0p/pi-steering@0.2.0-20261215.0':
-    resolution: {integrity: sha512-huJAzvgkKK77dtYv/DGz5pBwpSQgXQn5sp4bMCjf0ryHoC9EJmhNPy1iMwgc5Arfej23KqULItERUO1bJKyJHA==}
+  '@cad0p/pi-steering-flags@0.1.1-20261211.0':
+    resolution: {integrity: sha512-ZcvqSZ+ilDKuwf1KOJzcdITR7f5ARGAAHqcQq5A88u8Wn43VZ7rI2Cab4xdK5R4YGvOjuoY9ISO7MXV03sjIxA==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      '@cad0p/pi-steering': 0.2.0-20261211.0
+
+  '@cad0p/pi-steering-github@0.1.0-20261211.0':
+    resolution: {integrity: sha512-l95UKa4mwCPsNqEwhiR71L8ClnJ/nmA5affce4UHZ9YTLVxUTF9ulT/icMmGapeLVOnqB8BD2QYzzLK/5eMkog==}
+    engines: {node: '>=22.19.0'}
+    peerDependencies:
+      '@cad0p/pi-steering': 0.2.0-20261211.0
+
+  '@cad0p/pi-steering@0.2.0-20261216.2':
+    resolution: {integrity: sha512-EhLDXssaEcpJmED/YA6tySyzlNe6TfCZevSci1csE7CqJ1TCTSbkceuio5raowehlgW8uo6vcsXV6dSNn81ykQ==}
     engines: {node: '>=22.19.0'}
     hasBin: true
     peerDependencies:
@@ -300,6 +326,20 @@ snapshots:
 
   '@babel/runtime@7.29.7': {}
 
+  '@cad0p/napkin@0.14.0':
+    dependencies:
+      chalk: 5.6.2
+      commander: 14.0.3
+      gray-matter: 4.0.3
+      ignore: 7.0.8
+      jexl: 2.3.0
+      jiti: 2.7.0
+      js-yaml: 4.3.1
+      minisearch: 7.2.0
+      sql.js: 1.14.1
+    optionalDependencies:
+      glimpseui: 0.3.7
+
   '@cad0p/napkin@0.14.0-20261214.0':
     dependencies:
       chalk: 5.6.2
@@ -329,6 +369,10 @@ snapshots:
     dependencies:
       '@cad0p/pi-background-work': 0.0.1-20261028.2
 
+  '@cad0p/pi-napkin@0.7.0-20260814.0':
+    dependencies:
+      '@cad0p/napkin': 0.14.0
+
   '@cad0p/pi-napkin@0.7.3-20261215.3':
     dependencies:
       '@cad0p/napkin': 0.14.0-20261214.0
@@ -339,7 +383,21 @@ snapshots:
 
   '@cad0p/pi-provider-umans@1.4.0-20261102.0': {}
 
-  '@cad0p/pi-steering@0.2.0-20261215.0':
+  '@cad0p/pi-steering-flags@0.1.1-20261211.0(@cad0p/pi-steering@0.2.0-20261216.2)':
+    dependencies:
+      '@cad0p/pi-steering': 0.2.0-20261216.2
+
+  '@cad0p/pi-steering-github@0.1.0-20261211.0(@cad0p/pi-steering@0.2.0-20261216.2)':
+    dependencies:
+      '@cad0p/pi-napkin': 0.7.0-20260814.0
+      '@cad0p/pi-steering': 0.2.0-20261216.2
+      '@cad0p/pi-steering-flags': 0.1.1-20261211.0(@cad0p/pi-steering@0.2.0-20261216.2)
+    transitivePeerDependencies:
+      - '@earendil-works/pi-coding-agent'
+      - '@earendil-works/pi-tui'
+      - '@sinclair/typebox'
+
+  '@cad0p/pi-steering@0.2.0-20261216.2':
     dependencies:
       '@cad0p/unbash-walker': 0.1.0-20261211.0
       jiti: 2.7.0
