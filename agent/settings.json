@@ -86,7 +86,8 @@
       ]
     },
     "npm:@cad0p/pi-background-work@next",
-    "npm:@cad0p/pi-usage@next"
+    "npm:@cad0p/pi-usage@next",
+    "npm:@cad0p/pi-steering-github@next"
   ],
   "theme": "light/dark",
   "externalEditor": "nvim",

@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { expectAllows, expectBlocks, loadHarness } from "@cad0p/pi-steering/testing";
 import { tshLoginGuardPlugin, tshLoginRules } from "./tsh-login-guard.ts";
+
+/** The entry point under test: agent/scripts/tsh, the file ~/.local/bin/tsh links to. */
+const ENTRY_POINT = fileURLToPath(new URL("../scripts/tsh", import.meta.url));
 
 /**
  * The rail routes on the match-all arm (`command: { any: true }`), so it needs
@@ -125,5 +133,250 @@ describe("no-agent-tsh-login: what stays allowed", () => {
 	it("leaves unrelated commands alone", async () => {
 		await expectAllows(harness, { cwd: CWD, command: "git status" });
 		await expectAllows(harness, { cwd: CWD, command: "ssh node-02 true" });
+	});
+});
+
+/**
+ * THE OTHER HALF OF THE RULING: the entry point itself (agent/scripts/tsh,
+ * installed as ~/.local/bin/tsh), run as a program against fixture homes and a
+ * stub client. The steering arm above judges an agent's bash ref; this one
+ * judges the binary, which is where every caller lands — a tool's own script, a
+ * ~/.ssh/config ProxyCommand, an absolute path — so the assertion is the rule
+ * the owner cares about: no shape lets a surprise login reach the client, and
+ * the human path (2026-12-14: the passkey in the shared headless browser, then
+ * plain ssh for the certificate's lifetime) keeps working.
+ *
+ * The stub client makes 'did the client run, and with what argv' observable: a
+ * refusal has no stub line, an allow carries the stub's own words.
+ */
+
+interface EntryFixture {
+	dir: string;
+	stub: string;
+	/** the owner's shape: a home with keys/<proxy>/<user>-ssh/<user>-cert.pub */
+	opHome: string;
+	/** the agent's shape: an identity file with its <name>-cert.pub beside it */
+	agentHome: string;
+	/** the same shape, expired */
+	expiredHome: string;
+	/** no profile at all */
+	emptyHome: string;
+}
+
+function buildEntryFixture(): EntryFixture {
+	const dir = mkdtempSync(join(tmpdir(), 'tsh-entry-'));
+	const gen = (...args: string[]): void => {
+		const r = spawnSync('ssh-keygen', ['-q', '-N', '', ...args], { cwd: dir, encoding: 'utf8' });
+		assert.equal(r.status, 0, 'ssh-keygen ' + args.join(' ') + ': ' + r.stderr);
+	};
+	gen('-t', 'ed25519', '-C', 'ca', '-f', 'ca');
+	gen('-t', 'ecdsa', '-C', 'agent', '-f', 'agent-key');
+	// A live certificate for the account 'deploy' (Key ID), SSH logins root,deploy.
+	gen('-s', 'ca', '-I', 'deploy', '-n', 'root,deploy', '-V', '+2h', 'agent-key.pub');
+	// ssh-keygen writes <key>-cert.pub, so keep the live one before signing again.
+	copyFileSync(join(dir, 'agent-key-cert.pub'), join(dir, 'live-cert.pub'));
+	// The same certificate, expired: ssh-keygen takes an explicit window.
+	gen('-s', 'ca', '-I', 'deploy', '-n', 'root,deploy', '-V', '20260101000000Z:20260102000000Z', 'agent-key.pub');
+	copyFileSync(join(dir, 'agent-key-cert.pub'), join(dir, 'expired-cert.pub'));
+
+	const stub = join(dir, 'stub-real');
+	writeFileSync(stub, '#!/bin/sh\nprintf "STUB %s\\n" "$*"\nexit 0\n');
+	chmodSync(stub, 0o755);
+
+	const opHome = join(dir, 'op-home');
+	mkdirSync(join(opHome, 'keys', 'teleport-control.example.net', 'deploy-ssh'), { recursive: true });
+	copyFileSync(
+		join(dir, 'live-cert.pub'),
+		join(opHome, 'keys', 'teleport-control.example.net', 'deploy-ssh', 'deploy-cert.pub'),
+	);
+	writeFileSync(join(opHome, 'teleport-control.example.net.yaml'), 'user: deploy\n');
+
+	const agentHome = join(dir, 'agent-home');
+	mkdirSync(agentHome, { recursive: true });
+	copyFileSync(join(dir, 'agent-key'), join(agentHome, 'identity'));
+	copyFileSync(join(dir, 'live-cert.pub'), join(agentHome, 'id_ecdsa-cert.pub'));
+
+	const expiredHome = join(dir, 'expired-home');
+	mkdirSync(expiredHome, { recursive: true });
+	copyFileSync(join(dir, 'agent-key'), join(expiredHome, 'identity'));
+	copyFileSync(join(dir, 'expired-cert.pub'), join(expiredHome, 'id_ecdsa-cert.pub'));
+
+	const emptyHome = join(dir, 'empty-home');
+	mkdirSync(emptyHome, { recursive: true });
+
+	return { dir, stub, opHome, agentHome, expiredHome, emptyHome };
+}
+
+/** ssh-keygen is on every machine that runs this config; skip loudly if not. */
+const entrySkip =
+	spawnSync('ssh-keygen', ['-?'], { encoding: 'utf8' }).error === undefined
+		? false
+		: 'ssh-keygen is not installed';
+const entryFixture = entrySkip ? undefined : buildEntryFixture();
+
+interface EntryRun {
+	status: number | null;
+	stdout: string;
+	stderr: string;
+	client: string | null;
+}
+
+function runEntry(args: string[], env: Record<string, string> = {}): EntryRun {
+	const f = entryFixture!;
+	const result = spawnSync(ENTRY_POINT, args, {
+		encoding: 'utf8',
+		// HOME is the fixture root, so the wrapper's own default home (~/.tsh),
+		// its CA pin file and its refusal log are never this machine's.
+		env: {
+			PATH: process.env['PATH'] ?? '/usr/bin:/bin',
+			HOME: f.dir,
+			PC_TSH_REAL: f.stub,
+			PC_TSH_PIN_FILE: join(f.dir, 'ca-pins'),
+			PC_TSH_GUARD_LOG: join(f.dir, 'refusals.log'),
+			...env,
+		},
+	});
+	const stdout = result.stdout ?? '';
+	const line = /^STUB (.*)$/m.exec(stdout);
+	return { status: result.status, stdout, stderr: result.stderr ?? '', client: line ? (line[1] ?? null) : null };
+}
+
+describe('the entry point: no surprise login reaches the client', { skip: entrySkip }, () => {
+	it('refuses a bare login without the owner opt-in', () => {
+		const r = runEntry(['login', '--proxy=teleport-control.example.net']);
+		assert.equal(r.status, 78);
+		assert.equal(r.client, null, 'the client is what would prompt; it must never run');
+		assert.match(r.stderr, /refused a tsh login/);
+		assert.match(r.stderr, /PC_TSH_ALLOW_LOGIN=1/);
+	});
+
+	it('runs a login the same command declared deliberate', () => {
+		const r = runEntry(['login', '--proxy=teleport-control.example.net'], { PC_TSH_ALLOW_LOGIN: '1' });
+		assert.equal(r.status, 0);
+		assert.match(r.client ?? '', /^login /);
+		assert.match(r.client ?? '', /--ttl=10080/, 'the 7-day TTL is still injected');
+	});
+
+	it('refuses ssh on a home with no profile for the proxy, without probing', () => {
+		const r = runEntry(['--proxy=teleport-admin.example.net:443', 'ssh', 'deploy@node-02', 'true'], {
+			TELEPORT_HOME: entryFixture!.emptyHome,
+		});
+		assert.equal(r.status, 78);
+		assert.equal(r.client, null);
+		assert.match(r.stderr, /no valid teleport-admin\.example\.net login/);
+	});
+
+	it('refuses proxy ssh on an agent home that names no identity', () => {
+		const r = runEntry(['--proxy=teleport-tutto.example.net:443', 'proxy', 'ssh', 'root@node:3022'], {
+			TELEPORT_HOME: join(entryFixture!.agentHome, '.tsh'),
+		});
+		assert.equal(r.status, 78);
+		assert.equal(r.client, null);
+	});
+
+	it('refuses an expired identity, naming the agent sanctioned login', () => {
+		const r = runEntry([
+			'-i',
+			join(entryFixture!.expiredHome, 'identity'),
+			'--proxy=teleport-tutto.example.net:443',
+			'proxy',
+			'ssh',
+			'root@node:3022',
+		]);
+		assert.equal(r.status, 78);
+		assert.equal(r.client, null);
+		assert.match(r.stderr, /carries no valid certificate for teleport-tutto\.example\.net/);
+		assert.match(r.stderr, /pc-agent-tsh-login/, 'the refusal must teach the sanctioned login');
+	});
+
+	it('refuses an identity file that does not exist', () => {
+		const r = runEntry([
+			'-i',
+			join(entryFixture!.dir, 'nowhere', 'identity'),
+			'--proxy=teleport-tutto.example.net:443',
+			'proxy',
+			'ssh',
+			'root@node:3022',
+		]);
+		assert.equal(r.status, 78);
+		assert.equal(r.client, null);
+	});
+
+	it('refuses an identity minted for another account', () => {
+		const r = runEntry([
+			'--identity',
+			join(entryFixture!.agentHome, 'identity'),
+			'--proxy=teleport-tutto.example.net:443',
+			'--user=pier',
+			'proxy',
+			'ssh',
+			'root@node:3022',
+		]);
+		assert.equal(r.status, 78);
+		assert.equal(r.client, null);
+	});
+});
+
+describe('the entry point: the human path keeps working', { skip: entrySkip }, () => {
+	it('runs the owner ssh on a home that already holds a valid login', () => {
+		const r = runEntry(['--proxy=teleport-control.example.net:443', 'ssh', 'deploy@front-01', 'true'], {
+			TELEPORT_HOME: entryFixture!.opHome,
+		});
+		assert.equal(r.status, 0);
+		assert.equal(r.client, '--proxy=teleport-control.example.net:443 ssh deploy@front-01 true');
+	});
+
+	it('runs the ProxyCommand shape the agent login writes: tsh -i <identity> ... proxy ssh', () => {
+		const args = [
+			'-i',
+			join(entryFixture!.agentHome, 'identity'),
+			'--proxy=teleport-tutto.example.net:443',
+			'proxy',
+			'ssh',
+			'--cluster=teleport-tutto.example.net',
+			'root@node:3022',
+		];
+		const r = runEntry(args);
+		assert.equal(r.status, 0, 'an identity file carries the certificate: it cannot prompt');
+		assert.equal(r.client, args.join(' '));
+	});
+
+	it('runs the node listing the agent login helper makes: tsh -i <identity> --proxy ... ls', () => {
+		const r = runEntry(
+			['-i', join(entryFixture!.agentHome, 'identity'), '--proxy=teleport-tutto.example.net:443', 'ls'],
+			{ TELEPORT_HOME: join(entryFixture!.agentHome, '.tsh') },
+		);
+		assert.equal(r.status, 0);
+		assert.match(r.client ?? '', /^-i .*identity --proxy=teleport-tutto\.example\.net:443 ls$/);
+	});
+
+	it('reads the identity from the long form as well', () => {
+		const r = runEntry([
+			'--identity=' + join(entryFixture!.agentHome, 'identity'),
+			'--proxy=teleport-tutto.example.net:443',
+			'proxy',
+			'ssh',
+			'root@node:3022',
+		]);
+		assert.equal(r.status, 0);
+	});
+
+	it('pins the gap: a bare ls in an agent home is not the identity shape and is refused', () => {
+		// The ProxyCommand and the node listing both name the identity, so the
+		// sanctioned path never depends on this. Pinned so the identity carve-out
+		// cannot silently widen into 'any command in that home'.
+		const r = runEntry(['--proxy=teleport-tutto.example.net:443', 'ls'], {
+			TELEPORT_HOME: join(entryFixture!.agentHome, '.tsh'),
+		});
+		assert.equal(r.status, 78);
+		assert.equal(r.client, null);
+	});
+
+	it('never gates status/version, which do not authenticate', () => {
+		for (const sub of ['status', 'version']) {
+			const r = runEntry([sub]);
+			assert.equal(r.status, 0, sub);
+			assert.equal(r.client, sub, sub + ' passes through untouched');
+		}
 	});
 });

@@ -34,13 +34,19 @@
 // inline: git + rm (pi-steering core), napkin
 // (pi-napkin/steering), github (@cad0p/pi-steering-github: PR
 // issue-link + vault body-file policy). Local guards: agent-config
-// (inline below), ./dev-shm-guard.ts, ./git-identity-guard.ts,
-// ./merge-guard.ts (agents do not merge directly — the design's
-// P1-W1 step 1: one rule, one message, "merge through
-// tools/merge-pr.sh"; day mode carves out exactly one shape, a
-// `gh pr merge <n>` whose PR baseRefName is `dev`, resolved with
-// `gh pr view` and fail-closed — main is never exempt),
-// ./dev-mode.ts (owner-approved two-speed workflow, 2026-12-07: the
+// (inline below), ./dev-shm-guard.ts, ./git-identity-guard.ts.
+// THE PIERCLOUD RAILS ARE NOT LOCAL ANY MORE (2026-12-14, e4d16ae9):
+// merge-guard, dev-mode and the other private rails moved to
+// pc-host-dev/.pi/steering/plugins and pcLayer() below composes them —
+// only when the session is not in a pc repo whose own .pi/steering
+// carries the set, and with privateRequired only under
+// PC_STEERING_PRIVATE=required (a missing private set is otherwise a
+// silent breadcrumb). Measured 2026-12-17 in a session started before
+// that commit: no pc rail was loaded at all while the github and base
+// rails still fired. merge-guard keeps one message — merge through
+// tools/merge-pr.sh — and one day carve-out: `gh pr merge <n>` on a
+// `dev` base, kernel rail included, main never exempt.
+// dev-mode (owner-approved two-speed workflow, 2026-12-07: the
 // shared `isDayMode`/`inDayModePr` predicates and the ceremony rule
 // names they exempt on a `dev` / `day/<slug>` checkout (`day/`,
 // never `dev/`: git refuses refs/heads/dev/x while `dev` exists) — brief
@@ -867,6 +873,29 @@ async function pcLayer(): Promise<PcLayer> {
 }
 
 const pcSet = await pcLayer();
+
+// LOAD RECORD (2026-12-17). A composed set that comes back EMPTY is silent when
+// PC_STEERING_PRIVATE is unset (privateRequired false, by design for a contributor),
+// and the symptom is indistinguishable from "the rail is broken": the session runs
+// with the base layer only and every pc rule simply never fires. console.info does
+// not survive a TUI redraw, so this one line goes to a file.
+try {
+	const { appendFileSync } = await import("node:fs");
+	appendFileSync(
+		"/tmp/pi-steering-load.log",
+		[
+			new Date().toISOString(),
+			"pid=" + process.pid,
+			"cwd=" + process.cwd(),
+			"plugins=" + (pcSet.plugins?.length ?? 0),
+			"rules=" + (pcSet.rules?.length ?? 0),
+			"privateRequired=" + String(process.env["PC_STEERING_PRIVATE"] === "required"),
+			"",
+		].join("\t") + "\n",
+	);
+} catch {
+	// A load record must never be the reason a session is unsteered.
+}
 
 export default {
 	...baseConfig,
