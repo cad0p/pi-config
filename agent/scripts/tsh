@@ -37,7 +37,14 @@
 #                           agent's `tsh login` without it. The owner asks for
 #                           it explicitly when he means it.
 #      any other auth cmd   ssh, scp, proxy, ls, db, kube, ping, apps, play,
-#                           exec, mfa: if the effective home
+#                           exec, mfa: an explicit identity file (-i/--identity)
+#                           holding a valid certificate for the target proxy is
+#                           a login the command DID ask for — it is read from
+#                           disk and tsh never touches the profile, so it
+#                           passes (an agent's passwordless slice login writes
+#                           exactly that, see agent/scripts/pc_agent_tsh_cert.py,
+#                           and its ssh_config ProxyCommand is this shape).
+#                           Otherwise, if the effective home
 #                           (${TELEPORT_HOME:-~/.tsh}) holds no valid, unexpired
 #                           certificate for the proxy the call targets
 #                           (--proxy, --cluster, TELEPORT_PROXY, else the
@@ -146,7 +153,7 @@ refuse() {  # proxy home right-home why
 # ---- argv scan ----------------------------------------------------------
 argv=("$@")
 # Flags that take a value, so their next word is not the subcommand.
-VALUE_FLAGS=" --proxy --cluster --user --ttl --identity --auth --format --out --keys-dir --login --port --local --remote --namespace --labels --query --search --request-id --request-reason --reviewers --roles --traits --set-env "
+VALUE_FLAGS=" --proxy --cluster --user --ttl --identity -i --auth --format --out --keys-dir --login --port --local --remote --namespace --labels --query --search --request-id --request-reason --reviewers --roles --traits --set-env "
 sub=""
 i=0
 n=${#argv[@]}
@@ -211,10 +218,11 @@ cert_candidates() {  # home key
   ls -t "$1/keys/$2/"*-ssh/*-cert.pub 2>/dev/null || true
 }
 
-# A valid, identity-matching, pinned-CA certificate for this proxy in this home?
-# One candidate file; cert_ok below tries every candidate the home holds.
-cert_ok_one() {  # home key user cert
-  local h="$1" k="$2" want="$3" cert="$4" dump ca_fp pinned from to now keyid
+# The certificate's own verdict — it parses, it covers now, and it carries the
+# user this call names. Prints the signing CA's fingerprint on success (the pin
+# is a property of a HOME, so it is the caller's business, not this function's).
+cert_window() {  # cert want
+  local want="$2" cert="$1" dump ca_fp from to now keyid
   [ -n "$cert" ] || return 1
   # ssh-keygen prints the validity window in LOCAL time; 'now' below is UTC.
   # Comparing the two made every fresh certificate look not-yet-valid (measured
@@ -241,11 +249,20 @@ cert_ok_one() {  # home key user cert
   fi
   ca_fp="$(printf '%s\n' "$dump" | sed -n 's/.*Signing CA:.*\(SHA256:[^ ]*\).*/\1/p' | head -1)"
   [ -n "$ca_fp" ] || return 1
-  pinned="$(pinned_ca "$h" "$k")"
+  printf '%s' "$ca_fp"
+}
+
+# A valid, identity-matching, pinned-CA certificate for this proxy in this home?
+# One candidate file; cert_ok below tries every candidate the home holds.
+cert_ok_one() {  # home key user cert
+  local ca_fp pinned
+  ca_fp="$(cert_window "$4" "$3")" || return 1
+  [ -n "$ca_fp" ] || return 1
+  pinned="$(pinned_ca "$1" "$2")"
   if [ -n "$pinned" ]; then
     [ "$pinned" = "$ca_fp" ] || return 1
   else
-    pin_ca "$h" "$k" "$ca_fp"
+    pin_ca "$1" "$2" "$ca_fp"
   fi
   return 0
 }
@@ -258,6 +275,29 @@ cert_ok() {  # home key user
     [ -n "$cert" ] || continue
     if cert_ok_one "$h" "$k" "$want" "$cert"; then return 0; fi
   done < <(cert_candidates "$h" "$k")
+  return 1
+}
+
+# An explicit identity file (-i/--identity) is a login the command DID ask for:
+# the certificate travels with the call and tsh reads it from disk, so no profile
+# is consulted and no authenticator can open. That is the shape an agent's
+# passwordless slice login writes (agent/scripts/pc_agent_tsh_cert.py: the
+# identity plus id_ecdsa-cert.pub beside it), and the shape its ssh_config
+# ProxyCommand runs ("tsh -i <home>/identity … proxy ssh"). The certificate
+# OpenSSH and tsh need is the <name>-cert.pub file NEXT TO the identity, because
+# the identity itself is a concatenation (key, SSH cert, TLS cert, host CAs) that
+# ssh-keygen cannot read.
+identity_certs() {  # identity
+  ls -t "$1-cert.pub" "$(dirname -- "$1")/"*-cert.pub 2>/dev/null || true
+}
+
+identity_ok() {  # identity user
+  local ident="$1" want="$2" cert
+  [ -f "$ident" ] || return 1
+  while IFS= read -r cert; do
+    [ -n "$cert" ] || continue
+    if [ -n "$(cert_window "$cert" "$want")" ]; then return 0; fi
+  done < <(identity_certs "$ident")
   return 1
 }
 
@@ -325,6 +365,7 @@ case "$sub" in
     home="${TELEPORT_HOME:-$SHARED_HOME}"
     key="$(flag_value --proxy --cluster)"
     [ -n "$key" ] || key="${TELEPORT_PROXY:-}"
+    ident="$(flag_value --identity -i)"
     [ -n "$key" ] || key="$(head -c 200 "$home/current-profile" 2>/dev/null || true)"
     key="${key#https://}"
     key="${key#http://}"
@@ -334,7 +375,18 @@ case "$sub" in
       refuse "<none: the home has no current profile>" "$home" "$SHARED_HOME" \
         "no proxy can be named for this call, so tsh would fall back to an interactive login"
     fi
-    if ! cert_ok "$home" "$key" "$(flag_value --user)"; then
+    if [ -n "$ident" ]; then
+      # An identity file is not a profile: it cannot start a login. Refuse only
+      # when the certificate it carries is missing or expired, because then the
+      # call has nothing to authenticate with and its error would be opaque.
+      if ! identity_ok "$ident" "$(flag_value --user)"; then
+        printf 'tsh: %s carries no valid certificate for %s (nothing was prompted — an identity file is read from disk, never logged in)\n' \
+          "$ident" "$key" >&2
+        printf 'tsh: an agent gets that identity from pc-agent-tsh-login <alias> (passwordless, no prompt); pc-agent-tsh-login <alias> --status prints its window and the ssh line\n' >&2
+        log_refusal "$key" "$ident" "the identity file carries no valid certificate for that proxy"
+        exit 78
+      fi
+    elif ! cert_ok "$home" "$key" "$(flag_value --user)"; then
       if ! home_knows "$home" "$key"; then
         refuse "$key" "$home" "$(home_for "$key")" \
           "this home has no profile for that proxy, so tsh would start a login"
