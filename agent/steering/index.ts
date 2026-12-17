@@ -325,6 +325,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { composeRequested } from "./compose-gate.ts";
+import { dropCallerOwned } from "./caller-owned-plugins.ts";
 import { basename } from "node:path";
 import { pathToFileURL } from "node:url";
 import { defineConfig } from "@cad0p/pi-steering";
@@ -889,6 +890,24 @@ async function pcLayer(): Promise<PcLayer> {
 
 const pcSet = await pcLayer();
 
+// CALLER-OWNED COPIES (2026-12-17). pc-host's set ships `git` and `github` BY
+// VALUE (plugins/index.ts:74-75, pc-host bfe46fcb): the private rules are written
+// against the predicates those two register and merge-guard's exemptions target
+// two of their rules, so a pc repo whose own .pi/steering carries the set - the
+// bootstrap path, where the set IS the project layer - cannot build without them.
+// There that duplication is CROSS-layer shadowing, which the merger marks
+// `escalates: false` by design. pcLayer() above instead folds the set into THIS
+// layer, so the pair lands twice in one list, and the merger reads an escalating
+// warning - in strict mode, a session with no steering. The merger already keeps
+// the first-registered entry (ours), so dropping the composed copies changes
+// nothing at runtime; see ./caller-owned-plugins.ts for why the allowlist is
+// exact. Live symptom this fixes: the "duplicate plugin git within a single
+// config layer" warning that failed integration.test.ts.
+const mergedPcPlugins = dropCallerOwned(
+	pcSet.plugins ?? [],
+	baseConfig.plugins ?? [],
+);
+
 // LOAD RECORD (2026-12-17). A composed set that comes back EMPTY is silent when
 // PC_STEERING_PRIVATE is unset (privateRequired false, by design for a contributor),
 // and the symptom is indistinguishable from "the rail is broken": the session runs
@@ -903,6 +922,7 @@ try {
 			"pid=" + process.pid,
 			"cwd=" + process.cwd(),
 			"plugins=" + (pcSet.plugins?.length ?? 0),
+			"mergedPlugins=" + mergedPcPlugins.length,
 			"rules=" + (pcSet.rules?.length ?? 0),
 			"privateRequired=" + String(process.env["PC_STEERING_PRIVATE"] === "required"),
 			"",
@@ -945,7 +965,7 @@ export default {
 				].map((b) => [b, {}]),
 			),
 		},
-		...pcSet.plugins,
+		...mergedPcPlugins,
 	],
 	rules: [
 		...(baseConfig.rules ?? []),
