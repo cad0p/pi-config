@@ -836,6 +836,29 @@ async function pcLayer(): Promise<PcLayer> {
 
 const pcSet = await pcLayer();
 
+// LOAD RECORD (2026-12-17). A composed set that comes back EMPTY is silent when
+// PC_STEERING_PRIVATE is unset (privateRequired false, by design for a contributor),
+// and the symptom is indistinguishable from "the rail is broken": the session runs
+// with the base layer only and every pc rule simply never fires. console.info does
+// not survive a TUI redraw, so this one line goes to a file.
+try {
+	const { appendFileSync } = await import("node:fs");
+	appendFileSync(
+		"/tmp/pi-steering-load.log",
+		[
+			new Date().toISOString(),
+			"pid=" + process.pid,
+			"cwd=" + process.cwd(),
+			"plugins=" + (pcSet.plugins?.length ?? 0),
+			"rules=" + (pcSet.rules?.length ?? 0),
+			"privateRequired=" + String(process.env["PC_STEERING_PRIVATE"] === "required"),
+			"",
+		].join("\t") + "\n",
+	);
+} catch {
+	// A load record must never be the reason a session is unsteered.
+}
+
 export default {
 	...baseConfig,
 	plugins: [...(baseConfig.plugins ?? []), ...pcSet.plugins],
