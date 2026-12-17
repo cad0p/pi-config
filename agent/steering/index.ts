@@ -119,6 +119,26 @@
 // instead of prompting. The cluster-specific Teleport rails (shared-home
 // writes, --proxy pins, 'tsh ls --all', the wrong-cluster node check)
 // live in the piercloud sets, not here) and
+// ./secret-stdout-guard.ts (2026-12-16, two incidents one turn apart: an
+// agent masked a Teleport invite mint with the pattern 'Token:' while tctl
+// prints 'The invite token:', and live join tokens landed in its
+// transcript; another agent's tooling printed a live '__Host-pc_session'
+// Set-Cookie. Refused is the SHAPE 'a mint or secret read whose stdout is
+// not a file': tctl tokens add / users add / auth sign, vault-bao kv get /
+// read / token create, bw get password|totp|notes|item|attachment (the
+// classes that ARE a secret, as in ./bw-cli-guard.ts), pm.sh get without
+// --to / --env, and pm_read — bare, piped to sed / awk / head / grep / tee
+// / cut, into a substitution, with only stderr dropped, or on a '--help'
+// path excepted — and, on its own arm, 'curl -i' / '-v' / '-D -' against a
+// piercloud host when the request carries a cookie. Allowed: the redirect
+// INSIDE the quoted payload the ref carries ('tsh … ssh host "… >
+// /root/invite.raw 2>&1"'), a tool's own sink ('pm.sh get … --to <file>',
+// 'tctl auth sign --out <file>'), a script whose body is never parsed, and
+// 'curl -o / -D / --trace-ascii <file>'. The asymmetry is the engine's: a
+// predicate never sees a redirect written ON the ref it judges, so a bare
+// mint redirected to a file is refused as well and the message names the
+// shapes that pass. Both rules ride the match-all arm, so no basename is
+// declared. Tests: ./secret-stdout-guard.test.ts.) and
 // ./critical-path-label-guard.ts (agents never apply or remove the
 // owner's critical-path label on a cad0p/pc-* repo: the merge queue's
 // actor check binds the flag to account 14107574, which agent sessions
@@ -297,6 +317,8 @@
 // PC_MERGE_LOCAL_OK=1 escape, the fail-open states and the pinned gaps) and
 // ./secret-echo-guard.test.ts (the substitution-into-the-shell matrix, the
 // sanctioned loader, the pinned indirection gap) and
+// ./secret-stdout-guard.test.ts (the mint-to-stdout and Set-Cookie
+// matrices, the file sinks, the pinned redirect gap) and
 // ./shared-stash-pop-guard.test.ts (bare and foreign pops, the fail-open
 // matrix) and the vault-commit corpus R2 inherited from the removed rail.
 
@@ -403,6 +425,12 @@ import {
 } from "./probe-scope-guard.ts";
 // A Teleport login is the owner's call, never an agent's (./tsh-login-guard.ts).
 import { tshLoginGuardPlugin, tshLoginRules } from "./tsh-login-guard.ts";
+// A minted or read secret reaches the transcript only through STDOUT
+// (./secret-stdout-guard.ts).
+import {
+	secretStdoutGuardPlugin,
+	secretStdoutGuardRules,
+} from "./secret-stdout-guard.ts";
 // Owner ruling 2026-11-27: no commit-time git hooks, anywhere.
 import { commitHookGuardPlugin, commitHookRules } from "./commit-hook-guard.ts";
 // A file's frontmatter limits (limit-lines/-bytes/-line-chars, steering-check) hold on every write/edit.
@@ -881,6 +909,9 @@ export default {
 	plugins: [
 		...(baseConfig.plugins ?? []),
 		tshLoginGuardPlugin,
+		// Same reason, same layer: the mint/session-cookie rails also ride the
+		// match-all arm, so they declare no basename and no descriptor.
+		secretStdoutGuardPlugin,
 		// pi-steering 0.2.0-20261216.2 refuses to load a config whose rules route on a
 		// basename no plugin declares. These names are routed on (sessions-guard's
 		// unlink, day-mode-no-tests' runners) but never argv-read: declare them strict-empty.
@@ -890,10 +921,18 @@ export default {
 				[
 					"unlink", "pytest", "py.test", "tox", "nox", "bats", "ansible-test", "pc-test",
 					"ci.sh", "ci-run.sh", "ci-jobs.sh", "lens-classes.sh", "gate-client.sh", "gate-runner.sh",
+					// test-suite-guard / probe-scope-guard route on these and leave them to
+					// DECLARED_ELSEWHERE; when no other layer declares them the config won't load.
+					...["timeout", "nice"],
 				].map((b) => [b, {}]),
 			),
 		},
 		...pcSet.plugins,
 	],
-	rules: [...(baseConfig.rules ?? []), ...tshLoginRules, ...pcSet.rules],
+	rules: [
+		...(baseConfig.rules ?? []),
+		...tshLoginRules,
+		...secretStdoutGuardRules,
+		...pcSet.rules,
+	],
 };
