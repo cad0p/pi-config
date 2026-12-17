@@ -4,13 +4,7 @@
   "private": true,
   "description": "Global pi-steering config: no-main-commit carved out for napkin vaults via the @cad0p/pi-napkin/steering plugin (dynamic .napkin/ detection).",
   "type": "module",
-  "peerDependencies": {
-    "@cad0p/pi-steering": "*"
-  },
   "devDependencies": {
-    "@cad0p/pi-napkin": "0.7.3-20261215.3",
-    "@cad0p/pi-steering": "0.2.0-20261216.2",
-    "@cad0p/pi-steering-github": "0.1.0-20261211.0",
     "@earendil-works/pi-coding-agent": "0.85.1",
     "@types/node": "^20.19.39",
     "typescript": "^5.4.5"
