@@ -36,6 +36,18 @@
 #                           Agents never set either; steering refuses an
 #                           agent's `tsh login` without it. The owner asks for
 #                           it explicitly when he means it.
+#                           Exception (2026-12-18): an ACCESS-REQUEST
+#                           ELEVATION — `tsh login --proxy=<proxy>
+#                           --request-id=<id>` in the agent home
+#                           (~/.local/state/tsh-agent[/*]) — is refused
+#                           NEITHER here nor by steering. It re-issues that
+#                           home's own certificate with a role the owner
+#                           already reviewed, so nothing authenticates and
+#                           no prompt can open; the id is the owner's, not
+#                           the agent's. It must pin --proxy and take no
+#                           --auth/--browser/--user/--identity/--headless,
+#                           and the home must hold a valid certificate to
+#                           elevate (otherwise tsh would start a login).
 #      any other auth cmd   ssh, scp, proxy, ls, db, kube, ping, apps, play,
 #                           exec, mfa: an explicit identity file (-i/--identity)
 #                           holding a valid certificate for the target proxy is
@@ -93,6 +105,8 @@
 #   PC_TSH_HOME_ADMIN      the home that carries the admin cluster (default ~/.tsh)
 #   PC_TSH_HOME_CONTROL    the home that carries the control cluster
 #                          (default ~/.local/state/tsh-control/.tsh)
+#   PC_TSH_HOME_AGENT      the agent homes' root: the only tree an access-request
+#                          elevation may run in (default ~/.local/state/tsh-agent)
 #   PC_TSH_GUARD_LOG       refusal log (default ~/.local/state/tsh-refusals.log)
 #   PC_TSH_WRAPPER_DEBUG=1 print the final argv on stderr
 set -Eeuo pipefail
@@ -117,6 +131,9 @@ PIN_FILE="${PC_TSH_PIN_FILE:-$HOME/.local/state/tsh-guard/ca-pins}"
 SHARED_HOME="$HOME/.tsh"
 ADMIN_HOME="${PC_TSH_HOME_ADMIN:-$SHARED_HOME}"
 CONTROL_HOME="${PC_TSH_HOME_CONTROL:-$HOME/.local/state/tsh-control/.tsh}"
+# The agent homes' root: the ONLY tree an access-request elevation may run in
+# (see the header). Never ~/.tsh, never the control home, never a scratch dir.
+AGENT_HOME_ROOT="${PC_TSH_HOME_AGENT:-$HOME/.local/state/tsh-agent}"
 
 REAL="$(real_client)" || {
   printf 'tsh: no real Teleport client found — expected %s/tsh-real (an upgrade that overwrote the wrapper must land there; see ~/.pi/agent/scripts/tsh)\n' \
@@ -345,6 +362,47 @@ login_allowed() {
   [ "${PC_TSH_ALLOW_LOGIN:-0}" = "1" ] || [ "${PC_TSH_INTERACTIVE:-0}" = "1" ]
 }
 
+# Is this login an APPROVED ACCESS-REQUEST ELEVATION? `tsh login --request-id=<id>`
+# re-issues the certificate this home already holds with a role the owner has
+# already reviewed; nothing authenticates at that moment, so no authenticator can
+# open. Every clause below closes a way for that to stop being true:
+#   - the home must be the agent tree (never ~/.tsh, never another identity);
+#   - the request id must be there and not empty (an empty id is a plain login);
+#   - --proxy must be pinned (an unpinned login asks which cluster);
+#   - no --auth/--browser/--user/--identity/--piv-slot/--headless: each of those
+#     turns a re-issue into a fresh login, which is the act this guard refuses;
+#   - the home must actually hold a valid certificate for that proxy, because a
+#     home without one makes tsh start an interactive login instead.
+request_elevation() {
+  local home id key a
+  home="${TELEPORT_HOME:-}"
+  case "$home" in
+    "$AGENT_HOME_ROOT"|"$AGENT_HOME_ROOT"/*) ;;
+    *) return 1 ;;
+  esac
+  id="$(flag_value --request-id)"
+  [ -n "$id" ] || return 1
+  key="$(flag_value --proxy --cluster)"
+  [ -n "$key" ] || return 1
+  for a in "${argv[@]}"; do
+    case "$a" in
+      --auth|--auth=*|--browser|--browser=*|--identity|--identity=*|-i|--user|--user=*) return 1 ;;
+      --piv-slot|--piv-slot=*|--headless|--auth-mode|--auth-mode=*) return 1 ;;
+    esac
+  done
+  key="${key#https://}"
+  key="${key#http://}"
+  key="${key%%/*}"
+  key="${key%%:*}"
+  # The home must already be logged in for that proxy, or the elevation's next
+  # step inside tsh is an interactive login. The local certificate settles it
+  # for free; when it does not, the same bounded read-only probe the ssh path
+  # uses decides (tsh status, stdin closed) — never a login.
+  if cert_ok "$home" "$key" "$(flag_value --user)"; then return 0; fi
+  home_knows "$home" "$key" || return 1
+  probe "$key" "$home"
+}
+
 # ---- subcommand gate ----------------------------------------------------
 case "$sub" in
   status|version|help|config|logout|env|completion|"")
@@ -355,9 +413,12 @@ case "$sub" in
     for a in "${argv[@]}"; do
       case "$a" in --help|-h) sub=help ;; esac
     done
-    if [ "$sub" != help ] && ! login_allowed; then
+    if [ "$sub" != help ] && ! login_allowed && ! request_elevation; then
       printf 'tsh: refused a tsh login — it opens an authenticator on this machine and pops a prompt on the owner'"'"'s desktop (nothing was prompted).\n' >&2
       printf 'tsh: ask the owner to log in, or set PC_TSH_ALLOW_LOGIN=1 in the same command when the login IS the intent. Agents never set it.\n' >&2
+      if flag_value --request-id | grep -q .; then
+        printf 'tsh: an approved access request IS elevated here, in the agent home only: TELEPORT_HOME=%s/<alias> tsh login --proxy=<proxy> --request-id=<id> (no --auth/--browser/--user/--identity/--headless, and the home must already hold a valid certificate)\n' "$AGENT_HOME_ROOT" >&2
+      fi
       log_refusal login "${TELEPORT_HOME:-$SHARED_HOME}" "an explicit login without PC_TSH_ALLOW_LOGIN=1"
       exit 78
     fi ;;

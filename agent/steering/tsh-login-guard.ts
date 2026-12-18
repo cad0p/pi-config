@@ -32,6 +32,19 @@
  * export earlier in the chain, or — for a shell string the walker does not
  * descend into — the payload of a wrapper ref.
  *
+ * THE ONE LOGIN AN AGENT MAY RUN (2026-12-18). An approved Teleport Access
+ * Request is elevated with `tsh login --request-id=<id>`: it re-issues the
+ * certificate this home already holds, with a role the owner has already
+ * reviewed, and no authentication happens at that moment — the request id is
+ * the authority, and it cannot be minted by the agent. Refusing it would make
+ * every reviewed break-glass grant need the owner's terminal at the last step.
+ * The allow is narrow by construction, and each clause closes a way back to a
+ * prompt: the login must run in the AGENT home (never ~/.tsh, never another
+ * home), it must name a non-empty request id, it must pin --proxy (an unpinned
+ * login asks which cluster), and it must carry no auth-mode, browser, user or
+ * identity override — those are what turn a re-issue into a fresh login. A
+ * near miss is refused by its own rule, which says which clause failed.
+ *
  * NO BASENAME IS ROUTED ON, deliberately. `command: { any: true }` says every
  * bash ref, and the predicate decides: `tsh login` can be reached through tsh
  * itself, through env / sudo / timeout / bash / sh — and through any other
@@ -51,6 +64,7 @@ import type { PredicateShape } from "@cad0p/pi-steering";
 declare global {
 	interface PiSteeringPredicates {
 		tshLoginNotDeliberate: PredicateShape<boolean>;
+		tshRequestElevationNotAgentScoped: PredicateShape<boolean>;
 	}
 }
 
@@ -152,13 +166,131 @@ function optedIn(ctx: BashCtx): boolean {
 	return new RegExp("(?:^|[\\s;&|()])" + OPT_IN + "=(?:\"1\"|'1'|1)(?:$|[\\s;&|()])").test(flat);
 }
 
+/** The agent homes' root: the ONLY home a request elevation may run in. */
+const AGENT_HOME_SUFFIX = "/.local/state/tsh-agent";
+
+/** Flags that turn a re-issue back into a fresh login (or open a window). */
+const ELEVATION_FORBIDDEN = [
+	"--auth",
+	"--browser",
+	"--identity",
+	"-i",
+	"--user",
+	"--piv-slot",
+	"--headless",
+	"--auth-mode",
+];
+
+/** Values of any of `names` in a ref's words, both `--flag=v` and `--flag v`. */
+function flagValues(toks: string[], names: string[]): string[] {
+	const out: string[] = [];
+	for (let i = 0; i < toks.length; i += 1) {
+		const tok = toks[i] ?? "";
+		for (const name of names) {
+			if (tok === name) out.push(toks[i + 1] ?? "");
+			else if (tok.startsWith(name + "=")) out.push(tok.slice(name.length + 1));
+		}
+	}
+	return out;
+}
+
+const last = (values: string[]): string => values[values.length - 1] ?? "";
+
+/**
+ * The value an environment variable has for THIS command: a prefix assignment
+ * on the ref, an export earlier in the chain (the walker's own tracker), or —
+ * for a shell string the walker does not descend into — the last assignment in
+ * the flattened payload. Last write wins, like the shell.
+ */
+function envSetting(ctx: BashCtx, name: string): string {
+	const unquote = (v: string): string => v.trim().replace(/^["']+|["']+$/g, "");
+	let found: string | null = null;
+	for (const w of ctx?.input?.envAssignments ?? []) {
+		const tok = w?.value ?? w?.text ?? "";
+		const eq = tok.indexOf("=");
+		if (eq > 0 && tok.slice(0, eq) === name) found = unquote(tok.slice(eq + 1));
+	}
+	if (found !== null) return found;
+	const exported = ctx?.walkerState?.env?.get?.(name);
+	if (typeof exported === "string" && exported !== "") return unquote(exported);
+	const flat = typeof ctx?.input?.command === "string" ? ctx.input.command : "";
+	const re = new RegExp(
+		"(?:^|[\\s;&|()])" + name + "=(\"([^\"]*)\"|'([^']*)'|([^\\s;&|()]+))",
+		"g",
+	);
+	for (const m of flat.matchAll(re)) found = unquote(m[2] ?? m[3] ?? m[4] ?? "");
+	return found ?? "";
+}
+
+/**
+ * Is this TELEPORT_HOME the agent root (or under it)? `$HOME`, `${HOME}` and
+ * `~` spellings are accepted because that is how the home is written in a
+ * command; an absolute path is accepted only when the agent-root segment is
+ * there. A `..` anywhere is refused outright: a home that walks out of the
+ * root is the root-check not applying, which is the whole point of the check.
+ */
+function homeIsAgentRoot(raw: string): boolean {
+	const value = raw.trim().replace(/\/+$/, "");
+	if (value === "" || value.includes("..")) return false;
+	const spelled = ["$HOME", "${HOME}", "~"].map((prefix) => prefix + AGENT_HOME_SUFFIX);
+	if (spelled.includes(value)) return true;
+	if (spelled.some((root) => value.startsWith(root + "/"))) return true;
+	if (!value.startsWith("/")) return false;
+	const idx = value.indexOf(AGENT_HOME_SUFFIX);
+	if (idx <= 0) return false;
+	const after = value.slice(idx + AGENT_HOME_SUFFIX.length);
+	return after === "" || after.startsWith("/");
+}
+
+/** Does this ref NAME a request id (even a malformed elevation)? */
+function namesRequestId(ctx: BashCtx): boolean {
+	const toks = refWords(ctx);
+	return toks.some((tok) => tok === "--request-id" || tok.startsWith("--request-id="));
+}
+
+/**
+ * Why this `tsh login` is NOT a well-formed request elevation, or null when it
+ * is one. Each clause is a way a re-issue could become a prompt: no request id
+ * (a plain login), a shared or foreign home, no proxy pin (tsh asks which
+ * cluster), an auth mode / browser / user / identity override (a fresh login in
+ * disguise), an empty id.
+ */
+function elevationDefect(ctx: BashCtx): string | null {
+	const toks = refWords(ctx);
+	const requestId = last(flagValues(toks, ["--request-id"])).trim();
+	if (requestId === "") return "names no usable --request-id=<id>";
+	const home = envSetting(ctx, "TELEPORT_HOME");
+	if (home === "") {
+		return "sets no TELEPORT_HOME, so the login would run in the shared ~/.tsh profile";
+	}
+	if (!homeIsAgentRoot(home)) {
+		return `sets TELEPORT_HOME=${home}, which is not the agent root ~/.local/state/tsh-agent`;
+	}
+	if (last(flagValues(toks, ["--proxy", "--cluster"])).trim() === "") {
+		return "pins no --proxy, so tsh would ask which cluster to log in to";
+	}
+	for (const name of ELEVATION_FORBIDDEN) {
+		const hits = toks.filter((tok) => tok === name || tok.startsWith(name + "="));
+		if (hits.length > 0) {
+			return `carries ${hits[0]}, which makes the elevation a fresh login (or opens a window) instead of re-issuing the approved certificate`;
+		}
+	}
+	return null;
+}
+
 export const tshLoginGuardPlugin = {
 	name: "tsh-login-guard",
 	// Nothing to declare: the match-all arm below resolves no descriptor.
 	cliDescriptors: {},
 	predicates: {
 		tshLoginNotDeliberate: (args: unknown, ctx: BashCtx) =>
-			args === true && runsTshLogin(ctx) && !optedIn(ctx),
+			args === true && runsTshLogin(ctx) && !optedIn(ctx) && elevationDefect(ctx) !== null,
+		tshRequestElevationNotAgentScoped: (args: unknown, ctx: BashCtx) =>
+			args === true &&
+			runsTshLogin(ctx) &&
+			!optedIn(ctx) &&
+			namesRequestId(ctx) &&
+			elevationDefect(ctx) !== null,
 	},
 };
 
@@ -166,7 +298,20 @@ const REASON =
 	"An agent logs in to a slice's Teleport with `pc-agent-tsh-login <alias>` (passwordless, headless browser, no prompt; `--status` prints the ssh line); only a login to another cluster needs the owner, and that one carries PC_TSH_ALLOW_LOGIN=1 in the same command. " +
 	"A bare tsh login is not an agent's call: it opens an authenticator on this machine and pops a prompt on the owner's desktop. " +
 	"The default ~/.tsh already holds a valid login for every cluster this machine uses, with the near-root roles that need no per-session MFA — use it, no TELEPORT_HOME needed. " +
-	"If a login has expired, ask the orchestrator, which asks the owner.";
+	"If a login has expired, ask the orchestrator, which asks the owner. " +
+	"The ONE login that needs nobody: an approved Access Request is elevated with TELEPORT_HOME=$HOME/.local/state/tsh-agent/<alias> tsh login --proxy=<proxy> --request-id=<id> — that re-issues the agent home's own certificate with a role the owner already reviewed, and it takes no --auth, --browser, --user or --identity.";
+
+/**
+ * The near-miss refusal. It names the clause that failed, because a lane that
+ * guesses which one will 'fix' it by dropping the home or adding the consumer's
+ * own --user, and both of those are the prompt this rail exists to prevent.
+ */
+const elevationReason = (ctx: BashCtx): string =>
+	"A `tsh login --request-id` is allowed only as an access-request elevation in the agent's own home, and this one " +
+	(elevationDefect(ctx) ?? "is malformed") +
+	". The shape is: TELEPORT_HOME=$HOME/.local/state/tsh-agent/<alias> tsh login --proxy=<proxy> --request-id=<id>, with no --auth, --browser, --user, --identity or --headless " +
+	"(those turn a re-issue into a fresh login, which is the act this rail refuses). " +
+	"If what you need is a first login, that is `pc-agent-tsh-login <alias>` or the owner — not this.";
 
 export const tshLoginRules = [
 	{
@@ -178,5 +323,17 @@ export const tshLoginRules = [
 		command: { any: true } as const,
 		when: { tshLoginNotDeliberate: true },
 		reason: REASON,
+	},
+	{
+		name: "no-agent-tsh-request-elevation-outside-agent-home",
+		tool: "bash" as const,
+		// The second arm exists for the MESSAGE, not for the block: a login that
+		// names a request id is already refused by the rule above, but "ask the
+		// owner" is the wrong sentence for a lane holding an approved request —
+		// this one names the clause that failed, so the fix is the shape and not
+		// a wider home.
+		command: { any: true } as const,
+		when: { tshRequestElevationNotAgentScoped: true },
+		reason: elevationReason,
 	},
 ];

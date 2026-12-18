@@ -136,6 +136,107 @@ describe("no-agent-tsh-login: what stays allowed", () => {
 	});
 });
 
+
+/**
+ * THE ONE LOGIN AN AGENT MAY RUN (2026-12-18): an approved Access Request is
+ * elevated with `tsh login --request-id=<id>`, which re-issues the agent home's
+ * own certificate with a role the owner already reviewed. It authenticates
+ * nothing at that moment, so the prompt this rail exists to prevent cannot
+ * open — but only while every clause holds. The blocks below are the clauses
+ * being load-bearing one at a time: drop the home, drop the pin, add an auth
+ * mode, and the same command is a fresh login wearing an elevation's clothes.
+ */
+describe("no-agent-tsh-login: the approved request elevation", () => {
+	const HOME = "$HOME/.local/state/tsh-agent/pc-admin";
+	const elevation = (prefix: string, flags = ""): string =>
+		`${prefix} tsh login --proxy=teleport-admin.example.net:443 --request-id=4d2f8a10${flags}`;
+
+	it("allows it in the agent home", async () => {
+		await expectAllows(harness, { cwd: CWD, command: elevation(`TELEPORT_HOME=${HOME}`) });
+	});
+	it("allows the ~ spelling and an absolute agent-root path", async () => {
+		await expectAllows(harness, {
+			cwd: CWD,
+			command: elevation("TELEPORT_HOME=~/.local/state/tsh-agent/pc-admin"),
+		});
+		await expectAllows(harness, {
+			cwd: CWD,
+			command: elevation("TELEPORT_HOME=/home/u/.local/state/tsh-agent/pc-admin"),
+		});
+	});
+	it("allows an export earlier in the chain and the space-separated id", async () => {
+		await expectAllows(harness, {
+			cwd: CWD,
+			command: `export TELEPORT_HOME=${HOME} && tsh login --proxy=teleport-admin.example.net:443 --request-id 4d2f8a10`,
+		});
+	});
+	it("blocks it with no home (the shared profile)", async () => {
+		await expectBlocks(harness, {
+			cwd: CWD,
+			command: "tsh login --proxy=teleport-admin.example.net:443 --request-id=4d2f8a10",
+		});
+	});
+	it("blocks it in the owner's home", async () => {
+		await expectBlocks(harness, {
+			cwd: CWD,
+			command: elevation("TELEPORT_HOME=$HOME/.tsh"),
+		});
+	});
+	it("blocks it in a scratch home and through a traversal", async () => {
+		await expectBlocks(harness, { cwd: CWD, command: elevation("TELEPORT_HOME=/tmp/agent-home") });
+		await expectBlocks(harness, {
+			cwd: CWD,
+			command: elevation(`TELEPORT_HOME=${HOME}/../../.tsh`),
+		});
+	});
+	it("blocks it with no proxy pin", async () => {
+		await expectBlocks(harness, {
+			cwd: CWD,
+			command: `TELEPORT_HOME=${HOME} tsh login --request-id=4d2f8a10`,
+		});
+	});
+	it("blocks an empty request id", async () => {
+		await expectBlocks(harness, {
+			cwd: CWD,
+			command: `TELEPORT_HOME=${HOME} tsh login --proxy=teleport-admin.example.net:443 --request-id=`,
+		});
+	});
+	it("blocks every flag that would make it a fresh login", async () => {
+		for (const flag of ["--auth=passwordless", "--auth=local", "--browser=firefox", "--user=pier", "--identity=/x/id", "-i /x/id", "--headless"]) {
+			await expectBlocks(harness, {
+				cwd: CWD,
+				command: elevation(`TELEPORT_HOME=${HOME}`, " " + flag),
+			});
+		}
+	});
+	it("still blocks a plain login in the agent home", async () => {
+		await expectBlocks(harness, {
+			cwd: CWD,
+			command: `TELEPORT_HOME=${HOME} tsh login --proxy=teleport-admin.example.net:443`,
+		});
+	});
+	it("names the failing clause and the value it saw, not 'ask the owner'", async () => {
+		const nearMiss = tshLoginRules.find(
+			(rule) => rule.name === "no-agent-tsh-request-elevation-outside-agent-home",
+		);
+		assert.ok(nearMiss, "the near-miss rule must exist");
+		const ctx = {
+			input: {
+				tool: "bash",
+				basename: "tsh",
+				envAssignments: [{ value: "TELEPORT_HOME=/tmp/x" }],
+				args: [{ value: "--request-id=4d2f8a10" }, { value: "--proxy=a.example.net" }],
+			},
+		};
+		const reason = String(
+			await (typeof nearMiss!.reason === "function" ? nearMiss!.reason(ctx) : nearMiss!.reason),
+		);
+		assert.match(reason, /TELEPORT_HOME=\/tmp\/x/, "the refusal quotes the home it read");
+		assert.match(reason, /not the agent root/, "and names the clause that failed");
+		assert.match(reason, /tsh-agent/, "and teaches the shape");
+	});
+});
+
 /**
  * THE OTHER HALF OF THE RULING: the entry point itself (agent/scripts/tsh,
  * installed as ~/.local/bin/tsh), run as a program against fixture homes and a
@@ -378,5 +479,77 @@ describe('the entry point: the human path keeps working', { skip: entrySkip }, (
 			assert.equal(r.status, 0, sub);
 			assert.equal(r.client, sub, sub + ' passes through untouched');
 		}
+	});
+});
+
+/**
+ * The elevation at the entry point: the binary every caller lands on. The
+ * fixture home is the agent tree under the fixture $HOME, holding a live
+ * certificate for the proxy — the state `pc-agent-tsh-login` leaves behind, so
+ * the elevation has something to re-issue.
+ */
+describe('the entry point: the approved request elevation', { skip: entrySkip }, () => {
+	const f = entryFixture!;
+	const agentRoot = join(f.dir, '.local', 'state', 'tsh-agent');
+	const elevHome = join(agentRoot, 'pc-admin');
+	const adminProxy = 'teleport-admin.example.net';
+
+	const build = (): void => {
+		mkdirSync(join(elevHome, 'keys', adminProxy, 'deploy-ssh'), { recursive: true });
+		copyFileSync(
+			join(f.dir, 'live-cert.pub'),
+			join(elevHome, 'keys', adminProxy, 'deploy-ssh', 'deploy-cert.pub'),
+		);
+		writeFileSync(join(elevHome, `${adminProxy}.yaml`), 'user: deploy\n');
+	};
+
+	it('runs the elevation in the agent home (no opt-in, no prompt)', () => {
+		build();
+		const r = runEntry(['login', `--proxy=${adminProxy}:443`, '--request-id=4d2f8a10'], {
+			TELEPORT_HOME: elevHome,
+		});
+		assert.equal(r.status, 0, r.stderr);
+		assert.match(r.client ?? '', /^login /, 'the client must receive the login');
+		assert.match(r.client ?? '', /--request-id=4d2f8a10/);
+	});
+
+	it('refuses the same elevation outside the agent tree, and names the tree', () => {
+		const r = runEntry(['login', `--proxy=${adminProxy}:443`, '--request-id=4d2f8a10'], {
+			TELEPORT_HOME: join(f.dir, 'op-home'),
+		});
+		assert.equal(r.status, 78);
+		assert.equal(r.client, null);
+		assert.match(r.stderr, /agent home only/);
+	});
+
+	it('refuses an auth mode, a user override, an empty id and no proxy pin', () => {
+		build();
+		for (const args of [
+			['login', `--proxy=${adminProxy}:443`, '--request-id=4d2f8a10', '--auth=passwordless'],
+			['login', `--proxy=${adminProxy}:443`, '--request-id=4d2f8a10', '--user=pier'],
+			['login', `--proxy=${adminProxy}:443`, '--request-id='],
+			['login', '--request-id=4d2f8a10'],
+		]) {
+			const r = runEntry(args, { TELEPORT_HOME: elevHome });
+			assert.equal(r.status, 78, args.join(' '));
+			assert.equal(r.client, null, args.join(' '));
+		}
+	});
+
+	it('refuses an elevation in an agent home that holds no profile for the proxy', () => {
+		const coldHome = join(agentRoot, 'cold');
+		mkdirSync(coldHome, { recursive: true });
+		const r = runEntry(['login', `--proxy=${adminProxy}:443`, '--request-id=4d2f8a10'], {
+			TELEPORT_HOME: coldHome,
+		});
+		assert.equal(r.status, 78);
+		assert.equal(r.client, null);
+	});
+
+	it('keeps the plain login refused in the agent home', () => {
+		build();
+		const r = runEntry(['login', `--proxy=${adminProxy}:443`], { TELEPORT_HOME: elevHome });
+		assert.equal(r.status, 78);
+		assert.equal(r.client, null);
 	});
 });
