@@ -127,12 +127,6 @@ export const devShmGuardPlugin = {
 		// removal rule; /dev/shm has no podman-specific hazard, so it is not a
 		// dev-shm writer.
 		podman: {},
-		// ./sessions-guard.ts routes on it for no-session-transcript-delete. It is
-		// not in DEV_SHM_WRITERS: unlink removes a name in place, it never creates
-		// or fills a file, so /dev/shm has no unlink-specific hazard. Since
-		// pi-steering #150 a rule may only route on a basename some plugin
-		// declares, and the config refuses to load otherwise.
-		unlink: {},
 	},
 	predicates: {
 		// ./docker-cache-guard.ts — an unscoped docker cache wipe is refused.
