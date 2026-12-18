@@ -136,6 +136,96 @@ describe("no-agent-tsh-login: what stays allowed", () => {
 	});
 });
 
+
+/**
+ * THE ONE LOGIN AN AGENT MAY RUN (2026-12-18, owner's ruling): his own headless
+ * WebAuthn ceremony. `tsh --headless login --proxy=… --user=… --browser=none`
+ * prints one URL, he taps his passkey on it, and Teleport mints a ONE-MINUTE
+ * mfa-verified certificate — nothing on this machine authenticates and no
+ * window opens. The blocks below are the clauses being load-bearing one at a
+ * time: name another proxy, another user, or drop --browser=none, and the same
+ * command is either someone else's login or a window on his desktop.
+ */
+describe("no-agent-tsh-login: the owner's headless ceremony", () => {
+	const SHAPE = "tsh --headless login --proxy=teleport-admin.piercloud.net --user=pc-admin-recovery --browser=none";
+
+	it("allows the one shape", async () => {
+		await expectAllows(harness, { cwd: CWD, command: SHAPE });
+	});
+	it("allows the --auth=headless spelling, the :443 pin and the space form", async () => {
+		await expectAllows(harness, {
+			cwd: CWD,
+			command:
+				"tsh --auth=headless login --proxy=teleport-admin.piercloud.net:443 --user=pc-admin-recovery --browser none",
+		});
+	});
+	it("blocks it without the headless flag (a plain login wearing the flags)", async () => {
+		await expectBlocks(harness, {
+			cwd: CWD,
+			command: "tsh login --proxy=teleport-admin.piercloud.net --user=pc-admin-recovery --browser=none",
+		});
+	});
+	it("blocks another proxy, and no proxy at all", async () => {
+		await expectBlocks(harness, {
+			cwd: CWD,
+			command: "tsh --headless login --proxy=teleport-control.example.net --user=pc-admin-recovery --browser=none",
+		});
+		await expectBlocks(harness, {
+			cwd: CWD,
+			command: "tsh --headless login --user=pc-admin-recovery --browser=none",
+		});
+	});
+	it("blocks another user, and no user at all", async () => {
+		await expectBlocks(harness, {
+			cwd: CWD,
+			command: "tsh --headless login --proxy=teleport-admin.piercloud.net --user=pier --browser=none",
+		});
+		await expectBlocks(harness, {
+			cwd: CWD,
+			command: "tsh --headless login --proxy=teleport-admin.piercloud.net --browser=none",
+		});
+	});
+	it("blocks every other connector", async () => {
+		for (const auth of ["--auth=local", "--auth=passwordless", "--auth=github"]) {
+			await expectBlocks(harness, { cwd: CWD, command: SHAPE + " " + auth });
+		}
+	});
+	it("blocks a missing browser pin or a browser that would open a window", async () => {
+		await expectBlocks(harness, {
+			cwd: CWD,
+			command: "tsh --headless login --proxy=teleport-admin.piercloud.net --user=pc-admin-recovery",
+		});
+		await expectBlocks(harness, { cwd: CWD, command: SHAPE.replace("--browser=none", "--browser=firefox") });
+	});
+	it("blocks an identity file, a local assertion and a request id", async () => {
+		for (const extra of ["--identity=/x/id", "-i /x/id", "--mfa-mode=browser", "--request-id=abc", "--no-headless"]) {
+			await expectBlocks(harness, { cwd: CWD, command: SHAPE + " " + extra });
+		}
+	});
+	it("names the failing clause and the value it read", async () => {
+		const nearMiss = tshLoginRules.find((rule) => rule.name === "no-agent-tsh-headless-not-pinned");
+		assert.ok(nearMiss, "the near-miss rule must exist");
+		const ctx = {
+			input: {
+				tool: "bash",
+				basename: "tsh",
+				args: [
+					{ value: "--headless" },
+					{ value: "--proxy=teleport-admin.piercloud.net" },
+					{ value: "--user=pier" },
+					{ value: "--browser=none" },
+				],
+			},
+		};
+		const reason = String(
+			await (typeof nearMiss!.reason === "function" ? nearMiss!.reason(ctx) : nearMiss!.reason),
+		);
+		assert.match(reason, /--user=pier/, "the refusal quotes the user it read");
+		assert.match(reason, /pc-admin-recovery/, "and the one it will accept");
+		assert.match(reason, /ONE-MINUTE/, "and says how long the certificate lives");
+	});
+});
+
 /**
  * THE OTHER HALF OF THE RULING: the entry point itself (agent/scripts/tsh,
  * installed as ~/.local/bin/tsh), run as a program against fixture homes and a
@@ -378,5 +468,49 @@ describe('the entry point: the human path keeps working', { skip: entrySkip }, (
 			assert.equal(r.status, 0, sub);
 			assert.equal(r.client, sub, sub + ' passes through untouched');
 		}
+	});
+});
+
+/**
+ * The headless ceremony at the entry point: the binary every caller lands on.
+ * The stub client makes "did the client run, and with what argv" observable —
+ * a refusal has no stub line, an allow carries the stub's own words.
+ */
+describe('the entry point: the owner headless ceremony', { skip: entrySkip }, () => {
+	const f = entryFixture!;
+	const shape = [
+		'--headless',
+		'login',
+		'--proxy=teleport-admin.piercloud.net:443',
+		'--user=pc-admin-recovery',
+		'--browser=none',
+	];
+
+	it('runs the owner headless ceremony without the opt-in', () => {
+		const r = runEntry(shape);
+		assert.equal(r.status, 0, r.stderr);
+		assert.match(r.client ?? '', /^--headless login /, 'the client must receive the headless login');
+	});
+
+	it('refuses another user, another proxy and a browser', () => {
+		for (const args of [
+			['--headless', 'login', '--proxy=teleport-admin.piercloud.net:443', '--user=pier', '--browser=none'],
+			['--headless', 'login', '--proxy=teleport-control.example.net', '--user=pc-admin-recovery', '--browser=none'],
+			['--headless', 'login', '--proxy=teleport-admin.piercloud.net:443', '--user=pc-admin-recovery', '--browser=firefox'],
+			['login', '--proxy=teleport-admin.piercloud.net:443', '--user=pc-admin-recovery', '--browser=none'],
+			['--headless', 'login', '--proxy=teleport-admin.piercloud.net:443', '--user=pc-admin-recovery', '--browser=none', '--auth=passwordless'],
+			['--headless', 'login', '--proxy=teleport-admin.piercloud.net:443', '--user=pc-admin-recovery', '--browser=none', '-i', join(f.dir, 'agent-home', 'identity')],
+		]) {
+			const r = runEntry(args);
+			assert.equal(r.status, 78, args.join(' '));
+			assert.equal(r.client, null, args.join(' '));
+		}
+	});
+
+	it('teaches the allowed shape in the refusal', () => {
+		const r = runEntry(['login', '--proxy=teleport-admin.piercloud.net:443', '--user=pc-admin-recovery', '--browser=none']);
+		assert.equal(r.status, 78);
+		assert.match(r.stderr, /headless ceremony IS allowed/);
+		assert.match(r.stderr, /teleport-admin\.piercloud\.net/);
 	});
 });

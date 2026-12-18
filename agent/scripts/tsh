@@ -36,6 +36,20 @@
 #                           Agents never set either; steering refuses an
 #                           agent's `tsh login` without it. The owner asks for
 #                           it explicitly when he means it.
+#                           Exception (2026-12-18, owner's ruling): the
+#                           OWNER'S own HEADLESS ceremony — `tsh --headless
+#                           login --proxy=teleport-admin.piercloud.net
+#                           --user=pc-admin-recovery --browser=none` — is
+#                           refused NEITHER here nor by steering. tsh prints
+#                           one /web/headless/<id> URL, the owner taps his
+#                           passkey on it, and Teleport mints an
+#                           MFA-VERIFIED certificate ... that lives ONE
+#                           MINUTE (lib/auth/methods.go: certReq.TTL =
+#                           time.Minute), so the command it is for must run
+#                           immediately. Nothing on this machine
+#                           authenticates and no window opens (--browser=none
+#                           is required), which is why this shape is allowed
+#                           and a passwordless/local login is not.
 #      any other auth cmd   ssh, scp, proxy, ls, db, kube, ping, apps, play,
 #                           exec, mfa: an explicit identity file (-i/--identity)
 #                           holding a valid certificate for the target proxy is
@@ -93,6 +107,10 @@
 #   PC_TSH_HOME_ADMIN      the home that carries the admin cluster (default ~/.tsh)
 #   PC_TSH_HOME_CONTROL    the home that carries the control cluster
 #                          (default ~/.local/state/tsh-control/.tsh)
+#   PC_TSH_HEADLESS_PROXY  the one proxy the headless ceremony may name
+#                          (default teleport-admin.piercloud.net)
+#   PC_TSH_HEADLESS_USER   the one user it may run as, the owner's break-glass
+#                          identity (default pc-admin-recovery; both are test knobs)
 #   PC_TSH_GUARD_LOG       refusal log (default ~/.local/state/tsh-refusals.log)
 #   PC_TSH_WRAPPER_DEBUG=1 print the final argv on stderr
 set -Eeuo pipefail
@@ -117,6 +135,10 @@ PIN_FILE="${PC_TSH_PIN_FILE:-$HOME/.local/state/tsh-guard/ca-pins}"
 SHARED_HOME="$HOME/.tsh"
 ADMIN_HOME="${PC_TSH_HOME_ADMIN:-$SHARED_HOME}"
 CONTROL_HOME="${PC_TSH_HOME_CONTROL:-$HOME/.local/state/tsh-control/.tsh}"
+# The owner's headless ceremony: one proxy, one user (see the header). Both are
+# overridable only for the tests; a real call carries the defaults.
+HEADLESS_PROXY="${PC_TSH_HEADLESS_PROXY:-teleport-admin.piercloud.net}"
+HEADLESS_USER="${PC_TSH_HEADLESS_USER:-pc-admin-recovery}"
 
 REAL="$(real_client)" || {
   printf 'tsh: no real Teleport client found — expected %s/tsh-real (an upgrade that overwrote the wrapper must land there; see ~/.pi/agent/scripts/tsh)\n' \
@@ -345,6 +367,43 @@ login_allowed() {
   [ "${PC_TSH_ALLOW_LOGIN:-0}" = "1" ] || [ "${PC_TSH_INTERACTIVE:-0}" = "1" ]
 }
 
+# Is this login the OWNER'S HEADLESS ceremony? `tsh --headless login --proxy=<admin>
+# --user=<owner break-glass> --browser=none` prints one /web/headless/<id> URL
+# and waits; the owner taps his passkey in whatever browser opens it, and
+# Teleport mints a ONE-MINUTE mfa-verified certificate (lib/auth/methods.go).
+# Nothing authenticates on this machine and no window opens, which is what makes
+# this shape different from the passwordless/local login the gate above refuses.
+# Every clause is a way it could stop being that shape:
+#   - the headless flag itself (a plain login is still a login);
+#   - the admin proxy, pinned (another cluster is another identity's business);
+#   - the owner's break-glass user (anyone else is a login that is not his);
+#   - --browser=none, so the URL goes back to the caller and never to a window
+#     on the owner's desktop;
+#   - no --auth connector, --identity, --mfa-mode, --piv-slot or --request-id.
+headless_login() {
+  local proxy user auth browser a found=0
+  for a in "${argv[@]}"; do
+    case "$a" in
+      --headless|--auth=headless) found=1 ;;
+      --no-headless|--identity|--identity=*|-i) return 1 ;;
+      --mfa-mode|--mfa-mode=*|--piv-slot|--piv-slot=*|--request-id|--request-id=*) return 1 ;;
+    esac
+  done
+  [ "$found" -eq 1 ] || return 1
+  proxy="$(flag_value --proxy)"
+  proxy="${proxy#https://}"
+  proxy="${proxy#http://}"
+  proxy="${proxy%%/*}"
+  proxy="${proxy%%:*}"
+  [ "$proxy" = "$HEADLESS_PROXY" ] || return 1
+  user="$(flag_value --user)"
+  [ "$user" = "$HEADLESS_USER" ] || return 1
+  auth="$(flag_value --auth)"
+  [ -z "$auth" ] || [ "$auth" = "headless" ] || return 1
+  browser="$(flag_value --browser)"
+  [ "$browser" = "none" ]
+}
+
 # ---- subcommand gate ----------------------------------------------------
 case "$sub" in
   status|version|help|config|logout|env|completion|"")
@@ -355,9 +414,10 @@ case "$sub" in
     for a in "${argv[@]}"; do
       case "$a" in --help|-h) sub=help ;; esac
     done
-    if [ "$sub" != help ] && ! login_allowed; then
+    if [ "$sub" != help ] && ! login_allowed && ! headless_login; then
       printf 'tsh: refused a tsh login — it opens an authenticator on this machine and pops a prompt on the owner'"'"'s desktop (nothing was prompted).\n' >&2
       printf 'tsh: ask the owner to log in, or set PC_TSH_ALLOW_LOGIN=1 in the same command when the login IS the intent. Agents never set it.\n' >&2
+      printf 'tsh: the owner'"'"'s own headless ceremony IS allowed: tsh --headless login --proxy=%s --user=%s --browser=none (it prints a URL, he taps his passkey, and the certificate lasts one minute — run the command immediately)\n' "$HEADLESS_PROXY" "$HEADLESS_USER" >&2
       log_refusal login "${TELEPORT_HOME:-$SHARED_HOME}" "an explicit login without PC_TSH_ALLOW_LOGIN=1"
       exit 78
     fi ;;
