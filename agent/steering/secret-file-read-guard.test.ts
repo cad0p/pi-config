@@ -13,7 +13,7 @@
 // pinned as a KNOWN GAP at the end.
 
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import {
@@ -300,7 +300,7 @@ describe("secret-file-read-guard", () => {
 		await expectAllows(harness, {
 			type: "tool_call",
 			toolName: "read",
-			input: { path: "/home/pier/.npmrc" },
+			input: { path: `${homedir()}/.npmrc` },
 		} as never);
 	});
 });

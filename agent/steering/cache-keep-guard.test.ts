@@ -9,6 +9,7 @@
 // pc-gocache-trim had emptied ~/.cache/go-build to 1 KiB and it re-filled
 // 240 MB in 30 min.
 import { describe, it } from "node:test";
+import { homedir } from "node:os";
 import { expectAllows, expectBlocks, loadHarness } from "@cad0p/pi-steering/testing";
 import config from "./index.ts";
 import {
@@ -26,7 +27,9 @@ const IMAGE = "no-build-cache-image-rm";
 const GO = "no-go-clean-build-cache";
 const ROOT = "no-build-cache-root-delete";
 
-const HOME = "/home/pier";
+/** The home the guard derives from $HOME at runtime, so this fixture follows
+ * the machine it runs on instead of naming the laptop. */
+const HOME = homedir();
 
 describe("cache-keep-guard", () => {
 	const harness = loadHarness({ config });
@@ -170,14 +173,14 @@ describe("cache-keep-guard", () => {
 	it("blocks rm -rf of the arm64 releases dir", async () => {
 		await expectBlocks(
 			harness,
-			{ command: "rm -rf /home/pier/.local/share/piercloud/releases-arm64" },
+			{ command: `rm -rf ${HOME}/.local/share/piercloud/releases-arm64` },
 			{ rule: ROOT },
 		);
 	});
 	it("blocks rm -rf of a worktree cut-cache", async () => {
 		await expectBlocks(
 			harness,
-			{ command: "rm -rf /home/pier/personal/github/pc-host/.local/cut-cache-0360" },
+			{ command: `rm -rf ${HOME}/personal/github/pc-host/.local/cut-cache-0360` },
 			{ rule: ROOT },
 		);
 	});
@@ -305,8 +308,8 @@ describe("cache-keep-guard", () => {
 		eq(isRecursiveRm(["--force", "x"]), false);
 	});
 	it("beforeGlob stops at the first glob character", () => {
-		eq(beforeGlob("/home/pier/.cache/*"), "/home/pier/.cache/");
-		eq(beforeGlob("/home/pier/.cache/x"), "/home/pier/.cache/x");
+		eq(beforeGlob(`${HOME}/.cache/*`), `${HOME}/.cache/`);
+		eq(beforeGlob(`${HOME}/.cache/x`), `${HOME}/.cache/x`);
 		eq(beforeGlob("~/go/*"), "~/go/");
 	});
 	it("isProtectedCachePath covers the seven roots and their globs", () => {
@@ -317,8 +320,8 @@ describe("cache-keep-guard", () => {
 			"~/.cache/piercloud",
 			"~/.local/share/piercloud/releases",
 			"~/.local/share/piercloud/releases-arm64",
-			"/home/pier/.local/cut-cache-0360",
-			"/home/pier/personal/github/pc-host/.local/cut-cache",
+			`${HOME}/.local/cut-cache-0360`,
+			`${HOME}/personal/github/pc-host/.local/cut-cache`,
 			"~/.local/state/pc-ci/vulndb/gen-20261211T120929Z",
 			"~/.local/share/docker",
 			"~/.local/share/containers/storage",
@@ -336,7 +339,7 @@ describe("cache-keep-guard", () => {
 			"~/.cache/lens-7731",
 			"~/.cache/napkin-distill",
 			"~/go/src/x",
-			"/home/pier/personal/github/pc-host",
+			`${HOME}/personal/github/pc-host`,
 			"~/.local/state/pc-ci/other",
 			"/var/lib/dockerfoo",
 			// A glob with an EMPTY literal prefix selects no particular root:

@@ -45,7 +45,7 @@ async function withInheritedEnv(
 describe("git-identity-guard", () => {
 	const harness = loadHarness({ config });
 
-	// This host exports XDG_CONFIG_HOME=/home/pier/.config, so inherited
+	// This host exports XDG_CONFIG_HOME=$HOME/.config, so inherited
 	// values must never leak into a case by accident. Cases that need an
 	// inherited value inject it explicitly with withInheritedEnv.
 	beforeEach(() => {
@@ -273,25 +273,25 @@ describe("git-identity-guard", () => {
 
 	// 2026-12-08: night@pcad.it left #944 with a null author.login
 	for (const command of [
-		"cd /home/pier/personal/github/pc-control-day-x && git -c user.email=night@pcad.it -c user.name='night mode' commit -m x",
-		"cd /home/pier/personal/github/pc-control-day-x && git commit --author='night mode <night@pcad.it>' -m x",
-		"cd /home/pier/personal/github/pc-control-day-x && git commit --author 'n <night@pcad.it>' -m x",
-		"cd /home/pier/personal/github/pc-control-day-x && GIT_AUTHOR_EMAIL=night@pcad.it git commit -m x",
-		"cd /home/pier/personal/github/pc-control-day-x && git config user.email night@pcad.it",
-		"git -C /home/pier/personal/github/pc-host-day-x -c user.email=bot@x commit -m x",
-		"cd /home/pier/personal/github/pc-host-day-x && git -c user.email=a@b cherry-pick abc",
+		`cd ${H}/personal/github/pc-control-day-x && git -c user.email=night@pcad.it -c user.name='night mode' commit -m x`,
+		`cd ${H}/personal/github/pc-control-day-x && git commit --author='night mode <night@pcad.it>' -m x`,
+		`cd ${H}/personal/github/pc-control-day-x && git commit --author 'n <night@pcad.it>' -m x`,
+		`cd ${H}/personal/github/pc-control-day-x && GIT_AUTHOR_EMAIL=night@pcad.it git commit -m x`,
+		`cd ${H}/personal/github/pc-control-day-x && git config user.email night@pcad.it`,
+		`git -C ${H}/personal/github/pc-host-day-x -c user.email=bot@x commit -m x`,
+		`cd ${H}/personal/github/pc-host-day-x && git -c user.email=a@b cherry-pick abc`,
 	]) {
 		it(`blocks foreign commit identity: ${command}`, async () => {
 			await expectBlocks(harness, { command }, { rule: "no-foreign-commit-identity" });
 		});
 	}
 	for (const command of [
-		"cd /home/pier/personal/github/pc-control-day-x && git -c user.email=dev@pcad.it cherry-pick abc",
-		"cd /home/pier/personal/github/pc-control-day-x && GIT_AUTHOR_EMAIL=dev@pcad.it git cherry-pick abc",
-		"cd /home/pier/personal/github/pc-control-day-x && git -c user.email=night@pcad.it log -1",
+		`cd ${H}/personal/github/pc-control-day-x && git -c user.email=dev@pcad.it cherry-pick abc`,
+		`cd ${H}/personal/github/pc-control-day-x && GIT_AUTHOR_EMAIL=dev@pcad.it git cherry-pick abc`,
+		`cd ${H}/personal/github/pc-control-day-x && git -c user.email=night@pcad.it log -1`,
 		"cd /tmp/fixture && git -c user.email=t@t cherry-pick abc",
 		"git -C /data/tmp/scratch -c user.email=t@t cherry-pick abc",
-		"cd /home/pier/personal/github/pc-control-day-x && git config --get user.email",
+		`cd ${H}/personal/github/pc-control-day-x && git config --get user.email`,
 	]) {
 		it(`allows commit identity: ${command}`, async () => {
 			await expectAllows(harness, { command });

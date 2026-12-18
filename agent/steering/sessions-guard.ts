@@ -6,7 +6,7 @@
  * Incident 2026-12-14 ~22:00Z: an agent (cert-carry-fix) was freeing disk
  * space for pc-wt and ran
  *
- *   cd /home/pier/.pi/agent/sessions && find . -type f -name '*.jsonl' -mtime +60 -delete
+ *   cd ~/.pi/agent/sessions && find . -type f -name '*.jsonl' -mtime +60 -delete
  *
  * and then
  *
@@ -49,7 +49,7 @@
  *     '< list.txt' where the loop never cd'd into the root: those operands are
  *     not paths, so nothing names the sessions dir (the cd'd form IS caught);
  *   - 'xargs rm', a script file that deletes, and a path built by command
- *     substitution ('rm -f "/home/pier/.pi/agent/sessions/$(ls | head -1)"')
+ *     substitution ('rm -f "~/.pi/agent/sessions/$(ls | head -1)"')
  *     read as opaque words;
  *   - 'cp /dev/null <transcript>' and 'tee' INTO the root: writes whose verb is
  *     not in this guard's family (only the write/edit tools cover the shape);
@@ -79,7 +79,7 @@ declare global {
 export const SESSIONS_SEGMENT = ".pi/agent/sessions";
 
 /**
- * The write/edit pattern. Anchored on the SEGMENT rather than on /home/pier:
+ * The write/edit pattern. Anchored on the SEGMENT rather than on an absolute home:
  * the directory is home-relative, so a Mac home, a fixture home and a relocated
  * agent dir all carry the same tail. Reads are not gateable by path anyway —
  * these two rules only ever see a tool's own target.

@@ -1,6 +1,11 @@
 import { describe, it } from "node:test";
+import { homedir } from "node:os";
 import { expectAllows, expectBlocks, loadHarness } from "@cad0p/pi-steering/testing";
 import config from "./index.ts";
+
+/** The home the guard derives from $HOME at runtime, so the fixtures follow
+ * the machine they run on instead of naming the laptop. */
+const H = homedir();
 
 describe("kernel-module-carry-guard", () => {
 	const harness = loadHarness({ config });
@@ -39,7 +44,7 @@ describe("kernel-module-carry-guard", () => {
 	});
 	it("blocks writing an install script that copies into updates/", async () => {
 		await expectBlocks(harness, {
-			write: { path: "/home/pier/personal/github/Goldmine/assets/x/install-patched.sh", content: "#!/bin/bash\ninstall -m644 \"$ko\" /usr/lib/modules/$k/updates/appledrm.ko\ndepmod\n" },
+			write: { path: `${H}/personal/github/Goldmine/assets/x/install-patched.sh`, content: "#!/bin/bash\ninstall -m644 \"$ko\" /usr/lib/modules/$k/updates/appledrm.ko\ndepmod\n" },
 			rule: "no-kernel-module-install-script",
 		});
 	});
@@ -62,12 +67,12 @@ describe("kernel-module-carry-guard", () => {
 	});
 	it("allows a markdown note that quotes the old command", async () => {
 		await expectAllows(harness, {
-			write: { path: "/home/pier/personal/github/Goldmine/personal/guides/x.md", content: "Before: cp x.ko /usr/lib/modules/K/updates/\n" },
+			write: { path: `${H}/personal/github/Goldmine/personal/guides/x.md`, content: "Before: cp x.ko /usr/lib/modules/K/updates/\n" },
 		});
 	});
 	it("allows editing aurora-carry itself (installs through a variable)", async () => {
 		await expectAllows(harness, {
-			edit: { path: "/home/pier/personal/github/Goldmine/assets/aurora-carry/aurora-carry", edits: [{ oldText: "a", newText: "for m in \"${mods[@]}\"; do install -m644 \"$m\" \"$u/$(basename \"$m\")\"; done" }] },
+			edit: { path: `${H}/personal/github/Goldmine/assets/aurora-carry/aurora-carry`, edits: [{ oldText: "a", newText: "for m in \"${mods[@]}\"; do install -m644 \"$m\" \"$u/$(basename \"$m\")\"; done" }] },
 		});
 	});
 });

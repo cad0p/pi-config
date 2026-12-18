@@ -4,7 +4,7 @@
  * unless the same command `&&`-chains an absolute `cd` before it.
  *
  * Incident 2026-11-07 14:59Z (pc-host #587 live leg): the cleanup ran
- * `cd /home/pier/personal/github/pc-host-587live` and then, on a
+ * `cd ~/personal/github/pc-host-587live` and then, on a
  * SEPARATE statement, `rm -rf .local`. The worktree had already
  * vanished, the `cd` failed, and the `rm` ran in the shell's cwd —
  * the pc-tenant primary checkout — deleting pc-tenant/.local

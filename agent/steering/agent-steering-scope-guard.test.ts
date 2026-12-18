@@ -43,7 +43,7 @@ describe("agent-steering-scope-guard — the shapes", () => {
 		assert.equal(namesPiercloud("pc-host's private set"), true);
 		assert.equal(namesPiercloud("pc-control-mail"), true);
 		assert.equal(namesPiercloud("cad0p/pc-control#1745"), true);
-		assert.equal(namesPiercloud("/home/pier/personal/github/pc-host/tools"), true);
+		assert.equal(namesPiercloud(`${homedir()}/personal/github/pc-host/tools`), true);
 		assert.equal(namesPiercloud("~/.cache/pc/agent-browser"), true);
 		assert.equal(namesPiercloud("/srv/pc-tenant"), true);
 		assert.equal(namesPiercloud("the decision file in pcad.it-infra"), true);
