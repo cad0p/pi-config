@@ -138,102 +138,91 @@ describe("no-agent-tsh-login: what stays allowed", () => {
 
 
 /**
- * THE ONE LOGIN AN AGENT MAY RUN (2026-12-18): an approved Access Request is
- * elevated with `tsh login --request-id=<id>`, which re-issues the agent home's
- * own certificate with a role the owner already reviewed. It authenticates
- * nothing at that moment, so the prompt this rail exists to prevent cannot
- * open — but only while every clause holds. The blocks below are the clauses
- * being load-bearing one at a time: drop the home, drop the pin, add an auth
- * mode, and the same command is a fresh login wearing an elevation's clothes.
+ * THE ONE LOGIN AN AGENT MAY RUN (2026-12-18, owner's ruling): his own headless
+ * WebAuthn ceremony. `tsh --headless login --proxy=… --user=… --browser=none`
+ * prints one URL, he taps his passkey on it, and Teleport mints a ONE-MINUTE
+ * mfa-verified certificate — nothing on this machine authenticates and no
+ * window opens. The blocks below are the clauses being load-bearing one at a
+ * time: name another proxy, another user, or drop --browser=none, and the same
+ * command is either someone else's login or a window on his desktop.
  */
-describe("no-agent-tsh-login: the approved request elevation", () => {
-	const HOME = "$HOME/.local/state/tsh-agent/pc-admin";
-	const elevation = (prefix: string, flags = ""): string =>
-		`${prefix} tsh login --proxy=teleport-admin.example.net:443 --request-id=4d2f8a10${flags}`;
+describe("no-agent-tsh-login: the owner's headless ceremony", () => {
+	const SHAPE = "tsh --headless login --proxy=teleport-admin.piercloud.net --user=pc-admin-recovery --browser=none";
 
-	it("allows it in the agent home", async () => {
-		await expectAllows(harness, { cwd: CWD, command: elevation(`TELEPORT_HOME=${HOME}`) });
+	it("allows the one shape", async () => {
+		await expectAllows(harness, { cwd: CWD, command: SHAPE });
 	});
-	it("allows the ~ spelling and an absolute agent-root path", async () => {
+	it("allows the --auth=headless spelling, the :443 pin and the space form", async () => {
 		await expectAllows(harness, {
 			cwd: CWD,
-			command: elevation("TELEPORT_HOME=~/.local/state/tsh-agent/pc-admin"),
-		});
-		await expectAllows(harness, {
-			cwd: CWD,
-			command: elevation("TELEPORT_HOME=/home/u/.local/state/tsh-agent/pc-admin"),
+			command:
+				"tsh --auth=headless login --proxy=teleport-admin.piercloud.net:443 --user=pc-admin-recovery --browser none",
 		});
 	});
-	it("allows an export earlier in the chain and the space-separated id", async () => {
-		await expectAllows(harness, {
-			cwd: CWD,
-			command: `export TELEPORT_HOME=${HOME} && tsh login --proxy=teleport-admin.example.net:443 --request-id 4d2f8a10`,
-		});
-	});
-	it("blocks it with no home (the shared profile)", async () => {
+	it("blocks it without the headless flag (a plain login wearing the flags)", async () => {
 		await expectBlocks(harness, {
 			cwd: CWD,
-			command: "tsh login --proxy=teleport-admin.example.net:443 --request-id=4d2f8a10",
+			command: "tsh login --proxy=teleport-admin.piercloud.net --user=pc-admin-recovery --browser=none",
 		});
 	});
-	it("blocks it in the owner's home", async () => {
+	it("blocks another proxy, and no proxy at all", async () => {
 		await expectBlocks(harness, {
 			cwd: CWD,
-			command: elevation("TELEPORT_HOME=$HOME/.tsh"),
+			command: "tsh --headless login --proxy=teleport-control.example.net --user=pc-admin-recovery --browser=none",
 		});
-	});
-	it("blocks it in a scratch home and through a traversal", async () => {
-		await expectBlocks(harness, { cwd: CWD, command: elevation("TELEPORT_HOME=/tmp/agent-home") });
 		await expectBlocks(harness, {
 			cwd: CWD,
-			command: elevation(`TELEPORT_HOME=${HOME}/../../.tsh`),
+			command: "tsh --headless login --user=pc-admin-recovery --browser=none",
 		});
 	});
-	it("blocks it with no proxy pin", async () => {
+	it("blocks another user, and no user at all", async () => {
 		await expectBlocks(harness, {
 			cwd: CWD,
-			command: `TELEPORT_HOME=${HOME} tsh login --request-id=4d2f8a10`,
+			command: "tsh --headless login --proxy=teleport-admin.piercloud.net --user=pier --browser=none",
 		});
-	});
-	it("blocks an empty request id", async () => {
 		await expectBlocks(harness, {
 			cwd: CWD,
-			command: `TELEPORT_HOME=${HOME} tsh login --proxy=teleport-admin.example.net:443 --request-id=`,
+			command: "tsh --headless login --proxy=teleport-admin.piercloud.net --browser=none",
 		});
 	});
-	it("blocks every flag that would make it a fresh login", async () => {
-		for (const flag of ["--auth=passwordless", "--auth=local", "--browser=firefox", "--user=pier", "--identity=/x/id", "-i /x/id", "--headless"]) {
-			await expectBlocks(harness, {
-				cwd: CWD,
-				command: elevation(`TELEPORT_HOME=${HOME}`, " " + flag),
-			});
+	it("blocks every other connector", async () => {
+		for (const auth of ["--auth=local", "--auth=passwordless", "--auth=github"]) {
+			await expectBlocks(harness, { cwd: CWD, command: SHAPE + " " + auth });
 		}
 	});
-	it("still blocks a plain login in the agent home", async () => {
+	it("blocks a missing browser pin or a browser that would open a window", async () => {
 		await expectBlocks(harness, {
 			cwd: CWD,
-			command: `TELEPORT_HOME=${HOME} tsh login --proxy=teleport-admin.example.net:443`,
+			command: "tsh --headless login --proxy=teleport-admin.piercloud.net --user=pc-admin-recovery",
 		});
+		await expectBlocks(harness, { cwd: CWD, command: SHAPE.replace("--browser=none", "--browser=firefox") });
 	});
-	it("names the failing clause and the value it saw, not 'ask the owner'", async () => {
-		const nearMiss = tshLoginRules.find(
-			(rule) => rule.name === "no-agent-tsh-request-elevation-outside-agent-home",
-		);
+	it("blocks an identity file, a local assertion and a request id", async () => {
+		for (const extra of ["--identity=/x/id", "-i /x/id", "--mfa-mode=browser", "--request-id=abc", "--no-headless"]) {
+			await expectBlocks(harness, { cwd: CWD, command: SHAPE + " " + extra });
+		}
+	});
+	it("names the failing clause and the value it read", async () => {
+		const nearMiss = tshLoginRules.find((rule) => rule.name === "no-agent-tsh-headless-not-pinned");
 		assert.ok(nearMiss, "the near-miss rule must exist");
 		const ctx = {
 			input: {
 				tool: "bash",
 				basename: "tsh",
-				envAssignments: [{ value: "TELEPORT_HOME=/tmp/x" }],
-				args: [{ value: "--request-id=4d2f8a10" }, { value: "--proxy=a.example.net" }],
+				args: [
+					{ value: "--headless" },
+					{ value: "--proxy=teleport-admin.piercloud.net" },
+					{ value: "--user=pier" },
+					{ value: "--browser=none" },
+				],
 			},
 		};
 		const reason = String(
 			await (typeof nearMiss!.reason === "function" ? nearMiss!.reason(ctx) : nearMiss!.reason),
 		);
-		assert.match(reason, /TELEPORT_HOME=\/tmp\/x/, "the refusal quotes the home it read");
-		assert.match(reason, /not the agent root/, "and names the clause that failed");
-		assert.match(reason, /tsh-agent/, "and teaches the shape");
+		assert.match(reason, /--user=pier/, "the refusal quotes the user it read");
+		assert.match(reason, /pc-admin-recovery/, "and the one it will accept");
+		assert.match(reason, /ONE-MINUTE/, "and says how long the certificate lives");
 	});
 });
 
@@ -483,73 +472,45 @@ describe('the entry point: the human path keeps working', { skip: entrySkip }, (
 });
 
 /**
- * The elevation at the entry point: the binary every caller lands on. The
- * fixture home is the agent tree under the fixture $HOME, holding a live
- * certificate for the proxy — the state `pc-agent-tsh-login` leaves behind, so
- * the elevation has something to re-issue.
+ * The headless ceremony at the entry point: the binary every caller lands on.
+ * The stub client makes "did the client run, and with what argv" observable —
+ * a refusal has no stub line, an allow carries the stub's own words.
  */
-describe('the entry point: the approved request elevation', { skip: entrySkip }, () => {
+describe('the entry point: the owner headless ceremony', { skip: entrySkip }, () => {
 	const f = entryFixture!;
-	const agentRoot = join(f.dir, '.local', 'state', 'tsh-agent');
-	const elevHome = join(agentRoot, 'pc-admin');
-	const adminProxy = 'teleport-admin.example.net';
+	const shape = [
+		'--headless',
+		'login',
+		'--proxy=teleport-admin.piercloud.net:443',
+		'--user=pc-admin-recovery',
+		'--browser=none',
+	];
 
-	const build = (): void => {
-		mkdirSync(join(elevHome, 'keys', adminProxy, 'deploy-ssh'), { recursive: true });
-		copyFileSync(
-			join(f.dir, 'live-cert.pub'),
-			join(elevHome, 'keys', adminProxy, 'deploy-ssh', 'deploy-cert.pub'),
-		);
-		writeFileSync(join(elevHome, `${adminProxy}.yaml`), 'user: deploy\n');
-	};
-
-	it('runs the elevation in the agent home (no opt-in, no prompt)', () => {
-		build();
-		const r = runEntry(['login', `--proxy=${adminProxy}:443`, '--request-id=4d2f8a10'], {
-			TELEPORT_HOME: elevHome,
-		});
+	it('runs the owner headless ceremony without the opt-in', () => {
+		const r = runEntry(shape);
 		assert.equal(r.status, 0, r.stderr);
-		assert.match(r.client ?? '', /^login /, 'the client must receive the login');
-		assert.match(r.client ?? '', /--request-id=4d2f8a10/);
+		assert.match(r.client ?? '', /^--headless login /, 'the client must receive the headless login');
 	});
 
-	it('refuses the same elevation outside the agent tree, and names the tree', () => {
-		const r = runEntry(['login', `--proxy=${adminProxy}:443`, '--request-id=4d2f8a10'], {
-			TELEPORT_HOME: join(f.dir, 'op-home'),
-		});
-		assert.equal(r.status, 78);
-		assert.equal(r.client, null);
-		assert.match(r.stderr, /agent home only/);
-	});
-
-	it('refuses an auth mode, a user override, an empty id and no proxy pin', () => {
-		build();
+	it('refuses another user, another proxy and a browser', () => {
 		for (const args of [
-			['login', `--proxy=${adminProxy}:443`, '--request-id=4d2f8a10', '--auth=passwordless'],
-			['login', `--proxy=${adminProxy}:443`, '--request-id=4d2f8a10', '--user=pier'],
-			['login', `--proxy=${adminProxy}:443`, '--request-id='],
-			['login', '--request-id=4d2f8a10'],
+			['--headless', 'login', '--proxy=teleport-admin.piercloud.net:443', '--user=pier', '--browser=none'],
+			['--headless', 'login', '--proxy=teleport-control.example.net', '--user=pc-admin-recovery', '--browser=none'],
+			['--headless', 'login', '--proxy=teleport-admin.piercloud.net:443', '--user=pc-admin-recovery', '--browser=firefox'],
+			['login', '--proxy=teleport-admin.piercloud.net:443', '--user=pc-admin-recovery', '--browser=none'],
+			['--headless', 'login', '--proxy=teleport-admin.piercloud.net:443', '--user=pc-admin-recovery', '--browser=none', '--auth=passwordless'],
+			['--headless', 'login', '--proxy=teleport-admin.piercloud.net:443', '--user=pc-admin-recovery', '--browser=none', '-i', join(f.dir, 'agent-home', 'identity')],
 		]) {
-			const r = runEntry(args, { TELEPORT_HOME: elevHome });
+			const r = runEntry(args);
 			assert.equal(r.status, 78, args.join(' '));
 			assert.equal(r.client, null, args.join(' '));
 		}
 	});
 
-	it('refuses an elevation in an agent home that holds no profile for the proxy', () => {
-		const coldHome = join(agentRoot, 'cold');
-		mkdirSync(coldHome, { recursive: true });
-		const r = runEntry(['login', `--proxy=${adminProxy}:443`, '--request-id=4d2f8a10'], {
-			TELEPORT_HOME: coldHome,
-		});
+	it('teaches the allowed shape in the refusal', () => {
+		const r = runEntry(['login', '--proxy=teleport-admin.piercloud.net:443', '--user=pc-admin-recovery', '--browser=none']);
 		assert.equal(r.status, 78);
-		assert.equal(r.client, null);
-	});
-
-	it('keeps the plain login refused in the agent home', () => {
-		build();
-		const r = runEntry(['login', `--proxy=${adminProxy}:443`], { TELEPORT_HOME: elevHome });
-		assert.equal(r.status, 78);
-		assert.equal(r.client, null);
+		assert.match(r.stderr, /headless ceremony IS allowed/);
+		assert.match(r.stderr, /teleport-admin\.piercloud\.net/);
 	});
 });
