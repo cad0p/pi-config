@@ -425,6 +425,12 @@ import {
 } from "./probe-scope-guard.ts";
 // A Teleport login is the owner's call, never an agent's (./tsh-login-guard.ts).
 import { tshLoginGuardPlugin, tshLoginRules } from "./tsh-login-guard.ts";
+// The laptop's SYSTEM systemd manager asks Pier's password for every state
+// change, and a refused one trips faillock (./system-manager-guard.ts).
+import {
+	systemManagerGuardPlugin,
+	systemManagerGuardRules,
+} from "./system-manager-guard.ts";
 // A minted or read secret reaches the transcript only through STDOUT
 // (./secret-stdout-guard.ts).
 import {
@@ -912,6 +918,9 @@ export default {
 		// Same reason, same layer: the mint/session-cookie rails also ride the
 		// match-all arm, so they declare no basename and no descriptor.
 		secretStdoutGuardPlugin,
+		// Same shape again: refusing a system-manager call (the 2026-12-18
+		// faillock incident) routes on every bash ref, so it declares nothing.
+		systemManagerGuardPlugin,
 		// pi-steering 0.2.0-20261216.2 refuses to load a config whose rules route on a
 		// basename no plugin declares. These names are routed on (sessions-guard's
 		// unlink, day-mode-no-tests' runners) but never argv-read: declare them strict-empty.
@@ -933,6 +942,7 @@ export default {
 		...(baseConfig.rules ?? []),
 		...tshLoginRules,
 		...secretStdoutGuardRules,
+		...systemManagerGuardRules,
 		...pcSet.rules,
 	],
 };
