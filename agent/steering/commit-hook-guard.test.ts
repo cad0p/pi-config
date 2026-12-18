@@ -1,6 +1,10 @@
 import { describe, it } from "node:test";
+import { homedir } from "node:os";
 import { expectAllows, expectBlocks, loadHarness } from "@cad0p/pi-steering/testing";
 import config from "./index.ts";
+
+/** The vault's hooks path, resolved from the running machine's own $HOME. */
+const H = homedir();
 
 /** Not refused by THIS guard (other rails, e.g. no-main-commit on the test's cwd, may still fire). */
 async function notRefusedHere(harness: ReturnType<typeof loadHarness>, input: { command: string }) {
@@ -16,7 +20,7 @@ describe("commit-hook-guard", () => {
 	const harness = loadHarness({ config });
 
 	it("blocks write of .git/hooks/pre-commit", async () => {
-		await expectBlocks(harness, { write: { path: "/home/pier/personal/github/Goldmine/.git/hooks/pre-commit", content: "#!/bin/sh" } });
+		await expectBlocks(harness, { write: { path: `${H}/personal/github/Goldmine/.git/hooks/pre-commit`, content: "#!/bin/sh" } });
 	});
 	it("blocks write of .githooks/commit-msg", async () => {
 		await expectBlocks(harness, { write: { path: "/x/repo/.githooks/commit-msg", content: "x" } });
@@ -41,7 +45,7 @@ describe("commit-hook-guard", () => {
 		await expectBlocks(harness, { command: "cp hook.sh .git/hooks/pre-commit" });
 	});
 	it("blocks ln -s into .git/hooks/pre-commit", async () => {
-		await expectBlocks(harness, { command: "cd /home/pier/personal/github/Goldmine && ln -sf ../../Scripts/x.py .git/hooks/pre-commit" });
+		await expectBlocks(harness, { command: `cd ${H}/personal/github/Goldmine && ln -sf ../../Scripts/x.py .git/hooks/pre-commit` });
 	});
 	it("blocks chmod +x of a pre-commit hook", async () => {
 		await expectBlocks(harness, { command: "chmod +x .git/hooks/pre-commit" });

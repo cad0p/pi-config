@@ -2,7 +2,7 @@
 /**
  * A throwaway HOME for the global steering tests.
  *
- * These tests used to name Pier's own laptop paths (/home/pier/...) and lean
+ * These tests used to name the owner's laptop paths literally and lean
  * on the real checkouts there, so they passed only on alarm: on the Mac
  * (HOME=/Users/<name>) the guards derived their areas correctly and the
  * fixtures pointed at nothing. Now the layout a test needs is BUILT, and

@@ -256,7 +256,7 @@
 // must cite V4 and how the design satisfies it - a statement of fact
 // ('incus exec does not work') is not a proposal).
 // ./goldmine-shared-guard.ts (the vault
-// /home/pier/personal/github/Goldmine is ONE checkout shared by many
+// ~/personal/github/Goldmine is ONE checkout shared by many
 // concurrent sessions: a `git pull --autostash` sweeps another session's
 // in-progress edit into a stash and a pathspec-less `git commit` sweeps
 // its staged work into a foreign commit — measured 2026-11-22. R1

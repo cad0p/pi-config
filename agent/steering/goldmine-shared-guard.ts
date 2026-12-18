@@ -4,7 +4,7 @@
  * sessions: never sweep another session's worktree with an autostash,
  * and never commit (or stage) paths you do not own.
  *
- * Measured 2026-11-22 in /home/pier/personal/github/Goldmine.
+ * Measured 2026-11-22 in ~/personal/github/Goldmine.
  *   1. 22:51:49Z an agent ran a pull with `--autostash` there. The
  *      autostash swept another session's in-progress edit of
  *      personal/github/pc-control/prs/2026-11-22-pr-alias-refuse-

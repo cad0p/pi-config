@@ -140,9 +140,9 @@ const REAL_GOLDMINE = join(homedir(), "personal", "github", "Goldmine");
 
 /**
  * The real-path tests below guard the REAL vault, which only exists on a
- * machine that has one (alarm: /home/pier/...; a CI box: not at all). When it
- * is absent they SKIP with this reason instead of failing — the fixture
- * cases in ./goldmine-shared-guard.test.ts carry the rule itself.
+ * machine that has one (the owner's laptop: under $HOME; a CI box: not at
+ * all). When it is absent they SKIP with this reason instead of failing — the
+ * fixture cases in ./goldmine-shared-guard.test.ts carry the rule itself.
  */
 const REAL_VAULT_MISSING = `no real Goldmine vault at ${REAL_GOLDMINE} on this machine (the fixture cases in goldmine-shared-guard.test.ts carry the rule)`;
 

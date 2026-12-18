@@ -68,7 +68,7 @@ const PC_REPO = /(?<![\w.])pc-[a-z]/;
 
 /** The piercloud paths and the domain: a copy-paste turns these into a broken machine path. */
 const PC_PATHS = [
-	// ~/personal/github/pc-tenant, /home/pier/personal/github/pc-host, …
+	// ~/personal/github/pc-tenant, ~/personal/github/pc-host, …
 	/\/personal\/github\/pc-/,
 	// ~/.cache/pc, and every tree under it.
 	/\.cache\/pc(?:\/|$)/,

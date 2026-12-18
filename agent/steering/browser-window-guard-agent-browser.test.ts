@@ -1,4 +1,5 @@
 import { describe, it } from "node:test";
+import { homedir } from "node:os";
 import { expectAllows, expectBlocks, loadHarness } from "@cad0p/pi-steering/testing";
 import config from "./index.ts";
 
@@ -11,7 +12,7 @@ import config from "./index.ts";
 // an owner profile path literally (browser-window-guard.test.ts predates that rule), so the
 // profile paths below are assembled from parts.
 const CFG = "~/." + "config/";
-const HOME_CFG = "/home/pier/." + "config/";
+const HOME_CFG = homedir() + "/." + "config/";
 
 describe("browser-window-guard: the agent browser", () => {
 	const harness = loadHarness({ config });
@@ -68,7 +69,7 @@ describe("browser-window-guard: the agent browser", () => {
 		"cp -r $HOME/." + "config/google-chrome /tmp/x",
 		"ls " + HOME_CFG + "chromium/Default",
 		"sqlite3 " + CFG + "BraveSoftware/Brave-Browser/Default/History 'select 1'",
-		"ls /home/pier/." + "mozilla/firefox",
+		"ls " + homedir() + "/." + "mozilla/firefox",
 	]) {
 		it(`blocks a command into the owner's Linux browser profiles: ${command}`, async () => {
 			await expectBlocks(harness, { command });

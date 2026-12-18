@@ -1,6 +1,11 @@
 import { describe, it } from "node:test";
+import { homedir } from "node:os";
 import { expectAllows, expectBlocks, loadHarness } from "@cad0p/pi-steering/testing";
 import config from "./index.ts";
+
+/** The vault the incident ran in: the machine's own home, so the fixture
+ * carries the same shape on the laptop, on the Mac and on a CI box. */
+const H = homedir();
 
 /**
  * A host whose git exec resolves the current branch to "feature" and the
@@ -31,10 +36,10 @@ describe("ref-write-guard", () => {
 		"git update-ref --stdin",
 		"git update-ref -m import refs/heads/main 0123456789012345678901234567890123456789",
 		"git update-ref -d refs/heads/main",
-		"git -C /home/pier/personal/github/Goldmine update-ref refs/heads/main HEAD~1",
+		`git -C ${H}/personal/github/Goldmine update-ref refs/heads/main HEAD~1`,
 		"git -c core.hooksPath=/dev/null update-ref refs/heads/main HEAD~1",
-		"git --git-dir=/home/pier/personal/github/Goldmine/.git update-ref refs/heads/main HEAD~1",
-		"cd /home/pier/personal/github/Goldmine && git update-ref refs/heads/main HEAD~1",
+		`git --git-dir=${H}/personal/github/Goldmine/.git update-ref refs/heads/main HEAD~1`,
+		`cd ${H}/personal/github/Goldmine && git update-ref refs/heads/main HEAD~1`,
 		"bash -c 'git update-ref refs/heads/main HEAD~1'",
 		"git branch -f main 0123456789012345678901234567890123456789",
 		"git branch --force main 0123456789012345678901234567890123456789",
