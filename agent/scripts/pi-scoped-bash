@@ -5,9 +5,17 @@
 # holds pi and every agent. Incident: 2026-12-11 11:40Z, oomd killed the ghostty scope
 # (pi + 23 agents + 94 processes) at RAM 31G + swap 8G > 90%.
 # Falls back to plain bash when there is no user systemd (ssh without lingering, containers).
+#
+# 2026-12-18: the scope now names its owner. A scope is supposed to end with its command and nine
+# of them did not (seven fake Chrome-DevTools stubs still LISTENING on 9411-9417 after 34.6-36.8 h);
+# tools/pc-scope-reaper.sh in pc-host decides from these two properties plus the pid in the unit
+# name. `--setenv` and not `--property=Environment=`: a scope has no [Service] section, and
+# systemd-run refuses that property with "Unknown assignment".
 if [ -z "${PI_TOOLS_SCOPED:-}" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -S "${XDG_RUNTIME_DIR}/systemd/private" ] && command -v systemd-run >/dev/null 2>&1; then
   export PI_TOOLS_SCOPED=1
   exec systemd-run --user --scope --quiet --collect --expand-environment=no --slice=pc-tools.slice \
+    --property="Description=pc-tool owner=$$" \
+    --setenv="PC_TOOL_OWNER=$$" \
     --unit="pc-tool-$$-${RANDOM}" -- "$BASH" "$@"
 fi
 # Darwin: no cgroups and no user systemd, so containment is impossible -- there is nothing
