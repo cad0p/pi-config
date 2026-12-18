@@ -364,7 +364,9 @@ export const movesSessionTranscriptOut = definePredicate<BooleanLeafArgs>(
 // ./docker-cache-guard.ts, ./cache-keep-guard.ts and ./tsh-guard.ts). Every
 // basename here is already declared: rm (the rm plugin), find
 // (./browser-window-guard.ts), mv (index.ts's agent-config-guard), truncate and
-// shred (./dev-shm-guard.ts's writer table).
+// shred (./dev-shm-guard.ts's writer table), unlink (that plugin's
+// cliDescriptors: a rule that routes on a basename nothing declares refuses to
+// load since pi-steering #150, and unlink was the one entry missing here).
 
 export const sessionsGuardRules = [
 	{
