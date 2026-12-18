@@ -42,6 +42,14 @@ describe("secret-file-read-guard", () => {
 			"other",
 			"copy.txt",
 			"notes.txt",
+			// #93: a file whose NAME says it carries secrets.
+			"mail-secrets.yml",
+			"secrets.yml",
+			".secrets.json",
+			"app-secrets.json",
+			"secrets.toml",
+			"secrets.example.yml",
+			"secrets.template.yml",
 		]) {
 			writeFileSync(join(FIX, name), "FAKE_TOKEN=fixture-value-never-printed\n");
 		}
@@ -139,6 +147,36 @@ describe("secret-file-read-guard", () => {
 	it("blocks a printer nested in bash -c with a .env", async () => {
 		await expectBlocks(harness, { command: "bash -c 'grep token " + FIX + "/.env'" }, { rule: RULE });
 	});
+	// ---- refused: a file whose NAME says it carries secrets (#93) ----
+	// Incident: a lane asked a secrets YAML "which keys do you have?" with
+	// a line-range sed, and the answer was every value, in the transcript.
+	// The class below is the name shape that read missed.
+
+	it("blocks sed -n of a *secrets* YAML (the incident shape)", async () => {
+		await expectBlocks(harness, { command: "sed -n '1,40p' .local/mail-secrets.yml" }, { rule: RULE });
+	});
+	it("blocks sed -n of a *secrets* YAML by absolute path", async () => {
+		await expectBlocks(harness, { command: "sed -n '5,20p' " + FIX + "/mail-secrets.yml" }, { rule: RULE });
+	});
+	it("blocks grep over a *secrets* YAML", async () => {
+		await expectBlocks(harness, { command: "grep platform " + FIX + "/mail-secrets.yml" }, { rule: RULE });
+	});
+	it("blocks cat of secrets.yml", async () => {
+		await expectBlocks(harness, { command: "cat " + FIX + "/secrets.yml" }, { rule: RULE });
+	});
+	it("blocks head of a dot-named .secrets.json", async () => {
+		await expectBlocks(harness, { command: "head -3 " + FIX + "/.secrets.json" }, { rule: RULE });
+	});
+	it("blocks tail of app-secrets.json", async () => {
+		await expectBlocks(harness, { command: "tail -n 5 " + FIX + "/app-secrets.json" }, { rule: RULE });
+	});
+	it("blocks cat of secrets.toml", async () => {
+		await expectBlocks(harness, { command: "cat " + FIX + "/secrets.toml" }, { rule: RULE });
+	});
+	it("blocks jq printing values from a *secrets* file", async () => {
+		await expectBlocks(harness, { command: "jq . " + FIX + "/app-secrets.json" }, { rule: RULE });
+	});
+
 	it("KNOWN GAP: blocks the masked pipe form too (per-ref evaluation)", async () => {
 		// Deliberate fail-closed deviation: pi-steering cannot see the
 		// downstream masking sed from the cat ref. Use sed directly on FILE.
@@ -174,6 +212,39 @@ describe("secret-file-read-guard", () => {
 	it("allows rg -c", async () => {
 		await expectAllows(harness, { command: "rg -c token ~/.npmrc" });
 	});
+	// ---- allowed: the keys-only and masked arms on a *secrets* file ----
+	// The lesson of #93 is not "never look", it is "ask for the names": a
+	// keys-only read cannot print a value, so it must stay allowed.
+
+	it("allows jq keys (names only) on a *secrets* file", async () => {
+		await expectAllows(harness, { command: "jq keys " + FIX + "/app-secrets.json" });
+	});
+	it("allows jq -r keys_unsorted (names only)", async () => {
+		await expectAllows(harness, { command: "jq -r keys_unsorted " + FIX + "/app-secrets.json" });
+	});
+	it("allows jq length (a count, not a value)", async () => {
+		await expectAllows(harness, { command: "jq length " + FIX + "/secrets.json" });
+	});
+	it("allows a masked sed read of a *secrets* YAML", async () => {
+		await expectAllows(harness, { command: "sed -E 's/(: ).*/\\1<redacted>/' " + FIX + "/mail-secrets.yml" });
+	});
+	it("allows grep -c over a *secrets* YAML", async () => {
+		await expectAllows(harness, { command: "grep -c platform " + FIX + "/mail-secrets.yml" });
+	});
+	it("allows cat of a secrets example/sample (checked-in, not the secret)", async () => {
+		await expectAllows(harness, { command: "cat " + FIX + "/secrets.example.yml" });
+	});
+	it("allows cat of a secrets template", async () => {
+		await expectAllows(harness, { command: "cat " + FIX + "/secrets.template.yml" });
+	});
+	it("allows cat of a secrets MANIFEST (names, no values — ansible/secrets.manifest.json)", async () => {
+		await expectAllows(harness, { command: "cat ansible/secrets.manifest.json" });
+		await expectAllows(harness, { command: "jq -r '.rows[].name' ansible/secrets.manifest.json" });
+	});
+	it("allows cat of a non-secret notes file (control)", async () => {
+		await expectAllows(harness, { command: "cat " + FIX + "/notes.txt" });
+	});
+
 	it("allows a masked sed read (the sanctioned mask shape)", async () => {
 		await expectAllows(harness, { command: "sed -E 's/(=|: ).*/\\1<redacted>/' ~/.npmrc" });
 	});

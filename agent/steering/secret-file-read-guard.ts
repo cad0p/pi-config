@@ -18,6 +18,13 @@
  *   ~/.config/restic/b2.env on this host)
  *   *.pem / *.key private keys
  *   ~/.ssh/id_* (not *.pub)
+ *   a data file whose NAME says it carries secrets (#93): a base name
+ *   with a `secret`/`secrets` component and a .yml/.yaml/.json/.toml/
+ *   .ini/.conf/.cfg/.txt extension — .local/mail-secrets.yml, secrets.yml,
+ *   .secrets.json, app-secrets.toml. A name that says `manifest`,
+ *   `example`, `sample`, `template`, `tpl`, `dist`, `schema` or
+ *   `fixture` is exempt: ansible/secrets.manifest.json is the checked-in
+ *   map of secret NAMES ("No value ever appears here") and is read all day.
  *
  * Refused: a printing consumer whose operand is one of those files —
  *   cat tac less more most bat batcat nl head tail strings xxd od
@@ -33,8 +40,10 @@
  * Allowed: existence/permission checks (test -f, stat, ls -l), hashes
  * (sha256sum), silent compares (cmp -s), counting/querying/listing
  * (grep -c/-q/-l, rg -c), masked views done BY the masking tool
- * (`sed -E 's/(=|: ).*\1<redacted>/' FILE`), source / `. ` into a
- * shell, and every write/copy that does not target stdout.
+ * (`sed -E 's/(=|: ).*\1<redacted>/' FILE`), a NAMES-ONLY jq read
+ * (`jq keys`, `jq keys_unsorted`, `jq length`, `jq type`, `jq empty`),
+ * source / `. ` into a shell, and every write/copy that does not target
+ * stdout.
  * `cat ~/.bw-session` stays allowed: the Bitwarden session file is not
  * one of the secret-file classes here (the guide's recipe reads it into
  * BW_SESSION); echoing the variable is refused by bw-cli-guard.
@@ -59,6 +68,11 @@
  *     --export-secret-keys) — out of scope per the brief.
  *   - env-var dumps (`env`, `set`, `printenv`) can print exported
  *     secrets; only `echo/printf $BW_SESSION` is guarded (bw rule).
+ *   - the manifest/sample exemption is name-based: a real value written
+ *     into a file called `…secrets.manifest.json` or `…secrets.example.yml`
+ *     is not caught. That trade is deliberate — those names are checked in
+ *     and read constantly, and a refusal there teaches an agent to route
+ *     around the guard.
  */
 
 import { definePredicate, unwrapBooleanLeafArg } from "@cad0p/pi-steering";
@@ -104,6 +118,26 @@ const SECRET_SUFFIXES = [
 	".config/restic/password",
 	"restic/password",
 ] as const;
+
+/**
+ * #93: a base name with a `secret`/`secrets` component — the incident was
+ * `.local/mail-secrets.yml`, read with a line-range `sed` to learn which
+ * mailboxes it carried. The name said "secrets" and the class had no
+ * member for it, so nothing refused the read.
+ */
+const SECRET_NAME = /(?:^|[._-])secrets?(?:$|[._-])/i;
+
+/** Extensions a secrets file realistically uses. */
+const SECRET_DATA_EXT = /\.(?:ya?ml|json|toml|ini|conf|cfg|txt)$/i;
+
+/**
+ * A name that is NOT the secret itself: a manifest OF secret names
+ * (ansible/secrets.manifest.json, "No value ever appears here"), a
+ * checked-in sample/template, or a schema. Exempt, because these are the
+ * keys-only artifacts an agent should be able to read freely.
+ */
+const SECRET_NAMES_ONLY =
+	/(?:^|[._-])(?:manifest|example|samples?|template|tpl|dist|schema|fixture)s?(?:[._-]|$)/i;
 
 /** A replacement that visibly masks the value it replaces. */
 const MASK_MARKER = /(?:redacted|hidden|\*{2,}|x{4,}|<[^>]*>|\[[^\]]*\]|•+)/i;
@@ -166,6 +200,9 @@ export function isSecretPath(candidate: string): boolean {
 	if (/\.ssh\/id_[^/]*$/.test(p) && !/\.pub$/.test(p)) return true;
 	if (base === ".env" || base.startsWith(".env.") || base.endsWith(".env")) {
 		return true;
+	}
+	if (SECRET_DATA_EXT.test(base) && SECRET_NAME.test(base)) {
+		return !SECRET_NAMES_ONLY.test(base);
 	}
 	return base.endsWith(".pem") || base.endsWith(".key");
 }
@@ -260,6 +297,36 @@ function awkPrints(operands: readonly string[]): boolean {
 	return /\bprint(?:f)?\b/.test(program);
 }
 
+/**
+ * jq programs that can only emit names or counts, never a value: the
+ * keys-only answer to "what does this secrets file contain?" (#93).
+ */
+const JQ_NAMES_ONLY = /^(?:keys|keys_unsorted|length|empty|type)$/;
+
+/** Flags whose VALUE is the next operand (jq): the program cannot be read. */
+const JQ_VALUE_FLAGS = new Set([
+	"-f",
+	"--from-file",
+	"--arg",
+	"--argjson",
+	"--argfile",
+	"--slurpfile",
+	"--rawfile",
+	"--indent",
+	"-L",
+	"--library-path",
+	"--args",
+	"--jsonargs",
+]);
+
+/** Does jq print a value? Only the names-only programs do not. */
+function jqPrints(operands: readonly string[]): boolean {
+	if (operands.some((op) => JQ_VALUE_FLAGS.has(op))) return true;
+	const program = operands.find((op) => !op.startsWith("-") && !isSecretPath(op));
+	if (program === undefined) return true;
+	return !JQ_NAMES_ONLY.test(program.trim());
+}
+
 /** Does cp send the bytes to a terminal/stdout target? */
 function cpWritesStdout(operands: readonly string[]): boolean {
 	return operands.some((op) => STDOUT_TARGETS.has(op));
@@ -293,6 +360,8 @@ function consumerPrints(
 			return sedPrints(operands);
 		case "awk":
 			return awkPrints(operands);
+		case "jq":
+			return jqPrints(operands);
 		case "cp":
 			return cpWritesStdout(operands);
 		case "dd":
@@ -330,7 +399,7 @@ export const printsSecretFile = definePredicate<BooleanLeafArgs>(
 
 /** Agent-facing message: what happened, and the non-printing ways. */
 const REASON =
-	"This command would print a known secret file (.npmrc, .netrc, .pypirc, .docker/config.json, .config/gh/hosts.yml, .aws/credentials, .git-credentials, *.env/.env*, *.pem/*.key, ~/.ssh/id_*, rclone.conf, restic password) into the session transcript — a printed token is a token that must be rotated (incident: a live npm auth token from `cat ~/.npmrc`). Do it without printing: hash it (sha256sum FILE), compare silently (cmp -s FILE OTHER), check existence/permissions (test -f, stat, ls -l), count matches (grep -c), or print a masked view with the tool that reads it (sed -E 's/(=|: ).*/\\1<redacted>/' FILE). For the Bitwarden session, read it into the environment (BW_SESSION=\"$(cat ~/.bw-session)\") and never echo it.";
+	"This command would print a known secret file (.npmrc, .netrc, .pypirc, .docker/config.json, .config/gh/hosts.yml, .aws/credentials, .git-credentials, *.env/.env*, *.pem/*.key, ~/.ssh/id_*, rclone.conf, restic password, or a *secret*/\"secrets\" data file such as .local/mail-secrets.yml) into the session transcript — a printed token is a token that must be rotated (incidents: a live npm auth token from `cat ~/.npmrc`; every mailbox password from a line-range `sed` over a secrets YAML). Ask for NAMES, not contents: `jq keys FILE` (or keys_unsorted/length/type) prints no value, hash it (sha256sum FILE), compare silently (cmp -s FILE OTHER), check existence/permissions (test -f, stat, ls -l), count matches (grep -c), or print a masked view with the tool that reads it (sed -E 's/(=|: ).*/\\1<redacted>/' FILE). For the Bitwarden session, read it into the environment (BW_SESSION=\"$(cat ~/.bw-session)\") and never echo it.";
 
 export const secretFileReadGuardRules = [
 	{
