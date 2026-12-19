@@ -1,8 +1,17 @@
 name: Release the piercloud archive
 
-# A v<version> tag releases pc-v<version> with the archive and its sha256, built
-# by scripts/pack-pc.sh at the tagged commit. No npm publish, no signature and no
-# secret: the archive is reproducible and its consumer pins the exact sha256.
+# A v<version> tag releases two artifacts at the tagged commit:
+#   - pc-v<version>: the archive and its sha256, built by scripts/pack-pc.sh
+#     (reproducible, no secret; its consumer pins the exact sha256), and
+#   - @cad0p/pi-classification-guideline@<version> on npm, signed with provenance.
+#
+# npm is published through trusted publishing (OIDC): no NPM_TOKEN secret, no
+# long-lived token in this repo. The claim lives on npmjs.com and names THIS
+# repository and THIS workflow file (release.yml), permission publish. Renaming
+# the repo or this file silently invalidates it; re-create the claim with
+# `npm trust github @cad0p/pi-classification-guideline --file release.yml
+# --repository cad0p/pi-classification-guideline --allow-publish` and check
+# `npm trust list @cad0p/pi-classification-guideline`.
 
 on:
   push:
@@ -37,3 +46,39 @@ jobs:
           gh release create "pc-$TAG" "$out" "$out.sha256" \
             --target "$(git rev-parse HEAD)" --title "pc archive of $TAG" \
             --notes "pc.json, durable/ and shared/ of pi-classification-guideline $TAG, packed by scripts/pack-pc.sh (reproducible). Pin the sha256."
+
+  npm:
+    # Trusted publishing needs `id-token: write`; it must not have `contents: write`.
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          # OIDC trusted publishing needs npm >= 11.5.1, which node 22 does not bundle.
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: The tag carries package.json's version exactly
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          BASE="$(node -p "require('./package.json').version")"
+          if [ "$VERSION" != "$BASE" ]; then
+            echo "tag $TAG does not carry package.json's version $BASE (npm needs the exact version)" >&2
+            exit 1
+          fi
+      - run: npm test
+      - name: Publish to npm
+        run: |
+          set -euo pipefail
+          NPMV="$(npm --version)"
+          echo "npm $NPMV"
+          # Fail fast instead of an opaque ENEEDAUTH from an npm that cannot do OIDC.
+          node -e "const v = process.argv[1].split('.').map(Number); if (v[0] < 11 || (v[0] === 11 && v[1] < 5)) { console.error('npm ' + process.argv[1] + ' cannot do OIDC trusted publishing (needs >= 11.5.1)'); process.exit(1); }" "$NPMV"
+          npm publish --provenance --access public
