@@ -1,0 +1,44 @@
+{
+  "name": "@cad0p/pi-classification-guideline",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "One rules bullet that names the classifier routes pi can use right now, for pi and for a piercloud's durable agent.",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "files": [
+    "extensions",
+    "shared",
+    "durable",
+    "pc.json",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "pi-package",
+    "pi",
+    "classifier",
+    "classification",
+    "prompt"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cad0p/pi-classification-guideline.git"
+  },
+  "bugs": {
+    "url": "https://github.com/cad0p/pi-classification-guideline/issues"
+  },
+  "homepage": "https://github.com/cad0p/pi-classification-guideline#readme",
+  "pi": {
+    "extensions": [
+      "./extensions/classification-guideline.ts"
+    ]
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "pack:pc": "bash scripts/pack-pc.sh"
+  },
+  "license": "MIT",
+  "author": "Pier Carlo Cadoppi (https://github.com/cad0p)"
+}
