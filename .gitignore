@@ -57,3 +57,4 @@ agent/peers/
 
 # provider payload trace (see agent/extensions/provider-trace.ts)
 agent/provider-trace/
+agent/trust.json
