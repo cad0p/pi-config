@@ -66,7 +66,11 @@ import type { Rule } from "@cad0p/pi-steering";
 import { homedir } from "node:os";
 import { definePredicate, unwrapBooleanLeafArg } from "@cad0p/pi-steering";
 import type { BooleanLeafArgs, PredicateShape } from "@cad0p/pi-steering";
-import { argWords } from "./docker-cache-guard.ts";
+import { argWords, KEEP_OK_ENV, ownerOverride } from "./docker-cache-guard.ts";
+
+// ONE definition of the override, in ./docker-cache-guard.ts (a pure predicate layer this
+// file already depends on), re-exported here because every refusal in this file cites it.
+export { KEEP_OK_ENV, ownerOverride };
 
 declare global {
 	interface PiSteeringPredicates {
@@ -86,9 +90,6 @@ export const REFLECTION_NOTE =
 /** The owner's rule, verbatim — quoted in every refusal. */
 export const OWNER_RULE =
 	"make sure that we are not deleting caches that speed up our build time when space is freed up, like we did on the mac, so we dont recreate caches over and over";
-
-/** The visible owner override. */
-export const KEEP_OK_ENV = "PC_CACHE_KEEP_OK";
 
 /**
  * The image families whose cold rebuild this host pays for (measured
@@ -346,26 +347,7 @@ export function protectedRemovalPaths(
 	return [];
 }
 
-interface CacheCtx {
-	input?: {
-		basename?: string;
-		envAssignments?: ReadonlyArray<{ value?: string; text?: string }>;
-	};
-	walkerState?: { env?: ReadonlyMap<string, string> };
-}
-
-/** The owner's override: a prefix, a chain export, or the session env. */
-export function ownerOverride(ctx: CacheCtx): boolean {
-	const prefix = new RegExp("^" + KEEP_OK_ENV + "=(.*)$");
-	for (const word of ctx.input?.envAssignments ?? []) {
-		const token = (word?.text ?? word?.value ?? "").trim();
-		const m = prefix.exec(token);
-		if (m === null) continue;
-		if ((m[1] ?? "").replace(/^["']|["']$/g, "").trim() === "1") return true;
-	}
-	if (ctx.walkerState?.env?.get?.(KEEP_OK_ENV)?.trim() === "1") return true;
-	return process.env[KEEP_OK_ENV]?.trim() === "1";
-}
+type CacheCtx = Parameters<typeof ownerOverride>[0];
 
 export const removesProtectedImagePredicate = definePredicate<BooleanLeafArgs>(
 	(args, ctx) => {

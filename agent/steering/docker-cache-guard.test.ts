@@ -10,7 +10,7 @@ import { describe, it } from "node:test";
 import { expectAllows, expectBlocks, loadHarness } from "@cad0p/pi-steering/testing";
 import config from "./index.ts";
 import {
-	isUnscopedPrune,
+	isRefusedPrune,
 	pruneInvocation,
 	prunesAll,
 } from "./docker-cache-guard.ts";
@@ -121,14 +121,63 @@ describe("docker-cache-guard", () => {
 	it("allows buildx prune by age", async () => {
 		await expectAllows(harness, { command: "docker buildx prune --filter until=168h" });
 	});
-	it("allows image prune --filter until=", async () => {
-		await expectAllows(harness, { command: "docker image prune -a --filter until=168h" });
+	// ---- the 2026-12-19 night prune: an age filter is NOT a keep rule ----
+	// Measured on the alarm host: 'docker image prune -a --filter until=24h' took the newest and only
+	// image of five pc-ci repos (~12 GB), 17 images at 01:16Z and 7 at 01:31Z, and the next gate rebuilt
+	// each from scratch. A pc-ci image is named by a ref, a lane reservation or a checkout — none of
+	// which the daemon's "unused" can see — so EVERY image/system prune is refused, filter or not.
+	it("blocks the 2026-12-19 night prune verbatim", async () => {
+		await expectBlocks(
+			harness,
+			{ command: "docker image prune -a --filter until=24h" },
+			{ rule: RULE, reason: /reaper is the only remover of pc-ci images/i },
+		);
 	});
-	it("allows image prune without -a", async () => {
-		await expectAllows(harness, { command: "docker image prune -f" });
+	it("blocks image prune --filter until=", async () => {
+		await expectBlocks(
+			harness,
+			{ command: "docker image prune -a --filter until=168h" },
+			{ rule: RULE },
+		);
 	});
-	it("allows system prune without -a", async () => {
-		await expectAllows(harness, { command: "docker system prune" });
+	it("blocks image prune without -a", async () => {
+		await expectBlocks(harness, { command: "docker image prune -f" }, { rule: RULE });
+	});
+	it("blocks a bare image prune", async () => {
+		await expectBlocks(harness, { command: "docker image prune" }, { rule: RULE });
+	});
+	it("blocks system prune without -a", async () => {
+		await expectBlocks(harness, { command: "docker system prune" }, { rule: RULE });
+	});
+	it("blocks podman image prune (same sweep, same rule)", async () => {
+		await expectBlocks(harness, { command: "podman image prune -a" }, { rule: RULE });
+	});
+	it("names the reaper in the refusal", async () => {
+		await expectBlocks(
+			harness,
+			{ command: "docker system prune -af" },
+			{ rule: RULE, reason: /pc-reaper-docker.service/ },
+		);
+	});
+	// The owner's visible escape hatch, the same one ./cache-keep-guard.ts reads.
+	it("allows the night prune when the owner says PC_CACHE_KEEP_OK=1", async () => {
+		await expectAllows(harness, {
+			command: "PC_CACHE_KEEP_OK=1 docker image prune -a --filter until=24h",
+		});
+	});
+	it("still blocks it with PC_CACHE_KEEP_OK=0", async () => {
+		await expectBlocks(
+			harness,
+			{ command: "PC_CACHE_KEEP_OK=0 docker image prune -a --filter until=24h" },
+			{ rule: RULE },
+		);
+	});
+	// The thing the message tells an agent to run instead must pass.
+	it("allows the reaper the message names", async () => {
+		await expectAllows(harness, {
+			command: "systemctl --user start pc-reaper-docker.service",
+		});
+		await expectAllows(harness, { command: "bash tools/pc-reaper-docker.sh --apply" });
 	});
 	it("allows an explicit image rm", async () => {
 		await expectAllows(harness, { command: "docker image ls -q | head -20 | xargs docker image rm" });
@@ -184,14 +233,18 @@ describe("docker-cache-guard", () => {
 		expect(prunesAll(["--algorithm=x"])).toBe(false);
 		expect(prunesAll(["-f"])).toBe(false);
 	});
-	it("isUnscopedPrune is the one decision the rule and the matrix share", () => {
-		expect(isUnscopedPrune({ kind: "builder", flags: ["-af"] })).toBe(true);
-		expect(isUnscopedPrune({ kind: "builder", flags: ["-af", "--keep-storage", "5GB"] })).toBe(false);
-		expect(isUnscopedPrune({ kind: "builder", flags: ["-af", "--filter", "until=1h"] })).toBe(false);
-		expect(isUnscopedPrune({ kind: "image", flags: ["-a", "--filter", "until=1h"] })).toBe(false);
-		expect(isUnscopedPrune({ kind: "image", flags: ["-a"] })).toBe(true);
-		expect(isUnscopedPrune({ kind: "system", flags: ["-a"] })).toBe(true);
-		expect(isUnscopedPrune({ kind: "system", flags: ["-f"] })).toBe(false);
+	it("isRefusedPrune is the one decision the rule and the matrix share", () => {
+		expect(isRefusedPrune({ kind: "builder", flags: ["-af"] })).toBe(true);
+		expect(isRefusedPrune({ kind: "builder", flags: ["-af", "--keep-storage", "5GB"] })).toBe(false);
+		expect(isRefusedPrune({ kind: "builder", flags: ["-af", "--filter", "until=1h"] })).toBe(false);
+		// image and system: every form (#3999 — the age filter was the hole).
+		expect(isRefusedPrune({ kind: "image", flags: ["-a", "--filter", "until=1h"] })).toBe(true);
+		expect(isRefusedPrune({ kind: "image", flags: ["-a"] })).toBe(true);
+		expect(isRefusedPrune({ kind: "image", flags: ["-f"] })).toBe(true);
+		expect(isRefusedPrune({ kind: "image", flags: [] })).toBe(true);
+		expect(isRefusedPrune({ kind: "system", flags: ["-a"] })).toBe(true);
+		expect(isRefusedPrune({ kind: "system", flags: ["-f"] })).toBe(true);
+		expect(isRefusedPrune({ kind: "system", flags: [] })).toBe(true);
 	});
 });
 
