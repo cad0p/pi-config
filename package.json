@@ -1,0 +1,44 @@
+{
+  "name": "@cad0p/pi-system-prompt",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Tell the model the name of the session it answers in, on pi and in a piercloud's durable agent.",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "files": [
+    "extensions",
+    "shared",
+    "durable",
+    "pc.json",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "pi-package",
+    "pi",
+    "session",
+    "name",
+    "prompt"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cad0p/pi-system-prompt.git"
+  },
+  "bugs": {
+    "url": "https://github.com/cad0p/pi-system-prompt/issues"
+  },
+  "homepage": "https://github.com/cad0p/pi-system-prompt#readme",
+  "pi": {
+    "extensions": [
+      "./extensions/system-prompt.ts"
+    ]
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "pack:pc": "bash scripts/pack-pc.sh"
+  },
+  "license": "MIT",
+  "author": "Pier Carlo Cadoppi (https://github.com/cad0p)"
+}
