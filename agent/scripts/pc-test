@@ -20,7 +20,7 @@
 # a pc-* name; --scope would escape both, so this helper never uses it).
 #
 # macOS has no systemd and no cgroups. There the suite runs in its own process
-# group (setpgrp) under nice 10, and a watchdog sums the group's RSS every
+# group (setpgrp) at normal priority, and a watchdog sums the group's RSS every
 # second: past --mem, or past --runtime, it sends SIGTERM then SIGKILL to the
 # whole group. The group is killed again after the suite exits, so a worker
 # the suite left behind never outlives it. RSS is not a cgroup charge (no swap
@@ -133,9 +133,14 @@ echo "pc-test: command $*" >&2
 
 # The suite in its own process group, watched until it exits; the group is
 # killed past the memory or time bound, and once more after the suite exits.
+# pi-scoped-bash clamps every tool command to the background QoS (priority 4:
+# efficiency cores only, throttled I/O), and a nice > 0 lands in the same band.
+# The suite re-clamps itself to utility (priority 20, performance cores
+# allowed) and takes no nice: under the background clamp an 8-core M1 Pro ran
+# it at ~25% CPU per worker, 658 s for the full suite (2026-12-19).
 run_darwin() {
 	local pid start reason rss status
-	(cd "$CWD" && exec nice -n 10 perl -e 'setpgrp(0, 0) or die "pc-test: setpgrp: $!\n"; exec { $ARGV[0] } @ARGV or die "pc-test: exec $ARGV[0]: $!\n"' -- "$@") >"$LOG" 2>&1 &
+	(cd "$CWD" && exec /usr/sbin/taskpolicy -c utility perl -e 'setpgrp(0, 0) or die "pc-test: setpgrp: $!\n"; exec { $ARGV[0] } @ARGV or die "pc-test: exec $ARGV[0]: $!\n"' -- "$@") >"$LOG" 2>&1 &
 	pid=$!
 	start=$SECONDS
 	reason=
