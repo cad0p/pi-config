@@ -19,15 +19,27 @@
 # bound it wants) and ./unit-disposable-guard.ts (pc-test-<epoch>-<pid> is
 # a pc-* name; --scope would escape both, so this helper never uses it).
 #
+# macOS has no systemd and no cgroups. There the suite runs in its own process
+# group (setpgrp) under nice 10, and a watchdog sums the group's RSS every
+# second: past --mem, or past --runtime, it sends SIGTERM then SIGKILL to the
+# whole group. The group is killed again after the suite exits, so a worker
+# the suite left behind never outlives it. RSS is not a cgroup charge (no swap
+# cap, compressed pages are not counted), so the bound is coarser than Linux's.
+# /data/tmp exists only on the Linux hosts; elsewhere the lock and the default
+# log live under $TMPDIR.
+#
 # Usage: pc-test [--mem 6G] [--runtime 1200] [--log FILE] [--cwd DIR] -- <command...>
 #   default command: npx vitest run --maxWorkers=2
 #   default cwd:     $PWD
-#   default log:     /data/tmp/pc-test-<epoch>-<pid>.log
+#   default log:     /data/tmp/pc-test-<epoch>-<pid>.log (macOS: $TMPDIR)
 #   --mem is a systemd memory size (6G, 512M, 40%); --runtime is whole seconds.
 # Exit status is the suite's. The log always holds the full run.
 set -euo pipefail
 
-LOCK=/data/tmp/pimem-measure.lock
+TMPBASE=/data/tmp
+[ -d "$TMPBASE" ] || TMPBASE=${TMPDIR:-/tmp}
+TMPBASE=${TMPBASE%/}
+LOCK=$TMPBASE/pimem-measure.lock
 MEM=6G
 RUNTIME=1200
 LOG=
@@ -74,25 +86,93 @@ esac
 [ "$RUNTIME" -gt 0 ] || { echo "pc-test: --runtime must be positive" >&2; exit 2; }
 [ -n "$MEM" ] || { echo "pc-test: --mem must not be empty" >&2; exit 2; }
 [ -d "$CWD" ] || { echo "pc-test: --cwd is not a directory: $CWD" >&2; exit 2; }
-command -v systemd-run >/dev/null 2>&1 || { echo "pc-test: systemd-run not found" >&2; exit 2; }
+DARWIN=false
+[ "$(uname -s)" = Darwin ] && DARWIN=true
+command -v flock >/dev/null 2>&1 || { echo "pc-test: flock not found (macOS: brew install flock)" >&2; exit 2; }
+if ! $DARWIN; then
+	command -v systemd-run >/dev/null 2>&1 || { echo "pc-test: systemd-run not found" >&2; exit 2; }
+fi
+
+# --mem as KiB for the macOS watchdog: a systemd size (K/M/G/T, base 1024) or a
+# percentage of physical memory.
+mem_kib() {
+	local value=$1 number unit
+	case $value in
+		*%)
+			number=${value%\%}
+			case $number in '' | *[!0-9]*) return 1 ;; esac
+			echo $(( $(sysctl -n hw.memsize) / 1024 * number / 100 ))
+			return 0 ;;
+	esac
+	number=${value%[KkMmGgTt]}
+	unit=${value#"$number"}
+	case $number in '' | *[!0-9]*) return 1 ;; esac
+	case $unit in
+		'') echo $(( number / 1024 )) ;;
+		[Kk]) echo "$number" ;;
+		[Mm]) echo $(( number * 1024 )) ;;
+		[Gg]) echo $(( number * 1024 * 1024 )) ;;
+		[Tt]) echo $(( number * 1024 * 1024 * 1024 )) ;;
+	esac
+}
+if $DARWIN; then
+	MEM_KIB=$(mem_kib "$MEM") || { echo "pc-test: --mem wants a size (6G, 512M) or a percentage, got '$MEM'" >&2; exit 2; }
+fi
 
 if [ "$#" -eq 0 ]; then
 	set -- npx vitest run --maxWorkers=2
 fi
 
 UNIT="pc-test-$(date +%s)-$$"
-: "${LOG:=/data/tmp/$UNIT.log}"
+: "${LOG:=$TMPBASE/$UNIT.log}"
 mkdir -p "$(dirname "$LOG")"
 
 echo "pc-test: unit=$UNIT cwd=$CWD mem=$MEM runtime=${RUNTIME}s" >&2
 echo "pc-test: log $LOG" >&2
 echo "pc-test: command $*" >&2
 
+# The suite in its own process group, watched until it exits; the group is
+# killed past the memory or time bound, and once more after the suite exits.
+run_darwin() {
+	local pid start reason rss status
+	(cd "$CWD" && exec nice -n 10 perl -e 'setpgrp(0, 0) or die "pc-test: setpgrp: $!\n"; exec { $ARGV[0] } @ARGV or die "pc-test: exec $ARGV[0]: $!\n"' -- "$@") >"$LOG" 2>&1 &
+	pid=$!
+	start=$SECONDS
+	reason=
+	while kill -0 "$pid" 2>/dev/null; do
+		rss=$(ps -A -o pgid=,rss= | awk -v g="$pid" '$1 == g { s += $2 } END { print s + 0 }')
+		if [ "$rss" -gt "$MEM_KIB" ]; then
+			reason="the group's RSS ${rss} KiB passed --mem $MEM ($MEM_KIB KiB)"
+		elif [ $((SECONDS - start)) -ge "$RUNTIME" ]; then
+			reason="the run passed --runtime ${RUNTIME}s"
+		fi
+		if [ -n "$reason" ]; then
+			echo "pc-test: killing process group $pid: $reason" | tee -a "$LOG" >&2
+			kill -TERM -- "-$pid" 2>/dev/null || true
+			sleep 5
+			kill -KILL -- "-$pid" 2>/dev/null || true
+			break
+		fi
+		sleep 1
+	done
+	status=0
+	wait "$pid" || status=$?
+	kill -KILL -- "-$pid" 2>/dev/null || true
+	return "$status"
+}
+
 STATUS=0
-flock -w 3600 "$LOCK" \
-	systemd-run --user --unit "$UNIT" --wait --collect --pipe \
-		-p "MemoryMax=$MEM" -p MemorySwapMax=0 -p "RuntimeMaxSec=$RUNTIME" -p CPUWeight=10 \
-		--working-directory="$CWD" -- "$@" >"$LOG" 2>&1 || STATUS=$?
+if $DARWIN; then
+	exec 9>"$LOCK"
+	flock -w 3600 9 || { echo "pc-test: $LOCK still held after 3600s" >&2; exit 2; }
+	run_darwin "$@" || STATUS=$?
+	exec 9>&-
+else
+	flock -w 3600 "$LOCK" \
+		systemd-run --user --unit "$UNIT" --wait --collect --pipe \
+			-p "MemoryMax=$MEM" -p MemorySwapMax=0 -p "RuntimeMaxSec=$RUNTIME" -p CPUWeight=10 \
+			--working-directory="$CWD" -- "$@" >"$LOG" 2>&1 || STATUS=$?
+fi
 
 echo "pc-test: exit $STATUS (log $LOG)" >&2
 if [ "$STATUS" -ne 0 ]; then
