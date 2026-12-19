@@ -1,13 +1,28 @@
 # pi agent tool commands (see ~/.pi/agent/scripts/pi-scoped-bash).
 # Hard-capped so tool commands can never push the desktop/pi into oomd's kill zone;
 # inside the cap the kernel/oomd kills the tool scope, never the terminal scope.
+#
+# The numbers were re-measured 2026-12-18 22:05Z (lane pier-slice-oomd) after oomd
+# killed Pier's own slice VM for the third time that day (14:58:12, 19:09:59,
+# 22:44:21CET). 16G/20G on this 31.09 GiB box never bit: this slice's MemoryPeak
+# was 17188323328 (17.19G), so lanes could take more than half the machine while
+# the VM's guest (-m 3G, unit memory.current 2.24G, RSS 2.16G, ~3.6G with QEMU's
+# own footprint) and the desktop sat under it. The cap is now the number that
+# leaves the VM and the desktop their room: 12G lanes + 3.6G VM = 15.6G, which
+# leaves 15.5G of the 31.09G for app.slice (current 20.1G, peak 27.7G, cache-heavy).
+# Past MemoryHigh=10G the slice's own ManagedOOMMemoryPressure=kill (limit 60%)
+# makes oomd take a tool scope INSIDE this slice instead of reaching for the VM.
+# MemorySwapMax=2G keeps the lanes' share of the 8G system swap from walking the
+# whole machine over oomd's global SwapUsedLimit=90% line on its own; the VM now
+# holds MemorySwapMax=0 (tools/byoh-vm-durable.conf), so swap is the lanes' and the
+# desktop's budget only.
 [Unit]
 Description=pi agent tool commands (bounded, killed before the session)
 
 [Slice]
-MemoryHigh=16G
-MemoryMax=20G
-MemorySwapMax=4G
+MemoryHigh=10G
+MemoryMax=12G
+MemorySwapMax=2G
 ManagedOOMSwap=kill
 ManagedOOMMemoryPressure=kill
 ManagedOOMMemoryPressureLimit=60%
