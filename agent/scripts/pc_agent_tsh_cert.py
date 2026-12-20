@@ -80,10 +80,40 @@ SOFT_AUTHN_CANDIDATES = (
     "$HOME/open-source/github/pc-host/tools/verification-browser",
 )
 
+# THE SESSION'S OWN CLONES, before the fixed paths (2026-12-20). The ruling that
+# moves the day session into pc-tenant-dev and every lane into <repo>-dev/ or a
+# day/<slug> tree makes "the pc-host clone beside this session" the answer a
+# checkout already knows: a day tree and a dev primary both carry
+# tools/verification-browser. Named `-dev` first is what the fixed list assumed;
+# reading the checkout is what a lane standing in pc-host-day-<slug> needs. Every
+# fixed candidate below still applies, so nothing that worked stops working.
+SOFT_AUTHN_CLONE_VARS = ("PC_HOST_DIR", "PC_HOST_DEV_DIR")
+
+
+def session_clone_candidates():
+    """pc-host checkouts this session is standing in or beside, nearest first."""
+    found = []
+    for name in SOFT_AUTHN_CLONE_VARS:
+        given = os.environ.get(name, "")
+        if given:
+            found.append(os.path.join(given, "tools", "verification-browser"))
+    try:
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=os.getcwd(),
+                             capture_output=True, text=True, timeout=5).stdout.strip()
+    except Exception:
+        top = ""
+    if top:
+        found.append(os.path.join(top, "tools", "verification-browser"))
+        area = os.path.dirname(top)
+        found.append(os.path.join(area, "pc-host-dev", "tools", "verification-browser"))
+        found.append(os.path.join(area, "pc-host", "tools", "verification-browser"))
+    return found
+
 
 def soft_authn_dir():
     given = os.environ.get("PC_SOFT_AUTHN", "")
-    for cand in ((given,) if given else ()) + SOFT_AUTHN_CANDIDATES:
+    ordered = ((given,) if given else ()) + tuple(session_clone_candidates()) + SOFT_AUTHN_CANDIDATES
+    for cand in ordered:
         path = os.path.expandvars(cand)
         if path and os.path.exists(os.path.join(path, "soft_authn.py")):
             return path

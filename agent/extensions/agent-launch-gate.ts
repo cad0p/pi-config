@@ -19,19 +19,87 @@
  * config it replays) is imported on the first launch text that mentions a
  * lens, a fold, an impl or a brief.
  */
+import { spawnSync } from "node:child_process";
+import { appendFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-/** The private set's copy of the gate: the dev primary, merged bytes only. */
-const GATE_MODULE = join(
-	process.env["PC_HOST_DEV_DIR"] ?? join(homedir(), "personal", "github", "pc-host-dev"),
-	".pi",
-	"steering",
-	"plugins",
-	"agent-launch-gate.ts",
-);
+/**
+ * The private set's copy of the gate, RESOLVED from where this session stands.
+ *
+ * It used to be the literal `~/personal/github/pc-host-dev/.pi/steering/plugins/
+ * agent-launch-gate.ts`, which is right for a session in the pc-tenant main
+ * primary (the clone with no `.pi/steering` of its own) and wrong for the rest:
+ * a day session now starts in `pc-tenant-dev` and spawns lanes into
+ * `<repo>-dev` and `day/<slug>` trees, and the gate a lane is judged by should be
+ * the bytes of the pc-host clone the session sits beside, not a path from 2026-12.
+ *
+ * THE RULE IS THE STEERING CONFIG'S (`../steering/index.ts`, `resolvePrimary`):
+ * `PC_HOST_DIR`, then `PC_HOST_DEV_DIR`; then this session's OWN pc-host checkout
+ * when it carries the module; then the area the session's checkout sits in
+ * (`<area>/pc-host-dev`, `<area>/pc-host`); then `~/personal/github`, then
+ * `~/open-source/github` (the Mac's layout). The rules are COPIED rather than
+ * imported on purpose: importing that module runs the whole config, and an
+ * extension that runs it a second time is a collision, not a shortcut
+ * (`agent/steering` may not grow a shared helper either — 2026-12-14: no
+ * piercloud process rule in the generic layer, and this one names the clones).
+ */
+function gateModule(): string {
+	const marker = join(".pi", "steering", "plugins", "agent-launch-gate.ts");
+	for (const name of ["PC_HOST_DIR", "PC_HOST_DEV_DIR"]) {
+		const value = process.env[name];
+		if (value !== undefined && value !== "") return join(value, marker);
+	}
+	const top = gitToplevel(process.cwd());
+	if (top !== null) {
+		const leaf = basename(top);
+		const mine = leaf === "pc-host" || leaf.startsWith("pc-host-");
+		if (mine && existsSync(join(top, marker))) return join(top, marker);
+	}
+	const area = top === null ? join(homedir(), "personal", "github") : dirname(top);
+	for (const root of [area, join(homedir(), "personal", "github"), join(homedir(), "open-source", "github")]) {
+		for (const name of ["pc-host-dev", "pc-host"]) {
+			const candidate = join(root, name, marker);
+			if (existsSync(candidate)) return candidate;
+		}
+	}
+	// Nothing carries it: answer the old literal, so the failure text below still
+	// names a real path an operator can fix.
+	return join(homedir(), "personal", "github", "pc-host-dev", marker);
+}
+
+/** The checkout `cwd` sits in, or null when it is not in one. */
+function gitToplevel(cwd: string): string | null {
+	if (!existsSync(cwd)) return null;
+	try {
+		const out = spawnSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], {
+			encoding: "utf8",
+			timeout: 5_000,
+		});
+		if (out.status !== 0) return null;
+		const line = (out.stdout ?? "").trim();
+		return line === "" ? null : line;
+	} catch {
+		return null;
+	}
+}
+
+const GATE_MODULE = gateModule();
+
+// LOAD RECORD: which clone judges this session's launches. A gate that silently
+// read a stale clone is the same failure as a gate that did not load, and console
+// output does not survive a TUI redraw (the same reason
+// `agent/steering/index.ts` writes /tmp/pi-steering-load.log).
+try {
+	appendFileSync(
+		"/tmp/pi-launch-gate.log",
+		[new Date().toISOString(), "pid=" + process.pid, "cwd=" + process.cwd(), "gate=" + GATE_MODULE].join("	") + "\n",
+	);
+} catch {
+	// A load record must never be the reason a session is unguarded.
+}
 
 /** What the module must export. Structural: this file must not import the layer it guards. */
 interface GateModule {
