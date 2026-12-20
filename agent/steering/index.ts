@@ -37,7 +37,8 @@
 // (inline below), ./dev-shm-guard.ts, ./git-identity-guard.ts.
 // THE PIERCLOUD RAILS ARE NOT LOCAL ANY MORE (2026-12-14, e4d16ae9):
 // merge-guard, dev-mode and the other private rails moved to
-// pc-host-dev/.pi/steering/plugins and pcLayer() below composes them —
+// <the pc-host clone beside the session>/.pi/steering/plugins and pcLayer()
+// below composes them, resolving that clone from the cwd and the branch —
 // only when the session is not in a pc repo whose own .pi/steering
 // carries the set, and with privateRequired only under
 // PC_STEERING_PRIVATE=required (a missing private set is otherwise a
@@ -454,7 +455,7 @@ import {
 	noBareCitationRules,
 } from "./no-bare-citation.ts";
 import { homedir } from "node:os";
-import { join, sep } from "node:path";
+import { dirname, join, sep } from "node:path";
 
 declare global {
 	/**
@@ -699,7 +700,8 @@ const baseConfig = defineConfig({
 });
 
 // ---------------------------------------------------------------------------
-// THE PIERCLOUD SET — imported from the dev primaries, ONLY outside a pc repo.
+// THE PIERCLOUD SET — resolved from the session's own checkout, ONLY outside a
+// pc repo that carries it.
 //
 // Owner ruling 2026-12-14 (pcad.it-infra decision "pc-tenant is the shared
 // PUBLIC home, pc-host the shared PRIVATE one", Amendment 2): every rule that
@@ -726,11 +728,6 @@ const baseConfig = defineConfig({
 // pc-steering-unavailable rules, so a missing or dirty primary blocks
 // instead of going quiet. The one case it cannot cover is its own file being
 // unreadable, and that is the fallback below.
-const PC_TENANT_DEV =
-	process.env["PC_TENANT_DEV_DIR"] ?? join(homedir(), "personal", "github", "pc-tenant-dev");
-const PC_HOST_DEV =
-	process.env["PC_HOST_DEV_DIR"] ?? join(homedir(), "personal", "github", "pc-host-dev");
-
 /**
  * piercloud's repo-name rule, as a literal. The authoritative one is pc-tenant's
  * `plugins/pc-repos.ts` (`PC_REPO_NAME`), read below when it can
@@ -750,6 +747,125 @@ function gitLine(cwd: string, args: string[]): string | null {
 		return null;
 	}
 }
+
+// WHERE THE SET IS READ FROM — RESOLVED, NOT NAMED (2026-12-20).
+//
+// Owner ruling 2026-12-20 16:27Z ("night runs start from main, day runs start
+// from dev") moves the day session into pc-tenant-dev, whose own .pi/steering
+// carries this set: there `pcLayer` stands down, and the two paths below
+// describe every OTHER session — a lane in a pc-tenant main or night tree, a
+// pc-host checkout, Goldmine, $HOME, /data/tmp, the Mac. Naming the `-dev`
+// clones literally was right for exactly one of those (the pc-tenant MAIN
+// primary, the only clone with no `.pi/steering` of its own) and wrong for the
+// rest: the same literal answered a `day/<slug>` tree with its sibling's bytes,
+// and a machine that keeps its clones elsewhere with a clone that is not there.
+//
+// First match wins:
+//   1. `PC_TENANT_DIR`/`PC_HOST_DIR`, then the older `PC_TENANT_DEV_DIR`/
+//      `PC_HOST_DEV_DIR`. An operator naming a directory is an ASSERTION, so an
+//      absent one still fails closed (compose-gate.ts).
+//   2. THE SESSION'S OWN CHECKOUT, when it is that family (the primary, or a
+//      `<name>-<slug>` tree of it) and carries the file we are about to import. A
+//      dev primary or a day tree uses ITSELF: the bytes the lane stands in.
+//   3. THE AREA the session's checkout sits in — `<area>/<name>-dev`, then
+//      `<area>/<name>`. This is what a MAIN primary and a NIGHT tree get, and what
+//      a night run needs: main does not carry pc-tenant's composed set, and the
+//      night slice re-slices its branches from the dev tip anyway
+//      (pcad.it-infra 2026-12-13, "a night slice takes a dev change whole").
+//   4. `~/personal/github`, then `~/open-source/github` (the Mac's layout), so a
+//      session launched outside every checkout answers as it always did.
+//   5. NOTHING — the area's `-dev` path anyway, so `composeRequested` can still
+//      tell "this machine never had the clones" (skip) from "an operator asserted
+//      a directory that is not there" (fail closed).
+//
+// `agent/extensions/agent-launch-gate.ts` keeps its own copy of rules 1-4: an
+// extension must not import this module, because importing it RUNS the config.
+interface PrimarySpec {
+	/** The clone family: `pc-tenant` or `pc-host`. */
+	name: string;
+	/** The file, relative to a clone, that proves it is one of the family. */
+	marker: string;
+	/** Variables that name a directory, newest first. */
+	env: readonly string[];
+}
+
+interface Primary {
+	/** The clone directory; it need not exist, see `source === "none"`. */
+	dir: string;
+	/** The rule above that chose it. */
+	source: "env" | "self" | "area" | "home" | "none";
+	/** The variable that named it, when `source` is `env`. */
+	env?: string;
+}
+
+/** This machine's layout, and the one the Mac keeps its clones under. */
+const HOME_LAYOUT: readonly string[] = ["personal", "github"];
+const LAYOUT_ROOTS: readonly (readonly string[])[] = [
+	HOME_LAYOUT,
+	["open-source", "github"],
+];
+
+/** The checkout `cwd` sits in — a subdirectory and a worktree answer with its root. */
+function checkoutOf(cwd: string): string | null {
+	return gitLine(cwd, ["rev-parse", "--show-toplevel"]);
+}
+
+/**
+ * Resolve one family from the session's own checkout.
+ *
+ * @param spec the family, its proving file and the variables that name it
+ * @param cwd the session's working directory
+ * @returns the clone directory and the rule that chose it
+ */
+function resolvePrimary(spec: PrimarySpec, cwd: string): Primary {
+	for (const name of spec.env) {
+		const value = process.env[name];
+		if (value !== undefined && value !== "") return { dir: value, source: "env", env: name };
+	}
+	const top = checkoutOf(cwd);
+	if (top !== null) {
+		const leaf = basename(top);
+		const mine = leaf === spec.name || leaf.startsWith(spec.name + "-");
+		if (mine && existsSync(join(top, spec.marker))) return { dir: top, source: "self" };
+	}
+	const area = top === null ? join(homedir(), ...HOME_LAYOUT) : dirname(top);
+	for (const dir of [join(area, spec.name + "-dev"), join(area, spec.name)]) {
+		if (existsSync(join(dir, spec.marker))) return { dir, source: "area" };
+	}
+	for (const root of LAYOUT_ROOTS) {
+		const base = join(homedir(), ...root);
+		for (const dir of [join(base, spec.name + "-dev"), join(base, spec.name)]) {
+			if (existsSync(join(dir, spec.marker))) return { dir, source: "home" };
+		}
+	}
+	return { dir: join(area, spec.name + "-dev"), source: "none" };
+}
+
+/** `path (source)` — a refusal and a load record both need the reason, not just the path. */
+function describePrimary(primary: Primary): string {
+	const why = primary.env === undefined ? primary.source : "env " + primary.env;
+	return primary.dir + " (" + why + ")";
+}
+
+/** The PUBLIC half: pc-tenant, whose `compose.ts` is the one loader for both. */
+const TENANT = resolvePrimary(
+	{
+		name: "pc-tenant",
+		marker: join(".pi", "steering", "compose.ts"),
+		env: ["PC_TENANT_DIR", "PC_TENANT_DEV_DIR"],
+	},
+	process.cwd(),
+);
+
+/** The PRIVATE half: pc-host, whose plugins `compose.ts` merges in. */
+const HOST = resolvePrimary(
+	{
+		name: "pc-host",
+		marker: join(".pi", "steering", "plugins", "index.ts"),
+		env: ["PC_HOST_DIR", "PC_HOST_DEV_DIR"],
+	},
+	process.cwd(),
+);
 
 /**
  * Is this session's cwd inside a piercloud repo? Answered from the git origin
@@ -813,9 +929,10 @@ function unavailable(why: string): never {
 	throw new Error(
 		"the piercloud steering set did not load, so every piercloud rail is MISSING. " +
 			"Fetch first — a pull cannot see a checkout older than the rule move: " +
-			"git -C ~/personal/github/pc-tenant fetch --prune, then " +
-			"git -C ~/personal/github/pc-tenant-dev pull --ff-only, then /reload " +
-			"(" + why + ")",
+			"git -C " + TENANT.dir + " fetch --prune, then " +
+			"git -C " + TENANT.dir + " pull --ff-only, then /reload. " +
+			"The clone read for this session was " + describePrimary(TENANT) +
+			" (" + why + ")",
 	);
 }
 
@@ -831,10 +948,11 @@ async function pcLayer(): Promise<PcLayer> {
 
 	// Absent primaries are a FACT, not a fault (see compose-gate.ts): a machine that
 	// never had them is not one that should carry the set. An explicit
-	// PC_TENANT_DEV_DIR pointing at nothing is an assertion, so it still fails closed.
-	if (composeRequested(PC_TENANT_DEV, "PC_TENANT_DEV_DIR") === "skip") {
+	// PC_TENANT_DIR (or the older PC_TENANT_DEV_DIR) pointing at nothing is an
+	// assertion, so it still fails closed.
+	if (composeRequested(TENANT.dir, TENANT.env ?? "PC_TENANT_DIR") === "skip") {
 		console.info(
-			"[pi-steering] [info] piercloud steering: no primaries at " + PC_TENANT_DEV +
+			"[pi-steering] [info] piercloud steering: no primaries at " + TENANT.dir +
 				" — pc rails are OFF on this machine, including the private process rules " +
 				"over Goldmine's orchestration folder",
 		);
@@ -842,11 +960,11 @@ async function pcLayer(): Promise<PcLayer> {
 	}
 	try {
 		compose = (await import(
-			pathToFileURL(join(PC_TENANT_DEV, ".pi", "steering", "compose.ts")).href
+			pathToFileURL(join(TENANT.dir, ".pi", "steering", "compose.ts")).href
 		)) as typeof compose;
 		const repos = (await import(
 			pathToFileURL(
-				join(PC_TENANT_DEV, ".pi", "steering", "plugins", "pc-repos.ts"),
+				join(TENANT.dir, ".pi", "steering", "plugins", "pc-repos.ts"),
 			).href
 		)) as { PC_REPO_NAME?: RegExp };
 		if (repos.PC_REPO_NAME instanceof RegExp) repoName = repos.PC_REPO_NAME;
@@ -878,7 +996,7 @@ async function pcLayer(): Promise<PcLayer> {
 	try {
 		return await compose.composePiercloud({
 			publicRequired: true,
-			privateDir: join(PC_HOST_DEV, ".pi", "steering", "plugins"),
+			privateDir: join(HOST.dir, ".pi", "steering", "plugins"),
 			// OUR launcher sets PC_STEERING_PRIVATE=required (launcher-env.sh), so a
 			// missing pc-host fails CLOSED for us. A contributor never sets it.
 			privateRequired: process.env["PC_STEERING_PRIVATE"] === "required",
@@ -921,6 +1039,8 @@ try {
 			new Date().toISOString(),
 			"pid=" + process.pid,
 			"cwd=" + process.cwd(),
+			"tenant=" + describePrimary(TENANT),
+			"host=" + describePrimary(HOST),
 			"plugins=" + (pcSet.plugins?.length ?? 0),
 			"mergedPlugins=" + mergedPcPlugins.length,
 			"rules=" + (pcSet.rules?.length ?? 0),
