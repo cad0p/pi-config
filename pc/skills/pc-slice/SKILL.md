@@ -1,5 +1,5 @@
 ---
-name: piercloud-slice
+name: pc-slice
 description: The facts of the piercloud slice the agent is running in — where the person's files are, what the platform owns, how model traffic is served, and which paths a command in the dev zone can and cannot write. Use when the user asks where files or settings live on their machine, why a path is read-only or missing, what the dev zone is, how their model key is handled, or what "the platform" means for a file they want to edit.
 ---
 
