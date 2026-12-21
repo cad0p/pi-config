@@ -196,12 +196,26 @@ EOF
   [ "${KEEP:-0}" = 1 ] || rm -rf "$_fix"
 }
 
+# --- 0017: optional env refs in headers are omitted whole when unset, resolved when set ---------
+t_optional_env_refs() {
+  _fix=$WORK/fixture-optional
+  build_fixture "$_fix"
+  run_apply "$_fix" >/dev/null 2>&1
+  _rc=$?
+  _chunk=$(grep -l 'function resolveHeadersOrThrow' "$_fix/agent/install/releases/$VER/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks"/*.js 2>/dev/null | head -1)
+  _out=$(node --input-type=module -e "import('file://$_chunk').then(m => { const D=String.fromCharCode(36); const h='Bearer '+D+'{T?}'; console.log(JSON.stringify([m.resolveHeadersOrThrow({Authorization:h, X:'plain'},'srv',{}), m.resolveHeadersOrThrow({Authorization:h},'srv',{T:'abc'})])); });" 2>&1)
+  [ "$_rc" = 0 ] && [ "$_out" = '[{"X":"plain"},{"Authorization":"Bearer abc"}]' ]
+  ok "0017 optional env refs: an unresolved optional header is omitted whole, a set one resolves" $? "$_out"
+  [ "${KEEP:-0}" = 1 ] || rm -rf "$_fix"
+}
+
 mkdir -p "$WORK"
 t_fixture_is_pristine
 t_sidecar_in_key
 t_inputs_content
 t_concurrent_runs
 t_failed_patch_no_stamp
+t_optional_env_refs
 
 printf '%d passed, %d failed\n' "$pass_count" "$fail_count"
 [ "$fail_count" = 0 ]
