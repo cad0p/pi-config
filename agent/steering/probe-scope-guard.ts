@@ -117,6 +117,17 @@ const TIMEOUT_BOUND =
 /** `--property=RuntimeMaxSec=<n>` (or `RuntimeMaxSec=` inside a unit file line). */
 const RUNTIME_MAX = /\bRuntimeMaxSec\s*=\s*["']?(\d+(?:\.\d+)?)/;
 
+/**
+ * A `RuntimeMaxSec=` that is present but NOT a literal number: `$secs`,
+ * `${BUDGET}`, `$(n)`, `%i`, a bare word, or nothing at all.
+ *
+ * The guard reads the argv; it does not run the unit's environment, so a
+ * variable is not a bound it can verify, and reading it as one would let an
+ * empty `$secs` through as "bounded". Refused — with a message that says
+ * which shape to write instead.
+ */
+const RUNTIME_MAX_UNREADABLE = /\bRuntimeMaxSec\s*=\s*(?!["']?[\d.])/;
+
 /** A truthy `PC_PROBE_BOUNDED` value. */
 function isTruthyBound(value: string | undefined): boolean {
 	if (typeof value !== "string") return false;
@@ -139,6 +150,11 @@ export function hasRuntimeMaxSec(text: string): boolean {
 	if (m === null) return false;
 	const n = Number(m[1] ?? "");
 	return Number.isFinite(n) && n > 0;
+}
+
+/** Does the ref's text carry a `RuntimeMaxSec=` that is not a literal number? */
+export function hasUnreadableRuntimeMaxSec(text: string): boolean {
+	return RUNTIME_MAX_UNREADABLE.test(text);
 }
 
 /** `sleep infinity` / `sleep 999999` / `sleep 15m` — cannot end in a turn. */
@@ -222,13 +238,30 @@ export const leaksUnboundedProbePredicate = definePredicate<BooleanLeafArgs>(
 const REASON =
 	"unbounded probe: an ad-hoc busy wait or detached launch with no runtime bound. On 2026-11-11 a backgrounded `bash v.sh & …; kill -INT $p` probe outlived its turn and burned one core for 11.5 h: a backgrounded shell in this harness ignores SIGINT, so kill -INT is a no-op and the process outlives the turn. Bound it: systemd-run --user --wait --collect --pipe --unit=pc-probe-<name> --property=RuntimeMaxSec=600 -- <cmd> (the unit's cgroup dies with it, even a setsid grandchild), or wrap it in timeout <n> (n > 0), or set PC_PROBE_BOUNDED=1 when you really mean to leave it running (docs/pc-orphan-reap.md, incident 2026-11-11). 600 s is the same bar the CI run budget uses (RUN_BUDGET_SECONDS=600 in tools/ci.sh and tools/merge-pr.sh): an agent probe gets a gate run's ceiling, so something that needs longer than ten minutes is not a probe, it is a job that has to be cut.";
 
+/**
+ * The literal-number clause: only for a `RuntimeMaxSec=` this guard cannot
+ * read. Its own sentence, because the generic message above already lists the
+ * recipe and an agent that typed `RuntimeMaxSec=$secs` needs to be told which
+ * word is wrong, not handed the recipe again.
+ */
+const LITERAL_NUMBER_CLAUSE =
+	" Use a literal number: this guard reads the argv, so --property=RuntimeMaxSec=$secs (a variable, a substitution, a unit-file reference) is not a bound it can read — write the number, e.g. --property=RuntimeMaxSec=600.";
+
+/** The agent-facing message for one refused ref. */
+export function probeScopeReason(text: string): string {
+	return hasUnreadableRuntimeMaxSec(text) ? REASON + LITERAL_NUMBER_CLAUSE : REASON;
+}
+
 export const probeScopeGuardRules = [
 	{
 		name: "no-unbounded-probe",
 		tool: "bash" as const,
 		command: [...PROBE_LAUNCHERS],
 		when: { leaksUnboundedProbe: true },
-		reason: REASON,
+		reason: (ctx) =>
+			probeScopeReason(
+				typeof ctx.input?.command === "string" ? ctx.input.command : "",
+			),
 	},
 ] as const satisfies readonly Rule[];
 
