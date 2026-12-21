@@ -4,10 +4,12 @@ import config from "./index.ts";
 import {
 	hasRuntimeMaxSec,
 	hasTimeoutBound,
+	hasUnreadableRuntimeMaxSec,
 	isEndlessSleep,
 	isProbeShape,
 	PROBE_LAUNCHERS,
 	probeIsUnbounded,
+	probeScopeReason,
 	READ_ONLY_INSPECTION,
 } from "./probe-scope-guard.ts";
 
@@ -45,6 +47,33 @@ describe("probe-scope-guard", () => {
 				rule: "no-unbounded-probe",
 				reason: /RuntimeMaxSec=600[\s\S]*RUN_BUDGET_SECONDS=600/,
 			},
+		);
+	});
+
+	// A variable bound is not a bound this guard can read (2026-12-21: an
+	// agent wrote RuntimeMaxSec=$secs, was refused, and the generic recipe
+	// never said which word was wrong).
+	it("blocks RuntimeMaxSec=$secs and says to use a literal number", async () => {
+		await expectBlocks(
+			harness,
+			{
+				command:
+					"systemd-run --user --unit=pc-probe-a --property=RuntimeMaxSec=$secs -- bash v.sh",
+			},
+			{
+				rule: "no-unbounded-probe",
+				reason: /use a literal number/i,
+			},
+		);
+	});
+	it("blocks an empty RuntimeMaxSec= the same way", async () => {
+		await expectBlocks(
+			harness,
+			{
+				command:
+					"systemd-run --user --unit=pc-probe-a --property=RuntimeMaxSec= -- bash v.sh",
+			},
+			{ reason: /use a literal number/i },
 		);
 	});
 
@@ -199,6 +228,34 @@ describe("probe-scope-guard helpers", () => {
 	it("reads a positive RuntimeMaxSec, not 0", () => {
 		if (!hasRuntimeMaxSec("--property=RuntimeMaxSec=600")) throw new Error("600");
 		if (hasRuntimeMaxSec("--property=RuntimeMaxSec=0")) throw new Error("0");
+	});
+	it("separates a literal RuntimeMaxSec from an unreadable one", () => {
+		for (const literal of [
+			"--property=RuntimeMaxSec=600",
+			"--property=RuntimeMaxSec=0",
+			"--property=RuntimeMaxSec=1.5",
+			'--property=RuntimeMaxSec="600"',
+		]) {
+			if (hasUnreadableRuntimeMaxSec(literal))
+				throw new Error("literal read as unreadable: " + literal);
+			if (/use a literal number/i.test(probeScopeReason(literal)))
+				throw new Error("clause on a literal: " + literal);
+		}
+		for (const unreadable of [
+			"--property=RuntimeMaxSec=$secs",
+			"--property=RuntimeMaxSec=${BUDGET}",
+			"--property=RuntimeMaxSec=$(budget)",
+			"--property=RuntimeMaxSec=infinity",
+			"--property=RuntimeMaxSec=",
+		]) {
+			if (!hasUnreadableRuntimeMaxSec(unreadable))
+				throw new Error("not read as unreadable: " + unreadable);
+			if (!/use a literal number/i.test(probeScopeReason(unreadable)))
+				throw new Error("no clause: " + unreadable);
+		}
+		// A refusal with no RuntimeMaxSec at all keeps the generic message.
+		if (/use a literal number/i.test(probeScopeReason("setsid bash v.sh")))
+			throw new Error("clause on a detached launch");
 	});
 	it("scales sleep suffixes", () => {
 		if (!isEndlessSleep("sleep 999999")) throw new Error("999999");
