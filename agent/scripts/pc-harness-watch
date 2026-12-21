@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# pc-harness-watch: page BEFORE systemd-oomd acts (lane oom-never-again, 2026-12-21).
+#
+# oomd kills a leaf of a ManagedOOM-marked cgroup once its memory pressure avg10 stays above
+# the limit (60% for 10 s on this laptop, /etc/systemd/oomd.conf.d/10-omarchy.conf), or when RAM
+# and swap are both more than 90% used (the swap action). On 2026-12-21 at 03:16 CET it killed
+# the terminal holding the orchestrator. That cannot happen to pi any more, because pi lives in
+# harness.slice. This watcher exists so the operator hears about pressure early, while there is
+# still time to stop work and before oomd starts killing it.
+#
+# Every PC_HARNESS_WATCH_INTERVAL seconds (default 2) it reads:
+#   - the avg10 memory pressure of every oomd-monitored user cgroup (app.slice, pc.slice,
+#     pc-tools.slice, pc-work.slice): warning at >= WARN (40), critical at >= CRIT (52);
+#   - system RAM and swap use: warning when both are >= 80% (oomd's swap action fires at 90/90);
+#   - every 30 s, regression check: a pi process whose cgroup is under app.slice is an oomd
+#     candidate again (launcher-env.sh did not move it); that is paged as critical.
+# Each condition is paged once per COOLDOWN (600 s) per key; it re-arms when it clears.
+#
+# Transport: pc-host's two-legged pc_alert_publish (primary broker, ntfy fallback), with the
+# PC_ALERT_* values from PC_HARNESS_ALERT_ENV (default ~/.config/pc-harness/alert.env, 0600).
+# The desktop notification (notify-send) always fires. pc-say is deliberately NOT used: it
+# drives a browser, which is exactly the wrong thing to start under memory pressure.
+# Every page also lands in the journal (SyslogIdentifier=pc-harness-watch) and in
+# $XDG_STATE_HOME/pc-harness/last-page.txt.
+set -uo pipefail
+INTERVAL=${PC_HARNESS_WATCH_INTERVAL:-2}
+WARN=${PC_HARNESS_WATCH_WARN:-40}
+CRIT=${PC_HARNESS_WATCH_CRIT:-52}
+SWAP_WARN=${PC_HARNESS_WATCH_SWAP_WARN:-80}
+COOLDOWN=${PC_HARNESS_WATCH_COOLDOWN:-600}
+ONCE=${PC_HARNESS_WATCH_ONCE:-}
+ALERT_ENV=${PC_HARNESS_ALERT_ENV:-${XDG_CONFIG_HOME:-$HOME/.config}/pc-harness/alert.env}
+ALERT_LIB=${PC_ALERT_PUBLISH_LIB:-$HOME/.local/share/pc-dev/pc-host/ansible/roles/host_watchdogs/files/pc-alert-publish.sh}
+STATE=${XDG_STATE_HOME:-$HOME/.local/state}/pc-harness
+UID_=$(id -u)
+ROOT=${PC_HARNESS_WATCH_CGROOT:-/sys/fs/cgroup/user.slice/user-$UID_.slice/user@$UID_.service}
+read -ra WATCHED <<<"${PC_HARNESS_WATCH_CGROUPS:-app.slice pc.slice pc.slice/pc-tools.slice pc.slice/pc-work.slice}"
+mkdir -p "$STATE"
+declare -A last_paged=()
+
+log() { printf '%s\n' "$*"; }
+
+avg10() {  # <cgroup dir> -> integer avg10 of "some" memory pressure, or empty
+  local f="$1/memory.pressure" line v
+  [ -r "$f" ] || return 0
+  read -r line <"$f" || return 0
+  v=${line#*avg10=}; v=${v%% *}
+  printf '%s' "${v%%.*}"
+}
+
+top_leaves() {  # <cgroup dir> -> "name size" of the 3 biggest direct children
+  local c n
+  for c in "$1"/*/; do
+    [ -r "${c}memory.current" ] || continue
+    read -r n <"${c}memory.current" || continue
+    printf '%s %s\n' "$n" "$(basename "$c")"
+  done | sort -rn | head -3 | awk '{printf "%s %.1fG; ", $2, $1/1073741824}'
+}
+
+page() {  # <key> <severity> <message>
+  local key=$1 sev=$2 msg=$3 now
+  now=$(date +%s)
+  if [ -n "${last_paged[$key]:-}" ] && [ $(( now - last_paged[$key] )) -lt "$COOLDOWN" ]; then
+    return 0
+  fi
+  last_paged[$key]=$now
+  log "PAGE [$sev] $msg"
+  printf '%s %s %s\n' "$(date -Is)" "$sev" "$msg" >"$STATE/last-page.txt"
+  if command -v notify-send >/dev/null 2>&1; then
+    timeout 3 notify-send -u critical -a pc-harness-watch "memory: $sev" "$msg" >/dev/null 2>&1 || true
+  fi
+  if [ -r "$ALERT_ENV" ] && [ -r "$ALERT_LIB" ]; then
+    (
+      # shellcheck disable=SC1090
+      . "$ALERT_ENV"
+      # shellcheck disable=SC1090
+      . "$ALERT_LIB"
+      if declare -F pc_alert_publish >/dev/null && pc_alert_publish harnessmem "$sev" "$msg"; then
+        log "paged via the ${PC_ALERT_PUBLISH_LEG:-?} leg"
+      else
+        log "NOT pushed: leg ${PC_ALERT_PUBLISH_LEG:-none} answered ${PC_ALERT_PUBLISH_CODE:-000}"
+      fi
+    ) &
+  else
+    log "transport not configured ($ALERT_ENV or $ALERT_LIB missing): desktop notification only"
+  fi
+}
+
+clear_key() { unset 'last_paged[$1]'; }
+
+check_pressure() {
+  local cg v sev
+  for cg in "${WATCHED[@]}"; do
+    v=$(avg10 "$ROOT/$cg")
+    [ -n "$v" ] || continue
+    if [ "$v" -ge "$CRIT" ]; then sev=critical
+    elif [ "$v" -ge "$WARN" ]; then sev=warning
+    else clear_key "psi:$cg"; continue
+    fi
+    page "psi:$cg" "$sev" "$(hostname -s): $cg memory pressure avg10=$v% (oomd kills a leaf at 60% for 10s). Biggest: $(top_leaves "$ROOT/$cg")Stop or pause agent work now; harness.slice (pi) is not an oomd candidate."
+  done
+}
+
+check_swap() {
+  local k v mt=0 ma=0 st=0 sf=0 mu su
+  while read -r k v _; do
+    case $k in MemTotal:) mt=$v ;; MemAvailable:) ma=$v ;; SwapTotal:) st=$v ;; SwapFree:) sf=$v ;; esac
+  done </proc/meminfo
+  [ "$mt" -gt 0 ] && [ "$st" -gt 0 ] || return 0
+  mu=$(( (mt - ma) * 100 / mt )); su=$(( (st - sf) * 100 / st ))
+  if [ "$mu" -ge "$SWAP_WARN" ] && [ "$su" -ge "$SWAP_WARN" ]; then
+    page swap warning "$(hostname -s): RAM ${mu}% and swap ${su}% used; oomd's swap action kills the biggest swap user under app.slice/pc.slice at 90/90."
+  else
+    clear_key swap
+  fi
+}
+
+check_harness() {
+  local p cg st found=
+  for p in $(pgrep -x pi 2>/dev/null); do
+    # A zombie child keeps the cgroup it died in; it holds no memory and cannot be killed.
+    st=$(sed -n 's/^State:[[:space:]]*\([A-Z]\).*/\1/p' "/proc/$p/status" 2>/dev/null)
+    [ "$st" = Z ] && continue
+    read -r cg <"/proc/$p/cgroup" 2>/dev/null || continue
+    case $cg in
+      */app.slice/*) found="$found $p(${cg##*/})" ;;
+    esac
+  done
+  if [ -n "$found" ]; then
+    page harness critical "$(hostname -s): pi in app.slice, an oomd candidate again:$found. Restart that pi from a terminal (launcher-env.sh moves it into harness.slice), or move it live: busctl --user call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager StartTransientUnit 'ssa(sv)a(sa(sv))' harness-pi-<pid>.scope fail 2 PIDs au 1 <pid> Slice s harness.slice 0"
+  else
+    clear_key harness
+  fi
+}
+
+n=0
+while :; do
+  check_pressure
+  check_swap
+  if [ $(( n % 15 )) -eq 0 ]; then check_harness; fi
+  n=$(( n + 1 ))
+  [ -n "$ONCE" ] && { wait; exit 0; }
+  sleep "$INTERVAL"
+done

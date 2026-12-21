@@ -1,0 +1,20 @@
+[Unit]
+Description=page before systemd-oomd acts: memory pressure on the oomd-monitored slices, and pi outside harness.slice
+Documentation=file://%h/.pi/agent/scripts/pc-harness-watch
+
+[Service]
+Type=simple
+ExecStart=%h/.pi/agent/scripts/pc-harness-watch
+Restart=always
+RestartSec=5
+# The watcher lives in harness.slice, so it is never an oomd candidate and keeps watching under pressure.
+Slice=harness.slice
+MemoryMax=64M
+CPUQuota=10%
+Nice=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=pc-harness-watch
+
+[Install]
+WantedBy=default.target
