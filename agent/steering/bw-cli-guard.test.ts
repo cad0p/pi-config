@@ -14,6 +14,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
 	expectAllows,
 	expectBlocks,
@@ -356,5 +357,56 @@ describe("bw-cli-guard: a helper that reads the vault and prints", () => {
 	});
 	it("allows the pm.sh verbs from a shell", async () => {
 		await expectAllows(harness, { command: "bash -c 'tools/pm.sh fields test-item'" });
+	});
+});
+
+// ---- the FILE is the program, however it is invoked (2026-12-21) --------------------------------
+//
+// lane restart-dispatch could not run the runbook's only human-path press tool: as
+// `python3 /data/tmp/release-0189/console_login.py …` the guard refused it, because its pattern
+// matched the phrase "bw get item" inside the tool's DOCSTRING and the print( calls around it. Two
+// defects in one verdict: prose read as code, and a rule keyed on interpreter basenames — so
+// `./console_login.py`, the same file, was allowed. The bypass is why the rule is now match-all and
+// judges the program file.
+//
+// ./fixtures/console_login.py is that tool, copied whole (see fixtures/README.md: hostnames and item
+// names genericized, nothing else). It really does read the vault, through `_bw(["get", "item", …])`
+// argv words, and never prints a value — so the same file must be ALLOWED both ways.
+const FIXTURES = fileURLToPath(new URL("./fixtures/", import.meta.url));
+const PRESS_TOOL = join(FIXTURES, "console_login.py");
+const READER = join(FIXTURES, "bw_reader.py");
+const QUOTED_READER = join(FIXTURES, "bw_reader_quoted.py");
+
+describe("bw-cli-guard: the program file, not the prose in it", () => {
+	const harness = loadHarness({ config });
+
+	it("allows the runbook press tool when an interpreter runs it (the false positive)", async () => {
+		await expectAllows(harness, { command: "python3 " + PRESS_TOOL + " --press '^(Restart|Sign out)$'" });
+	});
+	it("allows the same press tool run as ./console_login.py (the bypass, same file)", async () => {
+		await expectAllows(harness, { command: "./console_login.py --press Restart", cwd: FIXTURES });
+	});
+	it("still refuses a helper that reads an item and prints a field, via python3", async () => {
+		await expectBlocks(harness, { command: "python3 " + READER + " item-id" }, { rule: HELPER });
+	});
+	it("refuses the SAME helper through ./ — one file, one verdict", async () => {
+		await expectBlocks(harness, { command: "./bw_reader.py item-id", cwd: FIXTURES }, { rule: HELPER });
+	});
+	it("refuses a read inside a three-quoted string the program hands to a shell", async () => {
+		// Not a docstring: the string is an ARGUMENT, and it runs. Stripping every
+		// three-quoted string would let this through.
+		await expectBlocks(harness, { command: "python3 " + QUOTED_READER }, { rule: HELPER });
+	});
+	it("allows commands that merely NAME the same files (a file read is not a program run)", async () => {
+		await expectAllows(harness, { command: "cat " + PRESS_TOOL });
+		await expectAllows(harness, { command: "git diff " + READER });
+	});
+	it("allows a DOCUMENT an interpreter is handed (prose in, prose out)", async () => {
+		// The dogfood case: `gh issue create --body-file <(perl -0777 -pe … <note.md>)`.
+		// fixtures/README.md mentions "bw get item" and "print(" and is prose; reading it
+		// as the program would refuse every issue this repo files.
+		await expectAllows(harness, {
+			command: "perl -0777 -pe 's/a/b/' " + join(FIXTURES, "README.md"),
+		});
 	});
 });
