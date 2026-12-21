@@ -22,6 +22,34 @@ if [ -z "${PC_STEERING_PRIVATE+x}" ]; then
   PC_STEERING_PRIVATE=required; export PC_STEERING_PRIVATE
 fi
 
+# THE SYSTEM BUS IS NOT THE AGENT'S (owner ruling 2026-12-21). This process is the parent of
+# every command a session runs -- the bash tool, builds, fixtures, ansible-playbook -- so this is
+# where a command that reaches for this machine's unit manager is stopped being able to ask for a
+# password. Incident: on the night of 2026-12-20/21 a pc-tenant fixture ran the shipped probe
+# files/pc-cert-reach with the host's PATH, its systemctl reload caddy.service went to polkit, and
+# pier got sixteen password prompts on the screen he was working on (pc-tenant #3860). The suite
+# now has its own boundary (ansible/tests/host_guard.py); this is the belt under it, for the case a
+# PATH stub cannot cover: an ABSOLUTE /usr/bin/systemctl (pc-tenant #2809) and any child whose env
+# we do not control. With the bus pointed at a socket that does not exist, systemctl fails to
+# connect and cannot reach polkit at all; nothing is written to the system journal.
+#
+# WHAT THIS BREAKS, deliberately: anything that reads or moves SYSTEM units through the bus.
+#   - systemctl, every verb, read-only included: show, is-active, status, is-enabled,
+#     list-units, list-timers, cat, --failed. These are bus calls, not file reads.
+#   - loginctl, busctl --system, systemd-run in the system scope, hostnamectl, timedatectl,
+#     localectl, networkctl and resolvectl's bus paths, pkexec (polkit lives there).
+#   - our own verbs that read unit state: pc-door-state, pc-boot-status, pc-gates, pc-install's
+#     unit checks, pc-clock-step, pc-cert-reach's reload, and every ansible systemd/service task --
+#     so a converge or a unit-grading fixture run from a session fails LOUDLY with "Failed to
+#     connect to system scope bus" instead of acting on this machine.
+# NOT broken: journalctl (the journald socket, not the bus), systemctl --user and anything on the
+# session bus, sudo, ssh, and incus (its own socket).
+# A session that genuinely needs the host's unit manager opts out with PC_ALLOW_SYSTEM_BUS=1; a
+# caller that already set the address wins, like every other value in this file.
+if [ -z "${DBUS_SYSTEM_BUS_ADDRESS+x}" ] && [ -z "${PC_ALLOW_SYSTEM_BUS:-}" ]; then
+  DBUS_SYSTEM_BUS_ADDRESS='unix:path=/nonexistent'; export DBUS_SYSTEM_BUS_ADDRESS
+fi
+
 if [ -z "${MALLOC_ARENA_MAX+x}" ]; then
   MALLOC_ARENA_MAX=2; export MALLOC_ARENA_MAX
   PI_MALLOC_TUNED="MALLOC_ARENA_MAX"
