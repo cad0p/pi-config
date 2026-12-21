@@ -1,0 +1,12 @@
+{
+  "web_search": {
+    "override": {
+      "mode": "fast"
+    }
+  },
+  "image_search": {
+    "override": {
+      "mode": "fast"
+    }
+  }
+}
