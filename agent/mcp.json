@@ -1,12 +1,20 @@
 {
   "mcpServers": {
     "parallel-search": {
-      "url": "https://search.parallel.ai/mcp",
+      "url": "https://mcp.parallel.ai/mcp?tools=web_search,web_fetch,web_decisions,image_search",
       "headers": {
-        "Authorization": "Bearer ${PARALLEL_SEARCH_TOKEN?}"
+        "Authorization": "Bearer ${PARALLEL_SEARCH_TOKEN?}",
+        "x-parallel-mcp-config": "${PARALLEL_MCP_CONFIG?}"
       },
       "exposure": "codemode",
-      "description": "Web search and page fetch (Parallel). Authenticated when PARALLEL_SEARCH_TOKEN is set, free anonymous tier otherwise."
+      "toolExposure": {
+        "web_search": "codemode",
+        "web_fetch": "codemode",
+        "web_decisions": "codemode",
+        "image_search": "codemode",
+        "*": "hidden"
+      },
+      "description": "Web search, page fetch, decisions and image search (Parallel). Only web_search, web_fetch, web_decisions and image_search, fast mode only even when PARALLEL_SEARCH_TOKEN is set; web_research and the verticals are excluded. Free anonymous tier without a token; a Bearer token raises rate limits."
     }
   }
 }

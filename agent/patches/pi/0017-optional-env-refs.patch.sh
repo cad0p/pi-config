@@ -14,7 +14,7 @@
 # issue filed; replace PATCH_UPSTREAM with the link when it exists).
 PATCH_ID="0017-optional-env-refs"
 PATCH_TITLE="Optional env refs (dollar-brace NAME with trailing ?): an unresolved optional header is omitted whole"
-PATCH_UPSTREAM="filed on earendil-works/pi (optional refs in resolve-config-value); bridge patch until it lands"
+PATCH_UPSTREAM="https://github.com/earendil-works/pi/issues/13451 (optional refs in resolve-config-value); bridge patch until it lands"
 PATCH_REMOVE_WHEN="pi's resolve-config-value understands an optional reference: a header with an unresolved optional ref is omitted whole and never errors; then delete this file and its .pl"
 
 PATCH_FILES="dist/core/resolve-config-value.js dist/bundle/chunks/*.js"

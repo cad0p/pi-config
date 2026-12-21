@@ -11,16 +11,27 @@
  * pi start, so a key rotation needs only a pi restart; a file value wins over an inherited
  * shell copy). A name with no line in those files keeps whatever the environment has.
  *
+ * ONE DERIVED VARIABLE. PARALLEL_MCP_CONFIG is the compact JSON of
+ * ../parallel-mcp-config.json — the Parallel per-connection override that pins every call to
+ * fast mode — and it is set ONLY when PARALLEL_SEARCH_TOKEN is set: the Parallel MCP server
+ * rejects x-parallel-mcp-config without credentials (HTTP 401), and with credentials it
+ * defaults image_search to the paid advanced mode, so the override and the token are one
+ * decision. Its value is never read from an env file: ../parallel-mcp-config.json is its one
+ * source here, and the config release installs the same file for the slice's pc-agentd.
+ * Without a token the variable is unset, so patch 0017 omits the header whole.
+ *
  * Runs at module load, before session_start lets the MCP extension resolve headers, so the
  * first connect sees the values.
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ENV_DIR = join(homedir(), ".config", "uwsm", "env.d");
 const REFERENCE = /\$\{([A-Za-z_][A-Za-z0-9_]*)(\?)?\}/g;
+const DERIVED_CONFIG = "PARALLEL_MCP_CONFIG";
+const DERIVED_WHEN = "PARALLEL_SEARCH_TOKEN";
 
 function namesIn(value: unknown, into: Set<string>): void {
   if (typeof value === "string") {
@@ -32,10 +43,9 @@ function namesIn(value: unknown, into: Set<string>): void {
   }
 }
 
-function mcpJsonNames(): string[] {
+function mcpJsonNames(path: string): string[] {
   const names = new Set<string>();
   try {
-    const path = join(fileURLToPath(new URL(".", import.meta.url)), "..", "mcp.json");
     namesIn(JSON.parse(readFileSync(path, "utf8")), names);
   } catch {
     // no mcp.json, or unreadable: nothing to fill
@@ -43,17 +53,17 @@ function mcpJsonNames(): string[] {
   return [...names];
 }
 
-function fromEnvFiles(name: string): string | undefined {
+function fromEnvFiles(dir: string, name: string): string | undefined {
   let files: string[];
   try {
-    files = readdirSync(ENV_DIR).filter((file) => file.endsWith(".sh")).sort();
+    files = readdirSync(dir).filter((file) => file.endsWith(".sh")).sort();
   } catch {
     return undefined;
   }
   const line = new RegExp("^\\s*export\\s+" + name + "=(.*)$", "m");
   for (const file of files) {
     try {
-      const match = readFileSync(join(ENV_DIR, file), "utf8").match(line);
+      const match = readFileSync(join(dir, file), "utf8").match(line);
       const value = match?.[1].trim().replace(/^(['"])(.*)\1$/, "$2").trim();
       if (value) return value;
     } catch {
@@ -63,9 +73,35 @@ function fromEnvFiles(name: string): string | undefined {
   return undefined;
 }
 
-for (const name of mcpJsonNames()) {
-  const value = fromEnvFiles(name);
-  if (value) process.env[name] = value;
+export function loadMcpEnv(options: {
+  envDir: string;
+  mcpPath: string;
+  parallelPath: string;
+  env: Record<string, string | undefined>;
+}): void {
+  delete options.env[DERIVED_CONFIG];
+  for (const name of mcpJsonNames(options.mcpPath)) {
+    if (name === DERIVED_CONFIG) continue;
+    const value = fromEnvFiles(options.envDir, name);
+    if (value) options.env[name] = value;
+  }
+  if (!options.env[DERIVED_WHEN]) return;
+  try {
+    const doc = JSON.parse(readFileSync(options.parallelPath, "utf8"));
+    if (doc !== null && typeof doc === "object" && !Array.isArray(doc)) {
+      options.env[DERIVED_CONFIG] = JSON.stringify(doc);
+    }
+  } catch {
+    // unreadable override file: leave PARALLEL_MCP_CONFIG unset rather than guard nothing
+  }
 }
+
+const here = dirname(fileURLToPath(import.meta.url));
+loadMcpEnv({
+  envDir: ENV_DIR,
+  mcpPath: join(here, "..", "mcp.json"),
+  parallelPath: join(here, "..", "parallel-mcp-config.json"),
+  env: process.env as Record<string, string | undefined>,
+});
 
 export default function (): void {}
