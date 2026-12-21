@@ -3,7 +3,7 @@
   "quietStartup": false,
   "lastChangelogVersion": "1.10.0",
   "defaultProvider": "anthropic",
-  "defaultModel": "claude-opus-5-5",
+  "defaultModel": "claude-opus-5-6",
   "defaultThinkingLevel": "high",
   "npmCommand": [
     "pnpm"
@@ -92,7 +92,7 @@
   "theme": "light/dark",
   "externalEditor": "nvim",
   "enabledModels": [
-    "anthropic*/claude-opus-5-5:high"
+    "anthropic*/claude-opus-5-6:high"
   ],
   "defaultProjectTrust": "always",
   "compaction": {
