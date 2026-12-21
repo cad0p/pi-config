@@ -433,6 +433,10 @@ import {
 	systemManagerGuardPlugin,
 	systemManagerGuardRules,
 } from "./system-manager-guard.ts";
+// The machine's SHARED Python: an agent never writes into
+// ~/.local/share/uv/{python,tools} or ~/.local/bin/python* — a venv's
+// bin/python3 is a symlink into them (./uv-tree-guard.ts).
+import { uvTreeGuardPlugin, uvTreeGuardRules } from "./uv-tree-guard.ts";
 // A minted or read secret reaches the transcript only through STDOUT
 // (./secret-stdout-guard.ts).
 import {
@@ -1070,6 +1074,14 @@ export default {
 		// Same shape again: refusing a system-manager call (the 2026-12-18
 		// faillock incident) routes on every bash ref, so it declares nothing.
 		systemManagerGuardPlugin,
+		// The shared uv interpreter (2026-12-20 13:17:01Z): write / edit by
+		// resolved path, and the argument-shaped shell writes. It declares no
+		// cliDescriptor — every verb it routes on is declared by a plugin
+		// already in this layer, and this layer (unlike the defineConfig site)
+		// is not at the instantiation limit. The REDIRECT shape rides
+		// ~/.pi/agent/extensions/uv-tree-redirect-guard.ts, because a rule never
+		// sees a redirect target (see ./uv-tree-guard.ts's header).
+		uvTreeGuardPlugin,
 		// pi-steering 0.2.0-20261216.2 refuses to load a config whose rules route on a
 		// basename no plugin declares. These names are routed on (sessions-guard's
 		// unlink, day-mode-no-tests' runners) but never argv-read: declare them strict-empty.
@@ -1092,6 +1104,7 @@ export default {
 		...tshLoginRules,
 		...secretStdoutGuardRules,
 		...systemManagerGuardRules,
+		...uvTreeGuardRules,
 		...pcSet.rules,
 	],
 };
