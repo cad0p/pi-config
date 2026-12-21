@@ -358,7 +358,35 @@ export const bwPayloadInArgv = definePredicate<BooleanLeafArgs>((args, ctx) => {
 });
 
 /** The interpreters whose program can reach the vault. */
-const INTERPRETERS = new Set(["python", "python3", "node", "perl", "bash", "sh"]);
+const INTERPRETERS = new Set([
+	"python",
+	"python3",
+	"node",
+	"perl",
+	"ruby",
+	"bash",
+	"sh",
+	"zsh",
+]);
+
+/** Program suffixes: a file that carries one IS a program, whatever runs it. */
+const SCRIPT_SUFFIXES = [
+	".py",
+	".mjs",
+	".cjs",
+	".js",
+	".ts",
+	".mts",
+	".cts",
+	".sh",
+	".bash",
+	".zsh",
+	".pl",
+	".rb",
+] as const;
+
+/** The comment syntax a program is written in, which is what its prose looks like. */
+type ProgramLanguage = "python" | "shell" | "js";
 
 /** A raw vault read, as it appears in a program's own text. */
 const VAULT_READ_IN_TEXT =
@@ -371,35 +399,300 @@ const PRINTS_IN_TEXT =
 /** Flags whose VALUE is the program text itself. */
 const INLINE_PROGRAM_FLAGS = new Set(["-c", "-e", "--eval", "-E"]);
 
-/** A word that may name a script to read: it has a path separator or a program suffix. */
-function looksLikeScriptPath(word: string): boolean {
-	const w = word.trim();
-	if (w === "" || w.startsWith("-")) return false;
-	return w.includes("/") || /\.(py|mjs|cjs|js|sh|pl|rb)$/.test(w);
+/**
+ * The repo tooling this rail's own reason names: tools/pm.sh consumes
+ * BW_SESSION and never prints a value, so its arms are never a leak.
+ */
+const VAULT_TOOL = /(^|\/)pm\.sh$/;
+
+/** Does this name carry a program suffix? */
+function hasScriptSuffix(name: string): boolean {
+	const lower = name.toLowerCase();
+	return SCRIPT_SUFFIXES.some((suffix) => lower.endsWith(suffix));
 }
 
-/** Drop whole-line program comments: a file that only MENTIONS a read in prose is not a reader. */
-function stripComments(text: string): string {
-	return text
-		.split("\n")
-		.filter((line) => !/^\s*(#|\/\/)/.test(line))
-		.join("\n");
+/** Suffixes that are documents or data, never a program whose prose we could strip. */
+const DOCUMENT_SUFFIX =
+	/\.(md|markdown|txt|json|jsonl|csv|tsv|yaml|yml|toml|ini|cfg|conf|log|html?|css|xml|svg|png|jpe?g|gif|pdf|mp4|b64|pem|key|crt|sig|lock)$/i;
+
+/** Is this word a document (a note handed to `perl -pe`, a body file)? */
+function isDocument(word: string): boolean {
+	return DOCUMENT_SUFFIX.test(word.trim());
 }
 
-/** Does this program text read the vault AND print something? */
-function readsAndPrints(text: string): boolean {
-	const body = stripComments(text);
+/**
+ * The programs an INTERPRETER ref runs. The first non-flag word is the program
+ * slot (`python3 /data/tmp/x/helper`, with no suffix of its own); every word
+ * with a program suffix is one too (`python3 -m pytest x.py`). A document is
+ * never a program: `perl -0777 -pe 's/x/y/' note.md` edits prose, and reading
+ * that note as code is exactly the false positive this rule exists to stop.
+ */
+function interpreterPrograms(words: readonly string[]): string[] {
+	const out: string[] = [];
+	let programSeen = false;
+	for (const word of words) {
+		if (word === "" || word.startsWith("-")) continue;
+		if (hasScriptSuffix(word)) {
+			out.push(word);
+			programSeen = true;
+			continue;
+		}
+		if (programSeen || isDocument(word)) continue;
+		programSeen = true;
+		if (word.includes("/")) out.push(word);
+	}
+	return out;
+}
+
+/** The language a script FILE is written in, by suffix (null: the suffix says nothing). */
+function languageOfFile(path: string): ProgramLanguage | null {
+	const lower = path.toLowerCase();
+	if (lower.endsWith(".py")) return "python";
+	if (/\.(sh|bash|zsh|pl|rb)$/.test(lower)) return "shell";
+	if (/\.(js|mjs|cjs|ts|mts|cts)$/.test(lower)) return "js";
+	return null;
+}
+
+/** The language an INTERPRETER runs: its `-c` program is written in it. */
+function languageOfInterpreter(basename: string): ProgramLanguage {
+	if (basename.startsWith("python")) return "python";
+	if (basename === "node") return "js";
+	// bash, sh, zsh, perl, ruby: `#` runs to the end of the line.
+	return "shell";
+}
+
+/** The newlines of a removed span, so the code around it keeps its own line structure. */
+function blanked(text: string): string {
+	return text.replace(/[^\n]/g, "");
+}
+
+/** The last character emitted that is not whitespace, or "" at the start. */
+function lastSignificant(out: string): string {
+	for (let i = out.length - 1; i >= 0; i--) {
+		const c = out[i];
+		if (c !== undefined && !/\s/.test(c)) return c;
+	}
+	return "";
+}
+
+/** String prefixes Python allows before the quote: r"…", b'…', f"""…""". */
+const PY_STRING_PREFIX = new Set(["r", "R", "b", "B", "u", "U", "f", "F"]);
+
+/**
+ * A PYTHON program without its prose: `#` comments, and the triple-quoted
+ * strings that are DOCSTRINGS.
+ *
+ * A docstring is a string STATEMENT — the first thing in a module, a class, a
+ * function, or anything after a `:` — so the POSITION decides and the quotes
+ * do not: `os.system("""bw get item X""")` is the same three quotes around a
+ * command the program RUNS, and it stays in the text. This is the 2026-12-21
+ * false positive: console_login.py's module docstring says "`bw get item` is
+ * served from a LOCAL copy of the vault", which is prose about the vault, and
+ * the phrase inside it was read as a read.
+ */
+function stripPythonProse(text: string): string {
+	let out = "";
+	let i = 0;
+	while (i < text.length) {
+		const c = text[i] ?? "";
+		if (c === "#") {
+			while (i < text.length && text[i] !== "\n") i++;
+			continue;
+		}
+		if (c !== '"' && c !== "'") {
+			out += c;
+			i++;
+			continue;
+		}
+		const triple = text.startsWith(c + c + c, i);
+		// The prefix is part of the literal (r"""…"""), not of what came before it.
+		let head = out.length;
+		while (head > 0 && PY_STRING_PREFIX.has(out[head - 1] ?? "")) head--;
+		const before = lastSignificant(out.slice(0, head));
+		const statementStart = before === "" || before === ":" || before === ";";
+		const start = i;
+		i += triple ? 3 : 1;
+		let closed = false;
+		while (i < text.length) {
+			const ch = text[i] ?? "";
+			if (ch === "\\") {
+				i += 2;
+				continue;
+			}
+			if (triple ? text.startsWith(c + c + c, i) : ch === c) {
+				i += triple ? 3 : 1;
+				closed = true;
+				break;
+			}
+			if (!triple && ch === "\n") break;
+			i++;
+		}
+		const stop = Math.min(i, text.length);
+		out +=
+			triple && statementStart && closed
+				? blanked(text.slice(start, stop))
+				: text.slice(start, stop);
+	}
+	return out;
+}
+
+/**
+ * A SHELL script without its comments: `#` to the end of the line, outside
+ * quotes and only at the start of a word (`${x#y}` and `a#b` are not
+ * comments). A heredoc body STAYS: it is code the shell runs.
+ */
+function stripShellProse(text: string): string {
+	let out = "";
+	let i = 0;
+	let quote: string | null = null;
+	while (i < text.length) {
+		const c = text[i] ?? "";
+		if (quote !== null) {
+			out += c;
+			if (c === "\\" && quote === '"') {
+				out += text[i + 1] ?? "";
+				i += 2;
+				continue;
+			}
+			if (c === quote) quote = null;
+			i++;
+			continue;
+		}
+		if (c === '"' || c === "'") {
+			quote = c;
+			out += c;
+			i++;
+			continue;
+		}
+		const prev = out.length === 0 ? "" : (out[out.length - 1] ?? "");
+		if (c === "#" && (prev === "" || /[\s;|&(]/.test(prev))) {
+			while (i < text.length && text[i] !== "\n") i++;
+			continue;
+		}
+		out += c;
+		i++;
+	}
+	return out;
+}
+
+/**
+ * A JS program without its prose: `//` to the end of the line, and its
+ * slash-star block comments. String literals stay, whichever quote they use: a
+ * command in a string is a command the program hands to a shell.
+ */
+function stripJsProse(text: string): string {
+	let out = "";
+	let i = 0;
+	let quote: string | null = null;
+	while (i < text.length) {
+		const c = text[i] ?? "";
+		if (quote !== null) {
+			out += c;
+			if (c === "\\") {
+				out += text[i + 1] ?? "";
+				i += 2;
+				continue;
+			}
+			if (c === quote) quote = null;
+			i++;
+			continue;
+		}
+		if (c === '"' || c === "'" || c === "\u0060") {
+			quote = c;
+			out += c;
+			i++;
+			continue;
+		}
+		if (c === "/" && text[i + 1] === "/") {
+			while (i < text.length && text[i] !== "\n") i++;
+			continue;
+		}
+		if (c === "/" && text[i + 1] === "*") {
+			const end = text.indexOf("*/", i + 2);
+			const stop = end < 0 ? text.length : end + 2;
+			out += blanked(text.slice(i, stop));
+			i = stop;
+			continue;
+		}
+		out += c;
+		i++;
+	}
+	return out;
+}
+
+/** A program's CODE, without the prose it only talks about. */
+function stripProse(text: string, language: ProgramLanguage): string {
+	if (language === "python") return stripPythonProse(text);
+	if (language === "js") return stripJsProse(text);
+	return stripShellProse(text);
+}
+
+/** Does this program's CODE read the vault raw AND print something? */
+function readsAndPrints(text: string, language: ProgramLanguage): boolean {
+	const body = stripProse(text, language);
 	return VAULT_READ_IN_TEXT.test(body) && PRINTS_IN_TEXT.test(body);
 }
 
 /**
- * when.bwReadInHelper - an interpreter whose PROGRAM (inline, or the script file it names) reads the
- * vault with the raw CLI and prints. Tonight's second leak was exactly this: a helper that dumped a
- * secure note's fields through a partial allowlist and printed a private key.
+ * The cwd the command actually runs in: the walker's per-ref cwd (after a
+ * `cd`, and `unknown` when it cannot resolve it), else the session's.
+ */
+function effectiveCwd(ctx: {
+	cwd?: string;
+	walkerState?: { cwd?: unknown };
+}): string {
+	const walked = ctx.walkerState?.cwd;
+	if (typeof walked === "string" && walked.startsWith("/")) return walked;
+	const session = ctx.cwd;
+	return typeof session === "string" && session.startsWith("/") ? session : "";
+}
+
+/** A word as an absolute path: the walker strips the directory off a program word. */
+function resolveWord(cwd: string, word: string): string {
+	const w = word.replace(/^\.\//, "");
+	if (w.startsWith("/")) return w;
+	if (cwd === "") return w;
+	const base = cwd.endsWith("/") ? cwd.slice(0, -1) : cwd;
+	return base === "" ? "/" + w : base + "/" + w;
+}
+
+/**
+ * The programs this ref RUNS: the file it names with an interpreter
+ * (`python3 sub/console_login.py`, `bash sub/x.sh`), or its own program word
+ * (`./console_login.py`, which the walker hands over path-stripped).
  *
- * FAIL OPEN on anything it cannot read: a script that is missing, not a regular file, or too big is
- * not refused here (the read shapes themselves are refused by the rules above), and a program that
- * reads the vault but prints nothing is allowed - that is what pm.sh's own arms do.
+ * A file a ref merely NAMES is not a program — `cat x.py` and `git diff x.py`
+ * read nothing out of the vault — so only these two arms produce a candidate.
+ */
+function programWords(basename: string, words: readonly string[]): string[] {
+	if (INTERPRETERS.has(basename)) return interpreterPrograms(words);
+	return hasScriptSuffix(basename) ? [basename] : [];
+}
+
+/**
+ * when.bwReadInHelper - the PROGRAM a bash ref runs (an inline `-c` program, or
+ * the script file it names) reads the vault with the raw CLI and prints. The
+ * 2026-12-15 leak was exactly this: a helper that dumped a secure note's fields
+ * through a partial allowlist and printed a private key.
+ *
+ * The verdict is about the file, not about how it was spelled: `python3
+ * sub/x.py`, `bash sub/x.sh` and `./sub/x.py` all read the same file and all
+ * get the same answer. What is judged is the file's CODE — comments and Python
+ * docstrings are stripped, so a helper that only TALKS about "bw get item" in
+ * prose is not a reader (the 2026-12-21 false positive: the runbook's press
+ * tool, console_login.py, was refused for its docstring).
+ *
+ * FAIL OPEN on anything it cannot read: a script that is missing, not a regular
+ * file, or too big is not refused here (the read shapes themselves are refused
+ * by the rules above), and a program that reads the vault but prints nothing is
+ * allowed - that is what pm.sh's own arms do.
+ *
+ * KNOWN GAPS, both of them shapes the walker hands over blind: a script with no
+ * program suffix and no directory (`python3 helper`, `./helper`) is not read -
+ * the same fail-open both ways, so the file still gets ONE verdict; and a DIRECT
+ * invocation loses its directory (the walker hands over the path-stripped
+ * basename, so `../tools/x.py` is judged only when the cwd makes it resolve).
+ * `python3 …/x.py` carries the path and has neither gap.
  */
 export async function bwReadInHelper(
 	args: unknown,
@@ -409,6 +702,8 @@ export async function bwReadInHelper(
 			basename?: string;
 			args?: ReadonlyArray<{ value?: string; text?: string; rawText?: string }>;
 		};
+		cwd?: string;
+		walkerState?: { cwd?: unknown };
 		readFile?: (path: string, opts?: { maxBytes?: number }) => Promise<string | null>;
 	},
 ): Promise<boolean> {
@@ -416,24 +711,40 @@ export async function bwReadInHelper(
 	if (expected === undefined) return false;
 	if (ctx.input?.tool !== "bash") return false;
 	const basename = ctx.input.basename ?? "";
-	if (!INTERPRETERS.has(basename)) return false;
-	const words = (ctx.input.args ?? []).map((w) => (w.value ?? w.text ?? "").trim());
-	// The inline program, when the ref carries one.
-	for (let i = 0; i < words.length; i++) {
-		if (!INLINE_PROGRAM_FLAGS.has(words[i] ?? "")) continue;
-		const next = ctx.input.args?.[i + 1];
-		const program = (next?.text ?? next?.value ?? "").trim();
-		if (program !== "" && readsAndPrints(program)) return true === expected;
+	const words = ctx.input.args ?? [];
+	const word = (i: number): string =>
+		(words[i]?.value ?? words[i]?.text ?? words[i]?.rawText ?? "").trim();
+
+	// The inline program, when the interpreter carries one.
+	if (INTERPRETERS.has(basename)) {
+		const language = languageOfInterpreter(basename);
+		for (let i = 0; i < words.length; i++) {
+			if (!INLINE_PROGRAM_FLAGS.has(word(i))) continue;
+			const next = words[i + 1];
+			const program = (next?.text ?? next?.value ?? "").trim();
+			if (program !== "" && readsAndPrints(program, language)) {
+				return true === expected;
+			}
+		}
 	}
-	// A script the ref names, read the only safe way (ctx.readFile never throws, never blocks).
+
+	// The scripts this ref runs, read the only safe way (ctx.readFile never
+	// throws, never blocks, and never follows a non-regular file).
 	const readFile = ctx.readFile;
 	if (typeof readFile !== "function") return false === expected;
-	for (const word of words) {
-		if (!looksLikeScriptPath(word)) continue;
-		if (/(^|\/)pm\.sh$/.test(word)) continue;
-		const text = await readFile(word, { maxBytes: 262_144 }).catch(() => null);
-		if (typeof text !== "string") continue;
-		if (readsAndPrints(text)) return true === expected;
+	const cwd = effectiveCwd(ctx);
+	const programs = programWords(
+		basename,
+		words.map((_, i) => word(i)),
+	);
+	for (const program of programs) {
+		if (VAULT_TOOL.test(program)) continue;
+		const language = languageOfFile(program) ?? languageOfInterpreter(basename);
+		for (const target of new Set([resolveWord(cwd, program), program])) {
+			const body = await readFile(target, { maxBytes: 262_144 }).catch(() => null);
+			if (typeof body !== "string") continue;
+			if (readsAndPrints(body, language)) return true === expected;
+		}
 	}
 	return false === expected;
 }
@@ -488,9 +799,15 @@ export const bwCliGuardRules = [
 	},
 	{
 		// Tonight's second leak: a helper that read the item and printed a field.
+		//
+		// The arm is MATCH-ALL on purpose: the FILE is the program however it is
+		// invoked, and no list of interpreter basenames can name
+		// `./console_login.py` (the runbook's press path, 2026-12-21 — refused as
+		// `python3 …` and NOT as `./…`, which is the bypass this closes). The
+		// predicate answers false for every ref that runs no script file.
 		name: "no-bw-read-in-helper",
 		tool: "bash" as const,
-		command: ["python", "python3", "node", "perl", "bash", "sh"] as const,
+		command: { any: true } as const,
 		when: { bwReadInHelper: true },
 		reason: HELPER_REASON,
 	},
