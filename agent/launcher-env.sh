@@ -60,6 +60,32 @@ if [ -z "${MALLOC_MMAP_THRESHOLD_+x}" ]; then
 fi
 export PI_MALLOC_TUNED
 
+# THE HARNESS IS NEVER AN OOMD CANDIDATE (lane oom-never-again, 2026-12-21). Incident: at 03:16 CET
+# systemd-oomd killed the terminal scope holding the main pi and its 12 lanes. Every terminal, and
+# so every pi, was a leaf of app.slice, which Omarchy marks ManagedOOMMemoryPressure=kill +
+# ManagedOOMSwap=kill, and where probes, lane browsers and VMs pushed the pressure to 62-93%.
+# oomd only kills descendants of a ManagedOOM-marked cgroup (systemd v262 oomd-manager.c), so an
+# interactive pi moves ITSELF, before exec, into its own scope in harness.slice
+# (agent/systemd/harness.slice: no ManagedOOM*, CPU/IO weight 1000, MemoryLow), whatever terminal
+# or launcher started it. A ManagedOOMPreference=omit xattr would NOT do: the swap action ignores
+# a user unit's xattrs. The move is a D-Bus StartTransientUnit with this shell's PID (no fork, no
+# signal, same tty); if it fails, pi starts exactly where it was. Only an app-*.scope (a terminal)
+# is moved: a pi inside a CI unit, a service or an ssh session keeps that unit's bounds.
+# oom_score_adj 100 is the floor without root (the user manager's own value); tool shells sit at
+# 800, so the kernel OOM killer takes a tool command first. PI_NO_HARNESS_SLICE=1 opts out.
+# Vault: personal/debugging/2026-12-21-oomd-killed-the-orchestrator-again-pi-was-in-app-slice.md
+if [ -z "${PI_NO_HARNESS_SLICE:-}" ] && [ -r /proc/self/cgroup ] && command -v busctl >/dev/null 2>&1; then
+  case $(sed -n 's|^0::.*/\([^/]*\)$|\1|p' /proc/self/cgroup) in
+    app-*.scope)
+      timeout 3 busctl --user --quiet call org.freedesktop.systemd1 /org/freedesktop/systemd1 \
+        org.freedesktop.systemd1.Manager StartTransientUnit 'ssa(sv)a(sa(sv))' \
+        "harness-pi-$$.scope" fail 3 PIDs au 1 "$$" Slice s harness.slice \
+        Description s "pi (interactive harness session)" 0 >/dev/null 2>&1 || true
+      ;;
+  esac
+  echo 100 > /proc/$$/oom_score_adj 2>/dev/null || true
+fi
+
 # CPU priority for interactive pi windows (owner 2026-12-04: "ci is disposable, the harness must
 # stay durable"). Every systemd-run --user CI unit is its own cgroup next to the terminal's scope at
 # CPUWeight 100, and nice does not cross cgroups, so at load 100 a pi window got ~1/9 of the CPU.

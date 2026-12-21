@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# pc-harness-install: link the harness/work cgroup layout into the user manager (lane
+# oom-never-again, 2026-12-21). Idempotent; safe with units running (no unit is restarted:
+# daemon-reload re-applies slice and scope properties live).
+#
+#   harness.slice        every interactive pi (launcher-env.sh moves it there); never an oomd candidate
+#   pc.slice             envelope for all agent work: pc-tools.slice (tool calls) + pc-work.slice
+#   pc-work.slice        detached agent work (shims/systemd-run sends slice-less units here)
+#   pc-harness-watch     pages before oomd acts (pressure >= 40% on a monitored slice, RAM+swap
+#                        >= 80%, or a pi found in app.slice); runs in harness.slice
+#   terminal-scope.conf  ManagedOOMPreference=omit + MemorySwapMax=0 for terminal scopes, so the
+#                        terminal that owns a pi's pty is not killed by oomd either
+#
+# Vault: personal/debugging/2026-12-21-oomd-killed-the-orchestrator-again-pi-was-in-app-slice.md
+set -euo pipefail
+src=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../systemd
+src=$(readlink -f -- "$src")
+dst=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
+mkdir -p "$dst"
+for s in harness.slice pc.slice pc-work.slice pc-tools.slice pc-harness-watch.service; do
+  ln -sfn "$src/$s" "$dst/$s"
+done
+# Terminal scopes, by every name a terminal gets here: Ghostty's per-surface scopes, uwsm/Hyprland
+# launches (desktop-file id and xdg-terminal-exec). Prefix drop-ins apply to transient scopes too.
+for d in 'app-ghostty-surface-transient-' 'app-Hyprland-ghostty-' 'app-Hyprland-com.mitchellh.ghostty-' \
+         'app-Hyprland-xdg\x2dterminal\x2dexec-'; do
+  mkdir -p "$dst/$d.scope.d"
+  ln -sfn "$src/terminal-scope.conf" "$dst/$d.scope.d/20-harness-terminal.conf"
+done
+if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -S "$XDG_RUNTIME_DIR/systemd/private" ]; then
+  systemctl --user daemon-reload
+  # The pressure pager (scripts/pc-harness-watch); restart picks up a changed script.
+  systemctl --user enable pc-harness-watch.service >/dev/null 2>&1 || true
+  systemctl --user restart pc-harness-watch.service || true
+fi
+echo "pc-harness-install: linked into $dst"

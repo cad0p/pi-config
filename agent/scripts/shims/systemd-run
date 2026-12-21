@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# systemd-run shim for pi tool shells (lane oom-never-again, 2026-12-21).
+# pi-scoped-bash puts this directory first on PATH inside a tool shell only (PI_TOOLS_SCOPED=1);
+# anywhere else this is a plain exec of the real systemd-run, so Pier's shells, Hyprland/uwsm and
+# timer units see no change even if the directory leaks onto a PATH.
+#
+# Why: a `systemd-run --user` with no --slice lands in app.slice. Omarchy marks that slice
+# ManagedOOMMemoryPressure=kill, and Pier's own apps and his slice VM live there. On 2026-12-21
+# 03:16 CET, probes, lane browsers and a canary VM started that way pushed app.slice to 62-93%
+# memory pressure, and oomd killed the terminal that held the orchestrator.
+# Inside a tool shell, a --user unit with no slice (or with app.slice) goes to pc-work.slice
+# instead: the bounded agent-work slice inside the pc.slice envelope (agent/systemd/). An explicit
+# other slice is kept (pcgate.slice, pcci.slice, pc-tools.slice, ...).
+#
+# Browsers: Chromium-family browsers (Helium, Chrome, agent-browser's Chrome) move themselves into
+# app.slice/app-org.chromium.Chromium-<pid>.scope through the session bus whenever
+# DBUS_SESSION_BUS_ADDRESS is set, and so escape any slice. A unit this shim sends to (or finds in)
+# pc-work.slice therefore runs without that variable: --scope runs under `env -u` (systemd-run
+# still reaches the manager over $XDG_RUNTIME_DIR/systemd/private), a service gets
+# UnsetEnvironment=. Do NOT point the variable at a dead socket instead: that breaks
+# `systemd-run --user --wait`. PC_WORK_KEEP_BUS=1 keeps the bus (a unit that really needs it).
+# PC_WORK_SLICE_BYPASS=1 disables the shim entirely.
+real=/usr/bin/systemd-run
+[ -x "$real" ] || real=/bin/systemd-run
+if [ "${PI_TOOLS_SCOPED:-}" != 1 ] || [ -n "${PC_WORK_SLICE_BYPASS:-}" ]; then
+  exec "$real" "$@"
+fi
+
+# Only systemd-run's own options are parsed: it stops at "--" or at the first non-option word
+# (getopt "+"), so a flag inside the command it runs is never read as ours.
+user=0 scope=0 slice='' out=() takes_value=''
+rest=()
+while [ $# -gt 0 ]; do
+  a=$1
+  if [ -n "$takes_value" ]; then
+    case "$takes_value" in
+      slice) [ "$a" = app.slice ] && a=pc-work.slice; slice=$a ;;
+      prop) case "$a" in Slice=app.slice) a=Slice=pc-work.slice ;; esac
+            case "$a" in Slice=*) slice=${a#Slice=} ;; esac ;;
+    esac
+    takes_value=; out+=("$a"); shift; continue
+  fi
+  case "$a" in
+    --) rest=("$@"); break ;;
+    --user) user=1 ;;
+    --scope) scope=1 ;;
+    --slice) takes_value=slice ;;
+    --slice=*) [ "$a" = --slice=app.slice ] && a=--slice=pc-work.slice; slice=${a#--slice=} ;;
+    --slice-inherit) slice=inherit ;;
+    -p|--property) takes_value=prop ;;
+    --property=Slice=*|-pSlice=*)
+      v=${a#*Slice=}; [ "$v" = app.slice ] && v=pc-work.slice
+      a=${a%%Slice=*}Slice=$v; slice=$v ;;
+    -u|--unit|--description|-E|--setenv|--uid|--gid|--nice|--working-directory|-H|--host|-M|--machine|\
+    --on-active|--on-boot|--on-startup|--on-unit-active|--on-unit-inactive|--on-calendar|\
+    --on-timezone-change|--on-clock-change|--timer-property|--path-property|--socket-property|\
+    --service-type|-C|--capsule|--json|--background|--shell-prefix)
+      takes_value=other ;;
+    -*) ;;
+    *) rest=("$@"); break ;;
+  esac
+  out+=("$a"); shift
+done
+
+if [ "$user" = 1 ] && [ -z "$slice" ]; then
+  out=(--slice=pc-work.slice "${out[@]}"); slice=pc-work.slice
+fi
+if [ "$user" = 1 ] && [ "$slice" = pc-work.slice ] && [ -z "${PC_WORK_KEEP_BUS:-}" ]; then
+  if [ "$scope" = 1 ]; then
+    exec env -u DBUS_SESSION_BUS_ADDRESS "$real" "${out[@]}" "${rest[@]}"
+  fi
+  out=(--property=UnsetEnvironment=DBUS_SESSION_BUS_ADDRESS "${out[@]}")
+fi
+exec "$real" "${out[@]}" "${rest[@]}"

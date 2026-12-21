@@ -1,0 +1,26 @@
+# harness.slice - the pi harness: every interactive pi session (the orchestrator first of all).
+# Lane oom-never-again, 2026-12-21. Incident: 03:16:40 CET systemd-oomd killed the terminal scope
+# that held the main pi and 12 lanes, because every terminal (and so every pi) was a leaf of
+# app.slice, which Omarchy marks ManagedOOMMemoryPressure=kill + ManagedOOMSwap=kill
+# (/usr/lib/systemd/user/app.slice.d/10-oomd.conf), the same slice where probes, browsers and VMs run.
+#
+# THE GUARANTEE IS STRUCTURAL: systemd-oomd only ever kills a leaf (or memory.oom.group) cgroup that
+# is a DESCENDANT of a cgroup with ManagedOOMMemoryPressure=kill or ManagedOOMSwap=kill
+# (systemd v262 src/oom/oomd-manager.c recursively_get_cgroup_context). This slice and its parent
+# (user@1001.service) carry neither, so nothing in here is ever an oomd candidate, for either action.
+# DO NOT add ManagedOOM*= here, and do not put work in here: heavy work goes to pc.slice
+# (pc-tools.slice for tool calls, pc-work.slice for detached units).
+#
+# xattr preferences (ManagedOOMPreference=omit) are NOT a substitute: the swap action evaluates
+# them against "/", which is root-owned, so a user unit's omit/avoid is ignored there
+# (oomd-util.c oomd_fetch_cgroup_oom_preference; measured on Pier's VM 2026-12-18).
+[Unit]
+Description=pi harness (interactive sessions; never an oomd candidate)
+
+[Slice]
+CPUWeight=1000
+IOWeight=1000
+# Reclaim protection, bounded by the ancestors' effective memory.low (memory_recursiveprot):
+# user@1001.service has MemoryLow=768M from Omarchy, so until Pier raises the chain
+# (/data/tmp/oom-never-again/PIER-COMMANDS.md) this claims all of that 768M for pi first.
+MemoryLow=3G

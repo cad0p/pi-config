@@ -1,0 +1,23 @@
+# pc.slice - the ENVELOPE for all agent work on this laptop (lane oom-never-again, 2026-12-21).
+# Children: pc-tools.slice (every pi bash-tool command, via ~/.pi/agent/scripts/pi-scoped-bash) and
+# pc-work.slice (every detached agent unit: probes, browsers started by a lane, gates/converges run
+# from a tool shell, lane VMs; ~/.pi/agent/scripts/shims/systemd-run puts a tool shell's slice-less
+# systemd-run --user there).
+# Budget on this 31 GiB box: work gets at most 17G together; the other ~14G is Pier's: his slice
+# VM (~3.6G, app.slice, MemorySwapMax=0), the desktop/browser/editor (~6-8G) and harness.slice
+# (every pi, ~1-3G). Past MemoryHigh the kernel reclaims INSIDE this envelope, so the pressure
+# lands here, and the ManagedOOM*=kill below makes oomd kill a work leaf in here, never a pi
+# (harness.slice is outside every monitored cgroup) and never Pier's VM.
+# Vault: personal/debugging/2026-12-21-oomd-killed-the-orchestrator-again-pi-was-in-app-slice.md
+[Unit]
+Description=agent work envelope (tool calls + detached work; oomd kills in here first)
+
+[Slice]
+MemoryHigh=15G
+MemoryMax=17G
+MemorySwapMax=3G
+ManagedOOMMemoryPressure=kill
+ManagedOOMMemoryPressureLimit=60%
+ManagedOOMSwap=kill
+CPUWeight=50
+IOWeight=50
