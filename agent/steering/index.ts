@@ -595,6 +595,10 @@ const baseConfig = defineConfig({
 		// Markdown handed to bash as a shell string: the backticks an agent
 		// meant as code spans ran, and ~630 lines of a fixtures run landed in
 		// docs/known-issues.md twice (./markdown-shell-write-guard.ts).
+		// Same file, same bug, one shape over: a MESSAGE handed to bash as a
+		// double-quoted string — `git commit -m "…`pc-say --resolve 'ntfy'`…"`
+		// ran the substitution and closed one of the owner's open actions
+		// (2026-12-21T04:12:49Z).
 		...markdownShellWriteRules,
 		{
 			name: "no-agent-config-edit",
