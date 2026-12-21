@@ -1,3 +1,12 @@
 {
-  "mcpServers": {}
+  "mcpServers": {
+    "parallel-search": {
+      "url": "https://search.parallel.ai/mcp",
+      "headers": {
+        "Authorization": "Bearer ${PARALLEL_SEARCH_TOKEN?}"
+      },
+      "exposure": "codemode",
+      "description": "Web search and page fetch (Parallel). Authenticated when PARALLEL_SEARCH_TOKEN is set, free anonymous tier otherwise."
+    }
+  }
 }
