@@ -13,6 +13,14 @@
 # systemd-run refuses that property with "Unknown assignment".
 if [ -z "${PI_TOOLS_SCOPED:-}" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -S "${XDG_RUNTIME_DIR}/systemd/private" ] && command -v systemd-run >/dev/null 2>&1; then
   export PI_TOOLS_SCOPED=1
+  # 2026-12-21 (lane oom-never-again): the shims dir goes first on PATH, so a slice-less
+  # `systemd-run --user` from a tool command lands in the bounded pc-work.slice, not in app.slice
+  # next to Pier's apps and his slice VM (shims/systemd-run says why and what it rewrites).
+  pi_shims=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/shims
+  case ":$PATH:" in
+    *":$pi_shims:"*) ;;
+    *) [ -d "$pi_shims" ] && PATH=$pi_shims:$PATH && export PATH ;;
+  esac
   exec systemd-run --user --scope --quiet --collect --expand-environment=no --slice=pc-tools.slice \
     --property="Description=pc-tool owner=$$" \
     --setenv="PC_TOOL_OWNER=$$" \

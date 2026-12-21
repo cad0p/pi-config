@@ -1,0 +1,18 @@
+# pc-work.slice - detached agent work (lane oom-never-again, 2026-12-21): probes, lane browsers,
+# gates/converges/admits launched from a tool shell, scratch and canary VMs. Sits inside the
+# pc.slice envelope (MemoryMax=17G together with pc-tools.slice).
+# How work gets here: systemd-run --user --slice=pc-work.slice ...; inside a pi tool shell a
+# systemd-run --user WITHOUT --slice (or with --slice=app.slice) is rewritten to this slice by
+# ~/.pi/agent/scripts/shims/systemd-run. NEVER app.slice: that is where Pier's own apps and VM live.
+[Unit]
+Description=agent detached work (bounded; oomd kills a work unit, never the harness)
+
+[Slice]
+MemoryHigh=10G
+MemoryMax=12G
+MemorySwapMax=2G
+ManagedOOMMemoryPressure=kill
+ManagedOOMMemoryPressureLimit=60%
+ManagedOOMSwap=kill
+CPUWeight=50
+IOWeight=50
