@@ -11,17 +11,6 @@
 # so commands pi runs (bash tool, builds, tests) keep the stock allocator. glibc reads these at
 # process start, so removing them later does not undo the tuning for pi itself.
 PI_MALLOC_TUNED=
-# The piercloud steering split (owner ruling 2026-12-14, pcad.it-infra decision "pc-tenant is the
-# shared PUBLIC home, pc-host the shared PRIVATE one", Amendment 2). The global layer composes
-# pc-tenant's public set with pc-host's private set for OUR sessions only: with the value set, a
-# missing or unreadable pc-host fails CLOSED (the session blocks every write and says which clone
-# to fix) instead of quietly running with the public half alone. A contributor never sets it, so
-# their clone degrades to pc-tenant's own .pi/steering with a breadcrumb.
-# A value the caller already set wins.
-if [ -z "${PC_STEERING_PRIVATE+x}" ]; then
-  PC_STEERING_PRIVATE=required; export PC_STEERING_PRIVATE
-fi
-
 # THE SYSTEM BUS IS NOT THE AGENT'S (owner ruling 2026-12-21). This process is the parent of
 # every command a session runs -- the bash tool, builds, fixtures, ansible-playbook -- so this is
 # where a command that reaches for this machine's unit manager is stopped being able to ask for a

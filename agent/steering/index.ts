@@ -40,9 +40,8 @@
 // <the pc-host clone beside the session>/.pi/steering/plugins and pcLayer()
 // below composes them, resolving that clone from the cwd and the branch —
 // only when the session is not in a pc repo whose own .pi/steering
-// carries the set, and with privateRequired only under
-// PC_STEERING_PRIVATE=required (a missing private set is otherwise a
-// silent breadcrumb). Measured 2026-12-17 in a session started before
+// carries the set, and with privateRequired whenever a pc-host clone
+// is found (no clone at all is a silent breadcrumb). Measured 2026-12-17 in a session started before
 // that commit: no pc rail was loaded at all while the github and base
 // rails still fired. merge-guard keeps one message — merge through
 // tools/merge-pr.sh — and one day carve-out: `gh pr merge <n>` on a
@@ -1001,9 +1000,9 @@ async function pcLayer(): Promise<PcLayer> {
 		return await compose.composePiercloud({
 			publicRequired: true,
 			privateDir: join(HOST.dir, ".pi", "steering", "plugins"),
-			// OUR launcher sets PC_STEERING_PRIVATE=required (launcher-env.sh), so a
-			// missing pc-host fails CLOSED for us. A contributor never sets it.
-			privateRequired: process.env["PC_STEERING_PRIVATE"] === "required",
+			// Presence decides (2026-12-20): a clone that is there must import, or
+			// the session blocks; no clone at all is the public set alone.
+			privateRequired: HOST.source !== "none",
 		});
 	} catch (err) {
 		unavailable(err instanceof Error ? err.message : String(err));
@@ -1031,7 +1030,7 @@ const mergedPcPlugins = dropCallerOwned(
 );
 
 // LOAD RECORD (2026-12-17). A composed set that comes back EMPTY is silent when
-// PC_STEERING_PRIVATE is unset (privateRequired false, by design for a contributor),
+// no pc-host clone was found (privateRequired false, by design for a contributor),
 // and the symptom is indistinguishable from "the rail is broken": the session runs
 // with the base layer only and every pc rule simply never fires. console.info does
 // not survive a TUI redraw, so this one line goes to a file.
@@ -1048,7 +1047,7 @@ try {
 			"plugins=" + (pcSet.plugins?.length ?? 0),
 			"mergedPlugins=" + mergedPcPlugins.length,
 			"rules=" + (pcSet.rules?.length ?? 0),
-			"privateRequired=" + String(process.env["PC_STEERING_PRIVATE"] === "required"),
+			"privateRequired=" + String(HOST.source !== "none"),
 			"",
 		].join("\t") + "\n",
 	);
