@@ -45,6 +45,40 @@
  * rather than papered over: a ONE-LINE prose append with no block marker is
  * allowed (it carries no document signal), and a top-level \`cat >> f.md
  * <<EOF\` is invisible to every bash rule, so only its \`-c\` form is refused.
+ *
+ * ---------------------------------------------------------------------------
+ * THE OWNER'S PASTE BLOCK (2026-12-20): a block is not a script either.
+ *
+ * On 2026-12-20T00:5xZ an action for the owner (lane merge-restart, the
+ * pc-merge reconciler restart) was written to /data/tmp/main-say/ and posted
+ * to him as a block that began \`set -euo pipefail\`. He pasted it into his
+ * INTERACTIVE shell. Its proof line was \`test "$(grep -c …)" -ge 1\`: the
+ * helper was still unfixed, the count was 0, the test failed — and under
+ * \`set -e\` in that shell the first failure is an EXIT for the session.
+ * The terminal emulator closed the window with the shell, so the failure
+ * text, the recovery steps and the prompt all went away. He reported it as
+ * "the terminal window closes by itself while running it", an hour later.
+ *
+ * A block he pastes is a program in HIS shell: nothing on this side sees it
+ * run, and an abort takes the window with it. So the owner-facing text is
+ * gated here, where it is still ours:
+ *
+ *   - a write/edit into the action directory (/data/tmp/main-say/) whose text
+ *     turns on -e, -u or -o pipefail (errexit/nounset/pipefail, and a cluster
+ *     like -euo counts for both) is refused; and
+ *   - a \`pc-say\` call, or a shell's \`-c\` payload, that carries a fenced
+ *     block naming the channel or that directory and turns one of them on is
+ *     refused too, because there the block travels as an argument.
+ *
+ * Every multi-step action ships as a FILE plus ONE command — \`bash
+ * /data/tmp/main-say/<name>.sh\` — and the strictness lives inside that file's
+ * own process, where an abort cannot close his terminal. What makes such a
+ * file worth sending is its own read-only preflight (\`--check\`): a
+ * proof that can legitimately be false is reported, never fatal.
+ *
+ * Gaps this cannot close: an action block PASTED BY HAND out of a chat
+ * message (no tool call, no rule), a top-level heredoc body (invisible, as
+ * above), and a block already sent — the rail protects the next one.
  */
 import type { Plugin } from "@cad0p/pi-steering";
 
@@ -54,6 +88,8 @@ declare global {
 	interface PiSteeringPredicates {
 		shellWriteCarriesDocumentBacktick: PredicateShape<boolean>;
 		shellDashCFeedsDocument: PredicateShape<boolean>;
+		writeCarriesSetEToggle: PredicateShape<boolean>;
+		ownerPasteBlockCarriesSetEToggle: PredicateShape<boolean>;
 	}
 }
 
@@ -212,6 +248,67 @@ export function dashCPayload(
 	return null;
 }
 
+
+/** Where the action files written for the owner live. */
+export const OWNER_SAY_DIR = "/data/tmp/main-say/";
+
+/** A fenced code block: the shape of something a reader is meant to paste. */
+const FENCE = /```/;
+
+/**
+ * A line that turns on one of the shell's abort-the-session modes: -e
+ * (errexit), -u (nounset) or -o pipefail, the long spellings included. A
+ * cluster like -euo counts for both short flags; `set +e` never matches. A
+ * literal backslash-n counts as a line break too, because a block built by
+ * JSON.stringify carries `\n` as two bytes — the shape of the 2026-12-13
+ * markdown payload, and of any block an agent assembles in codemode.
+ */
+const SET_TOGGLE =
+	/(?:^|[\n;&|]|\\n)\s*set\s+(?:-[A-Za-z]*[eu][A-Za-z]*|-o\s+(?:pipefail|errexit|nounset))(?=\s|$|\\[nrt]|;)/;
+
+/** Does this text turn on -e, -u or -o pipefail where a command would start? */
+export function carriesSetToggle(text: string): boolean {
+	return SET_TOGGLE.test(text);
+}
+
+/** Is this path one of the action files written for the owner? */
+export function isOwnerSayPath(path: string): boolean {
+	const trimmed = path.trim();
+	return trimmed.startsWith(OWNER_SAY_DIR) || /(?:^|\/)main-say\//.test(trimmed);
+}
+
+/**
+ * The text a channel call would post, or the script a shell's -c carries:
+ * what a reader would paste. Null when the call is neither of those.
+ */
+export function ownerFacingText(
+	basename: string,
+	args: ReadonlyArray<{ text?: string; value?: string; rawText?: string }>,
+): string | null {
+	const words = args
+		.map((word) => word.rawText ?? word.text ?? "")
+		.filter((word) => word !== "");
+	if (basename === "pc-say") return words.join("\n");
+	// For a shell the -c payload is already one of the words (quote-preserving rawText),
+	// so the words ARE the script; a strict descriptor keeps no argv that could hide it.
+	if (!(SHELL_COMMAND_WRAPPERS as readonly string[]).includes(basename)) return null;
+	return words.join("\n");
+}
+
+/** The write/edit input shape the owner-paste predicates read. */
+type WriteCtx = {
+	input?: {
+		path?: string;
+		content?: string;
+		edits?: ReadonlyArray<{ newText?: string } | undefined>;
+		basename?: string;
+		args?: ReadonlyArray<{ text?: string; value?: string; rawText?: string }>;
+	};
+};
+
+/** The one message a refused owner-facing block gets, at the owner's ask. */
+const SET_E_REASON = "a paste block is not a script: write the file, send bash /path";
+
 /** The predicate context shape these predicates read. */
 type BashCtx = {
 	input?: {
@@ -235,6 +332,8 @@ export const markdownShellWriteGuardPlugin = {
 	cliDescriptors: {
 		zsh: {},
 		dash: {},
+		// The owner channel: its argument is the block that gets posted.
+		"pc-say": {},
 	},
 	predicates: {
 		/**
@@ -268,6 +367,35 @@ export const markdownShellWriteGuardPlugin = {
 			if (target === null || !TEXT_TARGET.test(target)) return false;
 			return evaluatingBacktickSpans(evaluatingPayload(payload)).length > 0;
 		},
+		/**
+		 * An owner-facing action file turns on -e/-u/-o pipefail. The file IS
+		 * the block he will paste, so a line here is a line in his shell.
+		 */
+		writeCarriesSetEToggle: (args: unknown, ctx: WriteCtx) => {
+			if (args !== true) return false;
+			const input = ctx.input;
+			if (input === undefined) return false;
+			if (!isOwnerSayPath(typeof input.path === "string" ? input.path : "")) return false;
+			const text =
+				typeof input.content === "string"
+					? input.content
+					: (input.edits ?? []).map((edit) => edit?.newText ?? "").join("\n");
+			return carriesSetToggle(text);
+		},
+		/**
+		 * A channel call or a shell's -c payload carries a fenced block that turns
+		 * on -e/-u/-o pipefail and names the channel or the action directory: the
+		 * block is travelling as an argument, so it is refused here too.
+		 */
+		ownerPasteBlockCarriesSetEToggle: (args: unknown, ctx: WriteCtx) => {
+			if (args !== true) return false;
+			const basename = ctx.input?.basename ?? "";
+			const text = ownerFacingText(basename, ctx.input?.args ?? []);
+			if (text === null) return false;
+			if (!FENCE.test(text) || !carriesSetToggle(text)) return false;
+			if (basename === "pc-say") return true;
+			return /(?:^|[\/\s"'=])main-say(?:[\/\s"']|$)/.test(text) || /\bpc-say\b/.test(text);
+		},
 	},
 } as const satisfies Plugin;
 
@@ -285,5 +413,32 @@ export const markdownShellWriteRules = [
 		command: [...SHELL_COMMAND_WRAPPERS],
 		when: { shellDashCFeedsDocument: true },
 		reason: REASON,
+	},
+	// The owner's paste block (2026-12-20): a block he pastes is a program in
+	// HIS shell, and a `set -e` in it closes the window instead of reporting.
+	// The rule shape for write/edit needs a field+pattern pair, so the path is
+	// matched here (the action directory) and the predicate reads the content.
+	{
+		name: "no-set-e-in-owner-action-write",
+		tool: "write",
+		field: "path",
+		pattern: /(?:^|\/)main-say\//,
+		when: { writeCarriesSetEToggle: true },
+		reason: SET_E_REASON,
+	},
+	{
+		name: "no-set-e-in-owner-action-edit",
+		tool: "edit",
+		field: "path",
+		pattern: /(?:^|\/)main-say\//,
+		when: { writeCarriesSetEToggle: true },
+		reason: SET_E_REASON,
+	},
+	{
+		name: "no-set-e-in-owner-paste-block",
+		tool: "bash",
+		command: ["pc-say", ...SHELL_COMMAND_WRAPPERS],
+		when: { ownerPasteBlockCarriesSetEToggle: true },
+		reason: SET_E_REASON,
 	},
 ] as const satisfies readonly Rule[];

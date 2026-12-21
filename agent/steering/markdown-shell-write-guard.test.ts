@@ -77,8 +77,12 @@ describe("markdown-shell-write-guard", () => {
 	});
 	it("allows a double-quoted heredoc delimiter inside bash -c", async () => {
 		await expectAllows(harness, {
+			// cwd is named because the harness default (/tmp/test) makes this machine's
+			// scratch rule fire on any writer binary; what these two cases assert is the
+			// markdown/backtick decision, not where the session sits.
 			command:
 				'bash -c \'cat >> docs/known-issues.md <<"EOF"\n## Day mode\n\n- `id` is a code span here.\nEOF\'',
+			cwd: "/home/pier",
 		});
 	});
 	it("allows a single-quoted document body (a backtick in single quotes is literal)", async () => {
@@ -108,6 +112,7 @@ describe("markdown-shell-write-guard", () => {
 		await expectAllows(harness, {
 			command:
 				"bash -c 'cat >> /data/tmp/run.log <<EOF\n## run\n`id`\nEOF'",
+			cwd: "/home/pier",
 		});
 	});
 
@@ -175,5 +180,94 @@ describe("markdown-shell-write-guard helpers", () => {
 		if (!looksLikeDocument("## Day mode\n\n- **Shortcut:** x")) {
 			throw new Error("document read as a status line");
 		}
+	});
+});
+
+// ---------------------------------------------------------------------------
+// 2026-12-20: the owner's paste block. The action the sibling guard now refuses
+// began `set -euo pipefail`; Pier pasted it into an INTERACTIVE shell, its proof
+// line (grep -c, expected 0 on an unfixed helper) failed, and under set -e that
+// was an exit for his session — the terminal window closed with it. A block is
+// not a script: multi-step work ships as a file plus one command.
+const ACTION_1220 = [
+	"# ===== pc-merge: give the helper the acceptance fix =====",
+	"set -euo pipefail",
+	'H="$HOME/.local/share/pc-merge/pc-host"',
+	'test "$(grep -c "marker" "$H/tools/reconcile.sh")" -ge 1',
+].join("\n");
+
+describe("markdown-shell-write-guard — the owner's paste block", () => {
+	const harness = loadHarness({ config });
+
+	it("blocks an action file written for the owner that turns on -e", async () => {
+		await expectRuleFires(
+			harness,
+			{ write: { path: "/data/tmp/main-say/restart.sh", content: ACTION_1220 } },
+			"no-set-e-in-owner-action-write",
+		);
+	});
+	it("blocks an edit that adds set -u to an action file", async () => {
+		await expectRuleFires(
+			harness,
+			{
+				edit: {
+					path: "/data/tmp/main-say/restart.txt",
+					edits: [{ oldText: "", newText: "set -u\n" }],
+				},
+			},
+			"no-set-e-in-owner-action-edit",
+		);
+	});
+	it("blocks -o pipefail on its own", async () => {
+		await expectRuleFires(
+			harness,
+			{ write: { path: "/data/tmp/main-say/x.sh", content: "set -o pipefail\n" } },
+			"no-set-e-in-owner-action-write",
+		);
+	});
+	it("allows the same text outside the action directory", async () => {
+		await expectAllows(harness, {
+			write: { path: "/data/tmp/pc-merge-notes/restart.sh", content: ACTION_1220 },
+		});
+	});
+	it("allows set +e and a prose mention of the rule", async () => {
+		await expectAllows(harness, {
+			write: {
+				path: "/data/tmp/main-say/readme.md",
+				content: "Never start a block with set -e in his shell.\nset +e\n",
+			},
+		});
+	});
+	it("allows the one-line command that runs the file", async () => {
+		await expectAllows(harness, {
+			command: "bash /data/tmp/main-say/pc-merge-restart.sh",
+			cwd: "/home/pier",
+		});
+	});
+	it("allows a script's own set -e when no fenced block travels", async () => {
+		await expectAllows(harness, {
+			command: "bash -c 'set -euo pipefail; git status'",
+			cwd: "/home/pier",
+		});
+	});
+	it("blocks a pc-say call that carries the fenced block", async () => {
+		await expectRuleFires(
+			harness,
+			{
+				command: "pc-say 'here: ```\nset -euo pipefail\n```\nsee /data/tmp/main-say'",
+				cwd: "/home/pier",
+			},
+			"no-set-e-in-owner-paste-block",
+		);
+	});
+	it("blocks the same block through a bash -c wrapper", async () => {
+		await expectRuleFires(
+			harness,
+			{
+				command: 'bash -c "pc-say \'x: ```\\nset -e\\n```\'"',
+				cwd: "/home/pier",
+			},
+			"no-set-e-in-owner-paste-block",
+		);
 	});
 });
