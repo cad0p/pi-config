@@ -20,8 +20,13 @@
   "peerDependencies": {
     "@earendil-works/p4": "^1.10.0"
   },
-  "devDependencies": {
-    "@earendil-works/p4": "1.10.0"
+  "peerDependenciesMeta": {
+    "@earendil-works/p4": {
+      "optional": true
+    }
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "keywords": [
     "pi-package",
