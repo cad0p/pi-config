@@ -102,9 +102,10 @@ jobs:
           echo "This job publishes nothing: the publish job needs a push to main or a manual run, and the repository variable NPM_TRUST_READY."
 
   publish:
-    # The legs name their package; a skipped job (a PR, or the variable unset)
-    # has no matrix, hence the fallback rather than a literal expression.
-    name: publish ${{ matrix.dir || 'a package' }}
+    # Each leg names its package. A skipped job (a pull request, or the variable
+    # unset) has no matrix, so GitHub prints the expression itself there; that is
+    # the checks list saying "no leg ran", which is exactly true.
+    name: publish ${{ matrix.dir }}
     needs: plan
     # A push to main (or a manual run) is the only road to a publish, and the
     # variable is the claim's switch: it is unset until npm's trusted-publisher
