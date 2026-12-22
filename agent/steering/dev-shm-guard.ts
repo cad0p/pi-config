@@ -9,8 +9,8 @@
  * SIGBUS, taking the whole desktop session with it. /dev/shm is shared
  * with the compositor, browsers and PipeWire: agents never get to fill it.
  *
- * Scratch goes in $TMPDIR (`mktemp -d`; /data/tmp on this host, /tmp
- * elsewhere). Exempt: /dev/shm/tshhome, the isolated Teleport HOME
+ * Scratch goes in $TMPDIR (`mktemp -d`), which each machine points at its
+ * own scratch root. Exempt: /dev/shm/tshhome, the isolated Teleport HOME
  * (a few KB). Reads and cleanup (ls, du, df, cat, rm) stay allowed:
  * only writer binaries are routed. Shell scripts that hardcode
  * /dev/shm internally are not visible here — fix those at the source.
@@ -167,7 +167,7 @@ export const devShmGuardPlugin = {
 };
 
 const REASON =
-	"Do not put scratch in /dev/shm: it is shared with the compositor (Hyprland), browsers and PipeWire, and filling it crashed the desktop on 2026-10-30. Use $TMPDIR instead (`d=$(mktemp -d)`; it is /data/tmp on this host, /tmp elsewhere), and do not override TMPDIR. Reads and cleanup of /dev/shm are allowed; /dev/shm/tshhome is exempt.";
+	"Do not put scratch in /dev/shm: it is shared with the compositor (Hyprland), browsers and PipeWire, and filling it crashed the desktop on 2026-10-30. Use $TMPDIR instead (`d=$(mktemp -d)`; each machine points it at its own scratch root), and do not override TMPDIR. Reads and cleanup of /dev/shm are allowed; /dev/shm/tshhome is exempt.";
 
 export const devShmRules = [
 	{
