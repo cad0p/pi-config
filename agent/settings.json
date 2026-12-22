@@ -60,7 +60,12 @@
         "-index.ts"
       ]
     },
-    "npm:@cad0p/pi-bash-timeout@next",
+    {
+      "source": "../packages/bash-timeout",
+      "extensions": [
+        "+extensions/bash-timeout.ts"
+      ]
+    },
     "npm:@cad0p/pi-tree-navigator@next",
     {
       "source": "npm:@getpipher/vision",
