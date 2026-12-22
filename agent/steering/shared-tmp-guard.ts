@@ -62,6 +62,32 @@ function hitsSharedTmp(text: string): boolean {
 	return false;
 }
 
+/**
+ * A sed/perl substitution expression: s<d>…<d>…<d>, d any non-alphanumeric
+ * delimiter (/ or | mostly), escapes respected. A /tmp token inside one is
+ * TEXT the program mentions, not a path anything writes.
+ *
+ * Why lexical and not the walker: by the time a predicate reads a command the
+ * engine has projected it, so the quoting is gone and a walker sees
+ * `sed s|/tmp/a|/data/tmp/a| f` as a pipe chain (sed, /tmp/a, /data/tmp/a, f).
+ * The expression cannot be found that way; this can.
+ */
+const SUBSTITUTION =
+	/(?<![\w-])s([^\w\s\\])(?:\\.|(?!\1).)*?\1(?:\\.|(?!\1).)*?\1/g;
+
+/**
+ * The command with every substitution expression blanked out.
+ *
+ * 2026-12-22: a sed whose REPLACEMENT text said "Do not put scratch in /tmp
+ * on this machine" was refused, and nothing was being written to /tmp. The
+ * rule reads paths a command writes to; this is the text it carries. An
+ * awk program is still scanned whole (its `print > "/tmp/x"` does write),
+ * which is the conservative reading and the documented shape left.
+ */
+function withoutSubstitutions(command: string): string {
+	return command.replace(SUBSTITUTION, " ");
+}
+
 export const sharedTmpGuardPlugin = {
 	name: "shared-tmp-guard",
 	// Every writer binary is already declared by the /dev/shm guard or another plugin.
@@ -77,7 +103,9 @@ export const sharedTmpGuardPlugin = {
 			if (args !== true) return false;
 			if (machineScratchRoot() === undefined) return false;
 			const cmd = typeof ctx?.input?.command === "string" ? ctx.input.command : "";
-			if (hitsSharedTmp(cmd)) return true;
+			// Paths a command writes to, not text it carries: a substitution
+			// expression is text (see withoutSubstitutions).
+			if (hitsSharedTmp(withoutSubstitutions(cmd))) return true;
 			const tmpdir = ctx?.walkerState?.env?.get?.("TMPDIR");
 			if (typeof tmpdir === "string" && SHARED_TMP_PATH.test(tmpdir)) return true;
 			for (const w of ctx?.input?.envAssignments ?? []) {

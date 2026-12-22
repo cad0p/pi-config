@@ -62,6 +62,35 @@ describe("shared-tmp-guard on a machine that opted in", () => {
 	it("allows mktemp -d under TMPDIR", async () => {
 		await expectAllows(harness, { cwd: "/home/u/repo", command: "d=$(mktemp -d) && cp -a clone \"$d/mut\"" });
 	});
+	it("allows a sed program whose TEXT mentions /tmp (the text is not a target)", async () => {
+		// The exact shape that was wrongly refused on 2026-12-22: the /tmp
+		// token is inside a s|…|…| replacement, nothing is written there.
+		await expectAllows(harness, {
+			cwd: "/home/u/repo",
+			command:
+				"sed -e 's|/engine/dist/durable.js|/engine/dist/NOPE.js|' " +
+				"-e 's|\"Do not put scratch in /tmp on this machine\"|\"x\"|' " +
+				"-e 's|trial-2|trial-3|' trial2.mjs > trial3.mjs",
+		});
+	});
+	it("allows a read-only sed that rewrites /tmp text to /data/tmp", async () => {
+		await expectAllows(harness, { cwd: "/home/u/repo", command: "sed 's|/tmp/a|/data/tmp/a|' notes.txt" });
+	});
+	it("blocks sed -i on a file under /tmp", async () => {
+		await expectBlocks(harness, { cwd: "/home/u/repo", command: "sed -i 's|a|b|' /tmp/x" });
+	});
+	it("blocks sed -i.bak on a file under /var/tmp", async () => {
+		await expectBlocks(harness, { cwd: "/home/u/repo", command: "sed -i.bak -e 's|a|b|' /var/tmp/x" });
+	});
+	it("blocks perl -i on a file under /tmp, whatever its program says", async () => {
+		await expectBlocks(harness, { cwd: "/home/u/repo", command: "perl -i -pe 's|/tmp/a|/data/tmp/a|' /tmp/x" });
+	});
+	it("blocks an awk program that redirects its output into /tmp", async () => {
+		await expectBlocks(harness, { cwd: "/home/u/repo", command: "awk '{print > \"/tmp/x\"}' data" });
+	});
+	it("allows an awk program that only reads /tmp text", async () => {
+		await expectAllows(harness, { cwd: "/home/u/repo", command: "awk '/\/tmp/{print}' data" });
+	});
 	it("does not match /tmpfoo or /var/tmpx", async () => {
 		await expectAllows(harness, { cwd: "/home/u/repo", command: "cp a /tmpfoo/b && cp a /var/tmpx/b" });
 	});
