@@ -65,7 +65,7 @@
  */
 import type { Rule } from "@cad0p/pi-steering";
 
-import { readdirSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, statSync, type Dirent, type Stats } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { definePredicate, unwrapBooleanLeafArg } from "@cad0p/pi-steering";
@@ -232,12 +232,30 @@ export const ABSOLUTE_CACHE_ROOTS: readonly string[] = [
 	"/data/docker-rootless",
 ];
 
-/** A path with its quotes off and its repeated separators folded. */
+/**
+ * A path with its quotes off, its repeated separators folded, its trailing
+ * separator dropped and its '.'/'..' segments resolved. Lexical on purpose:
+ * following the filesystem would traverse a symlink this guard must refuse, and
+ * '~/.cache/pc/x/../pc-tenant' has to name pc-tenant before anything is decided.
+ */
 function cleanPath(path: string): string {
-	return path
+	const trimmed = path
 		.trim()
 		.replace(/^["']|["']$/g, "")
 		.replace(/\/{2,}/g, "/");
+	const absolute = trimmed.startsWith("/");
+	const out: string[] = [];
+	for (const segment of trimmed.split("/")) {
+		if (segment === "" || segment === ".") continue;
+		if (segment === "..") {
+			if (out.length > 0 && out[out.length - 1] !== "..") out.pop();
+			else if (!absolute) out.push("..");
+			continue;
+		}
+		out.push(segment);
+	}
+	const joined = (absolute ? "/" : "") + out.join("/");
+	return joined === "" ? "." : joined;
 }
 
 /** Is `rel` the root itself, inside it, or — for a '*' root — under it? */
@@ -246,9 +264,11 @@ export function underRoot(rel: string, root: string): boolean {
 	return rel === root || rel.startsWith(root + "/");
 }
 
-/** The part of a path before its first glob character. */
+/** The part of a path before its first glob character, or before a brace. A
+ * brace expands to alternatives the guard cannot enumerate, so it is treated as
+ * a selector and not as a literal name. */
 export function beforeGlob(path: string): string {
-	const i = path.search(/[*?\[]/);
+	const i = path.search(/[*?[{]/);
 	return i < 0 ? path : path.slice(0, i);
 }
 
@@ -288,22 +308,85 @@ export function homeRelative(path: string, home: string): string | null {
  */
 export const PC_CACHE_PARENT = ".cache/pc";
 
-/** The signature pc-host's pc-cache leg reads, in its own three shapes, or null. */
+/** A signing key, or the directory a key pair lives in, under a child of the container. */
+const KEY_FILE = /\.key$/;
+const KEY_NAME = /^byoh-dev-key/;
+const KEY_DIR = /^(byoh-uefi|hosted-uefi)$/;
+
+/** How deep the key probe walks. The keys sit one level down (byoh-uefi/db.key)
+ * or in a sibling repo's tree (pc-tenant-prebuilt/byoh-uefi/*.key); the bound
+ * keeps a refusal cheap and a walk over a huge cache finished. */
+const KEY_DEPTH = 3;
+
+/** The errno code a failed filesystem call carries, or "" when it carries none. */
+function codeOf(error: unknown): string {
+	const code = (error as { code?: unknown } | null)?.code;
+	return typeof code === "string" ? code : "";
+}
+
+/**
+ * The signing material under `dir`, named from `dir`, or null.
+ *
+ * A lost key cannot be rebuilt, so this is a SECOND family of evidence and it
+ * wins whatever else a child carries: ~/.cache/pc/pc-tenant holds byoh-dev-key*
+ * and byoh-uefi/*.key, pc-tenant-prebuilt holds byoh-uefi/*.key, and a wipe of
+ * either is not recoverable by a rebuild. A symlink or an unreadable entry is
+ * EVIDENCE and not "nothing": this probe may only answer "no" for a path that
+ * does not exist.
+ */
+export type PcKeyScan = { material: string } | { unreadable: string } | null;
+
+export function pcKeyScan(dir: string, depth: number = KEY_DEPTH): PcKeyScan {
+	let entries: Dirent[];
+	try {
+		entries = readdirSync(dir, { withFileTypes: true });
+	} catch (error) {
+		if (codeOf(error) === "ENOENT") return null;
+		return { unreadable: codeOf(error) || "an error" };
+	}
+	for (const entry of entries) {
+		const path = join(dir, entry.name);
+		if (KEY_NAME.test(entry.name) || KEY_FILE.test(entry.name)) return { material: entry.name };
+		if (entry.isSymbolicLink()) return { material: entry.name + " (a symlink)" };
+		if (!entry.isDirectory()) continue;
+		if (KEY_DIR.test(entry.name)) return { material: entry.name + "/" };
+		if (depth <= 1) continue;
+		const inner = pcKeyScan(path, depth - 1);
+		if (inner === null) continue;
+		if ("unreadable" in inner) return { unreadable: entry.name + "/ (" + inner.unreadable + ")" };
+		return { material: entry.name + "/" + inner.material };
+	}
+	return null;
+}
+
+/** The signing material under `dir` as a path from it, or null (see pcKeyScan). */
+export function pcKeyMaterial(dir: string, depth: number = KEY_DEPTH): string | null {
+	const scan = pcKeyScan(dir, depth);
+	return scan !== null && "material" in scan ? scan.material : null;
+}
+
+/**
+ * The build-cache signature pc-host's own pc-cache leg reads — `pins/` holding a
+ * pins-*.env, `image-cache/`, `executor-stage/` — or null. Throws on a filesystem
+ * error that is not "does not exist", because the caller must not read it as
+ * "proves nothing" (pcCacheChildVerdict).
+ */
 export function pcArtifactCacheSignature(dir: string): string | null {
 	const isDir = (name: string): boolean => {
 		try {
 			return statSync(join(dir, name)).isDirectory();
-		} catch {
-			return false;
+		} catch (error) {
+			if (codeOf(error) === "ENOENT") return false;
+			throw error;
 		}
 	};
 	if (isDir("pins")) {
 		try {
-			if (readdirSync(join(dir, "pins")).some((file) => /^pins-.*.env$/.test(file))) {
+			if (readdirSync(join(dir, "pins")).some((file) => /^pins-.*\.env$/.test(file))) {
 				return "pins";
 			}
-		} catch {
-			// an unreadable pins/ proves nothing, which is the leg's own answer
+		} catch (error) {
+			if (codeOf(error) !== "ENOENT") throw error;
 		}
 	}
 	if (isDir("image-cache")) return "image-cache";
@@ -311,33 +394,70 @@ export function pcArtifactCacheSignature(dir: string): string | null {
 	return null;
 }
 
-/** Does a child of `parent` whose name starts with `prefix` carry a signature? */
-function anySignedChild(parent: string, prefix: string): boolean {
+/**
+ * Why a child of the container is protected, or null when it proves nothing.
+ *
+ * Fail closed (owner, 2026-12-22): ONLY "does not exist" proves nothing. A
+ * symlink — even one pointing at a proven child — an unreadable directory and
+ * any other error are a refusal, because a target the guard cannot inspect is a
+ * target it cannot clear.
+ */
+export function pcCacheChildVerdict(dir: string): string | null {
+	let st: Stats;
+	try {
+		st = lstatSync(dir);
+	} catch (error) {
+		if (codeOf(error) === "ENOENT") return null;
+		return "cannot be read (" + (codeOf(error) || "an error") + ")";
+	}
+	if (st.isSymbolicLink()) return "is a symlink";
+	if (!st.isDirectory()) return "is a file";
+	const scan = pcKeyScan(dir);
+	if (scan !== null && "unreadable" in scan) return "cannot be read (" + scan.unreadable + ")";
+	if (scan !== null) return "holds signing material: " + scan.material;
+	try {
+		const signature = pcArtifactCacheSignature(dir);
+		if (signature !== null) return "carries the " + signature + "/ cache signature";
+	} catch (error) {
+		return "cannot be read (" + (codeOf(error) || "an error") + ")";
+	}
+	return null;
+}
+
+/** Does any child of `parent` whose name starts with `prefix` prove something?
+ * An unreadable container is a refusal; only its absence is a "no". */
+function anyProvenChild(parent: string, prefix: string): boolean {
 	try {
 		for (const entry of readdirSync(parent)) {
 			if (!entry.startsWith(prefix)) continue;
-			if (pcArtifactCacheSignature(join(parent, entry)) !== null) return true;
+			if (pcCacheChildVerdict(join(parent, entry)) !== null) return true;
 		}
-	} catch {
-		// no container, no caches in it
+	} catch (error) {
+		return codeOf(error) !== "ENOENT";
 	}
 	return false;
 }
 
+/** A child name that could name more than one child: a glob, or a brace. */
+const SELECTS_CHILDREN = /[*?[{]/;
+
 /**
- * Is a home-relative path under ~/.cache/pc a pc artifact cache, or could it
- * reach one? The container itself and a glob that selects children answer "yes"
- * while ANY child carries the signature: a wipe of the container takes every
- * proven cache with it.
+ * Is a home-relative path under ~/.cache/pc a proven child, or could it reach
+ * one? The container itself, a glob or brace over its children (`*`, `ins-*`,
+ * `{a,pc-tenant}`) and a path through a `..` answer "yes" while ANY child is
+ * proven: a wipe takes every proven child with it. Otherwise the child decides,
+ * and only a child that does not exist is left alone.
  */
 export function isPcCacheChildProtected(rel: string, home: string): boolean {
+	// Resolved here too, so a caller that hands the raw text gets the same answer:
+	// 'x/../pc-tenant' names the child, and deciding on 'x' would be a miss.
+	rel = cleanPath(rel);
 	if (!underRoot(rel, PC_CACHE_PARENT)) return false;
 	const parent = join(home, PC_CACHE_PARENT);
 	const rest = rel === PC_CACHE_PARENT ? "" : rel.slice(PC_CACHE_PARENT.length + 1);
 	const child = rest.split("/")[0] ?? "";
-	if (child === "" || child === "*") return anySignedChild(parent, "");
-	if (/[*?[]/.test(child)) return anySignedChild(parent, beforeGlob(child));
-	return pcArtifactCacheSignature(join(parent, child)) !== null;
+	if (child === "" || SELECTS_CHILDREN.test(child)) return anyProvenChild(parent, beforeGlob(child));
+	return pcCacheChildVerdict(join(parent, child)) !== null;
 }
 
 /**
@@ -411,21 +531,31 @@ export function findDeletes(words: readonly string[]): boolean {
  * The protected roots this ref would remove: a recursive rm naming one (or a
  * glob selecting one), or a find that deletes under one. Empty: nothing.
  */
+/**
+ * A removal target as the guard decides it. `~`, $HOME and absolute forms are
+ * read as written; a RELATIVE one is joined onto the cwd the shell is in, so
+ * `cd ~/.cache/pc && rm -rf pc-tenant` names a child of the container and not a
+ * name under home.
+ */
+function removalTarget(path: string, cwd: string): string {
+	const p = path.trim();
+	if (p.startsWith("/") || p.startsWith("~") || p.startsWith("$HOME") || p.startsWith("${HOME}")) return p;
+	return cwd === "" ? p : join(cwd, p);
+}
+
 export function protectedRemovalPaths(
 	ref: string,
 	words: readonly string[],
 	home: string,
+	cwd: string = home,
 ): string[] {
+	const fires = (p: string): boolean => isProtectedCachePath(removalTarget(p, cwd), home);
 	const targets = words.filter((w) => !w.startsWith("-"));
 	if (ref === "rm") {
-		return isRecursiveRm(words)
-			? targets.filter((p) => isProtectedCachePath(p, home))
-			: [];
+		return isRecursiveRm(words) ? targets.filter(fires) : [];
 	}
 	if (ref === "find") {
-		return findDeletes(words)
-			? targets.filter((p) => isProtectedCachePath(p, home))
-			: [];
+		return findDeletes(words) ? targets.filter(fires) : [];
 	}
 	return [];
 }
@@ -460,8 +590,17 @@ export const deletesBuildCacheRootPredicate = definePredicate<BooleanLeafArgs>(
 		if (ctx.input?.tool !== "bash") return false;
 		if (ownerOverride(ctx as CacheCtx)) return false;
 		const ref = (ctx as CacheCtx).input?.basename ?? "";
-		const fires =
-			protectedRemovalPaths(ref, argWords(ctx), homedir()).length > 0;
+		// The cwd the shell is in at THIS ref (the walker tracks `cd`): a relative
+		// removal after `cd ~/.cache/pc` names a child of the container.
+		const walked = (ctx as { walkerState?: { cwd?: unknown } }).walkerState?.cwd;
+		const session = (ctx as { cwd?: unknown }).cwd;
+		const cwd =
+			typeof walked === "string" && walked !== "unknown" && walked !== ""
+				? walked
+				: typeof session === "string" && session !== ""
+					? session
+					: homedir();
+		const fires = protectedRemovalPaths(ref, argWords(ctx), homedir(), cwd).length > 0;
 		return fires === expected;
 	},
 );
@@ -492,7 +631,7 @@ const GO_CLEAN_REASON =
 	FREE_ELSEWHERE;
 
 const ROOT_REASON =
-	"That path is a build cache, not scratch: ~/.cache/go-build and ~/go/pkg/mod (Go), a child of ~/.cache/pc that proves it is a pc artifact cache (its pins/, its image-cache/ or pc-host's executor-stage/ — the signature pc-host's own pc-cache leg reads) and ~/.local/share/pc/releases* (release cuts; ~/.cache/piercloud is the same roots on a machine that built before 2026-12-14, with byoh-dev-key in it), .local/cut-cache* (cut scratch), ~/.local/state/pc-ci/vulndb (the generation a gate reads, tools/vulndb-fetch.sh), and the docker/podman storage roots (~/.local/share/docker, ~/.local/share/containers, /var/lib/docker, /var/lib/containers, /data/docker-rootless). Removing one means the next build recreates it from nothing. A directory under ~/.cache/pc that carries none of that signature is not a cache — a one-off image output is deleted freely. " +
+	"That path is a build cache, not scratch: ~/.cache/go-build and ~/go/pkg/mod (Go), a child of ~/.cache/pc that proves it is a pc artifact cache (its pins/, its image-cache/ or pc-host's executor-stage/ — the signature pc-host's own pc-cache leg reads) and ~/.local/share/pc/releases* (release cuts; ~/.cache/piercloud is the same roots on a machine that built before 2026-12-14, with byoh-dev-key in it), .local/cut-cache* (cut scratch), ~/.local/state/pc-ci/vulndb (the generation a gate reads, tools/vulndb-fetch.sh), and the docker/podman storage roots (~/.local/share/docker, ~/.local/share/containers, /var/lib/docker, /var/lib/containers, /data/docker-rootless). Removing one means the next build recreates it from nothing. A child of ~/.cache/pc is protected when it proves it is a pc artifact cache (that signature) OR when it holds SIGNING MATERIAL — byoh-dev-key*, a byoh-uefi/ or hosted-uefi/ directory, any *.key — because no build can rebuild a key; a child that cannot be read, or is a symlink, is refused rather than assumed harmless. A directory under the container that proves neither is not a cache: a one-off image output is deleted freely. " +
 	FREE_ELSEWHERE;
 
 export const cacheKeepGuardRules = [

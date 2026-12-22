@@ -9,7 +9,7 @@
 // pc-gocache-trim had emptied ~/.cache/go-build to 1 KiB and it re-filled
 // 240 MB in 30 min.
 import { after, describe, it } from "node:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { expectAllows, expectBlocks, loadHarness } from "@cad0p/pi-steering/testing";
@@ -24,6 +24,8 @@ import {
 	isProtectedCachePath,
 	isRecursiveRm,
 	pcArtifactCacheSignature,
+	pcCacheChildVerdict,
+	pcKeyMaterial,
 	protectedImageOperands,
 	protectedRemovalPaths,
 } from "./cache-keep-guard.ts";
@@ -387,7 +389,29 @@ describe("the pc cache container proves itself", () => {
 	mkdirSync(join(cache, "img", "image-cache"), { recursive: true });
 	mkdirSync(join(cache, "stage", "executor-stage", "run-1"), { recursive: true });
 	mkdirSync(join(cache, "empty-pins", "pins"), { recursive: true });
-	after(() => rmSync(home, { recursive: true, force: true }));
+	// A pins-*.env needs its dot: this name is not a signature.
+	mkdirSync(join(cache, "pinsnodot", "pins"), { recursive: true });
+	writeFileSync(join(cache, "pinsnodot", "pins", "pins-0042env"), "x\n");
+	// Keys: the second family of evidence, and the one nothing can rebuild.
+	mkdirSync(join(cache, "only-keys", "byoh-uefi"), { recursive: true });
+	writeFileSync(join(cache, "only-keys", "byoh-uefi", "db.key"), "k\n");
+	mkdirSync(join(cache, "hosted", "hosted-uefi"), { recursive: true });
+	writeFileSync(join(cache, "hosted", "hosted-uefi", "KEK.key"), "k\n");
+	mkdirSync(join(cache, "devkey"), { recursive: true });
+	writeFileSync(join(cache, "devkey", "byoh-dev-key.minted-aside-20261216T1749Z"), "k\n");
+	mkdirSync(join(cache, "topkey"), { recursive: true });
+	writeFileSync(join(cache, "topkey", "leaf.key"), "k\n");
+	mkdirSync(join(cache, "pc-tenant", "byoh-uefi"), { recursive: true });
+	writeFileSync(join(cache, "pc-tenant", "byoh-uefi", "db.key"), "k\n");
+	// Fail closed: unreadable, and symlinks in both shapes.
+	mkdirSync(join(cache, "unreadable"), { recursive: true });
+	chmodSync(join(cache, "unreadable"), 0o000);
+	symlinkSync(join(cache, "ins-0042"), join(cache, "link-to-signed"));
+	symlinkSync(join(home, "nowhere"), join(cache, "link-dangling"));
+	after(() => {
+		chmodSync(join(cache, "unreadable"), 0o700);
+		rmSync(home, { recursive: true, force: true });
+	});
 
 	it("reads the three shapes the reaper reads, and nothing else", () => {
 		eq(pcArtifactCacheSignature(join(cache, "ins-0042")), "pins");
@@ -420,6 +444,49 @@ describe("the pc cache container proves itself", () => {
 		// A glob whose literal prefix reaches only signature-less children.
 		eq(isPcCacheChildProtected(".cache/pc/cut01*", home), false);
 	});
+	it("a child that holds signing material is protected whatever else it carries", () => {
+		for (const [rel, why] of [
+			[".cache/pc/only-keys", "byoh-uefi/"],
+			[".cache/pc/hosted", "hosted-uefi/"],
+			[".cache/pc/devkey", "byoh-dev-key.minted-aside-20261216T1749Z"],
+			[".cache/pc/topkey", "leaf.key"],
+		] as const) {
+			eq(isPcCacheChildProtected(rel, home), true);
+			eq((pcCacheChildVerdict(join(home, rel)) ?? "").includes(why), true);
+		}
+		eq(pcKeyMaterial(join(cache, "only-keys")), "byoh-uefi/");
+		eq(pcKeyMaterial(join(cache, "cut0179-img")), null);
+	});
+	it("fail closed: a symlink or an unreadable child is refused, never assumed harmless", () => {
+		eq(pcCacheChildVerdict(join(cache, "link-to-signed")), "is a symlink");
+		eq(pcCacheChildVerdict(join(cache, "link-dangling")), "is a symlink");
+		eq(isPcCacheChildProtected(".cache/pc/link-to-signed", home), true);
+		eq(isPcCacheChildProtected(".cache/pc/link-dangling", home), true);
+		eq(pcCacheChildVerdict(join(cache, "unreadable")), "cannot be read (EACCES)");
+		eq(isPcCacheChildProtected(".cache/pc/unreadable", home), true);
+		// Only "does not exist" proves nothing.
+		eq(pcCacheChildVerdict(join(cache, "not-there")), null);
+		eq(isPcCacheChildProtected(".cache/pc/not-there", home), false);
+	});
+	it("a pins file needs its dot, and a directory without a key proves nothing", () => {
+		eq(pcArtifactCacheSignature(join(cache, "pinsnodot")), null);
+		eq(isPcCacheChildProtected(".cache/pc/pinsnodot", home), false);
+	});
+	it("the path forms a shell can write name the same child", () => {
+		for (const rel of [
+			".cache/pc/pc-tenant",
+			".cache/pc/pc-tenant/",
+			".cache/pc//pc-tenant",
+			".cache/pc/x/../pc-tenant",
+			".cache/pc/{a,pc-tenant}",
+		]) {
+			eq(isPcCacheChildProtected(rel, home), true);
+		}
+		// The absolute spelling is the same child, read through the home-relative door.
+		eq(isProtectedCachePath(`${home}/.cache/pc/pc-tenant`, home), true);
+		// Resolved before deciding: the same path through a root is still the root.
+		eq(isProtectedCachePath("~/.cache/pc/../go-build", home), true);
+	});
 });
 
 /**
@@ -444,6 +511,23 @@ describe("the pc cache rule on the home it reads", () => {
 			);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+	it("blocks a relative removal after a cd into the container", async () => {
+		await expectBlocks(harness, { command: "cd ~/.cache/pc && rm -rf pc-tenant" }, { rule: ROOT });
+	});
+	it("blocks a child whose only evidence is a signing key", async () => {
+		const dir = join(HOME, PC_CACHE_PARENT, "cache-keep-guard-keys", "byoh-uefi");
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(join(dir, "db.key"), "k\n");
+		try {
+			await expectBlocks(
+				harness,
+				{ command: `rm -rf ${HOME}/.cache/pc/cache-keep-guard-keys` },
+				{ rule: ROOT },
+			);
+		} finally {
+			rmSync(join(HOME, PC_CACHE_PARENT, "cache-keep-guard-keys"), { recursive: true, force: true });
 		}
 	});
 });
