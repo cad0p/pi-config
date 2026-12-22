@@ -88,6 +88,46 @@ function withoutSubstitutions(command: string): string {
 	return command.replace(SUBSTITUTION, " ");
 }
 
+/**
+ * The flags of a command whose VALUE is a message a person reads: text, not a
+ * path anything writes. Per command, because the same flag means a path
+ * elsewhere.
+ */
+const MESSAGE_FLAGS = new Map<string, ReadonlySet<string>>([
+	["git", new Set(["-m", "--message"])],
+	["gh", new Set(["--title", "-t", "--body", "-b"])],
+]);
+
+/** Shell separators that end one command and start another. */
+const SEGMENT_SEPARATOR = /(&&|\|\||;)/;
+
+/**
+ * The command with every message value blanked out.
+ *
+ * 2026-12-22: `git commit -m 'do not use /tmp here'` was refused — git is a
+ * writer, and the message is text. The value runs to the end of its own
+ * command (the next `&&`, `||` or `;`), because by the time a predicate sees
+ * the command the quoting is gone and the words cannot be told apart: that is
+ * also why a real write later on the same line is still seen — it is another
+ * command, and it is scanned as one.
+ */
+function withoutMessageText(command: string): string {
+	return command
+		.split(SEGMENT_SEPARATOR)
+		.map((segment, index) => {
+			// Odd indexes are the separators themselves.
+			if (index % 2 === 1) return segment;
+			const words = segment.trim().split(/\s+/);
+			const name = words[0] ?? "";
+			const flags = MESSAGE_FLAGS.get(name);
+			if (flags === undefined) return segment;
+			const at = words.findIndex((word) => flags.has(word));
+			if (at < 0) return segment;
+			return ` ${words.slice(0, at + 1).join(" ")} `;
+		})
+		.join("");
+}
+
 export const sharedTmpGuardPlugin = {
 	name: "shared-tmp-guard",
 	// Every writer binary is already declared by the /dev/shm guard or another plugin.
@@ -105,7 +145,7 @@ export const sharedTmpGuardPlugin = {
 			const cmd = typeof ctx?.input?.command === "string" ? ctx.input.command : "";
 			// Paths a command writes to, not text it carries: a substitution
 			// expression is text (see withoutSubstitutions).
-			if (hitsSharedTmp(withoutSubstitutions(cmd))) return true;
+			if (hitsSharedTmp(withoutMessageText(withoutSubstitutions(cmd)))) return true;
 			const tmpdir = ctx?.walkerState?.env?.get?.("TMPDIR");
 			if (typeof tmpdir === "string" && SHARED_TMP_PATH.test(tmpdir)) return true;
 			for (const w of ctx?.input?.envAssignments ?? []) {
