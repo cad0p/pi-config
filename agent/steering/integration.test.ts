@@ -39,7 +39,7 @@ import {
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, before, describe, it } from "node:test";
+import { afterEach, before, describe, it, type TestContext } from "node:test";
 import { loadSteeringConfig } from "@cad0p/pi-steering";
 import {
 	createRecordingHost,
@@ -151,6 +151,33 @@ const REAL_VAULT_MISSING = `no real Goldmine vault at ${REAL_GOLDMINE} on this m
 /** `it`, skipped with REAL_VAULT_MISSING when this machine has no real vault. */
 function realPathIt(name: string, fn: () => Promise<void>): void {
 	it(name, { skip: existsSync(REAL_GOLDMINE) ? false : REAL_VAULT_MISSING }, fn);
+}
+
+/**
+ * The piercloud steering set is NOT on every machine, and a public CI runner
+ * is the machine it is never on.
+ *
+ * index.ts composes it from a SIBLING checkout — the public rules through the
+ * clone's `compose.ts`, the private ones (merge-guard, the brief gates) from
+ * pc-host's `.pi/steering/plugins` — and adds none of it where those clones are
+ * absent: "absent primaries are a FACT, not a fault". The three cases below
+ * state what that set does, so they cannot hold without it.
+ *
+ * Detected from the LOADED config, not from a path (a path check would drift
+ * from index.ts's resolvePrimary and silently stop testing the owner's
+ * machine): `merge-guard` is the private set's own plugin, and index.ts
+ * composes the private half with `privateRequired` whenever its clone is there
+ * — a clone that is present but broken makes the LOAD throw, which fails this
+ * suite loudly. So "no merge-guard in the roster" means the set is absent.
+ */
+const PC_SET_MISSING =
+	"the piercloud steering set is not composed on this machine: no pc-tenant/pc-host clone beside the checkout, so neither the public rules nor the private set (merge-guard, the brief gates) exist. This case states what they do and runs where they are — the owner's layout — on every 'pnpm test'";
+
+/** Mark the case skipped, with PC_SET_MISSING, when the set is absent. */
+function skipWithoutPcSet(t: TestContext): boolean {
+	if ((config.plugins ?? []).some((p) => p.name === "merge-guard")) return false;
+	t.skip(PC_SET_MISSING);
+	return true;
 }
 
 /** Fixture dirs created per test, cleaned up after. */
@@ -301,7 +328,8 @@ async function evaluateBash(
 }
 
 describe("global config — shape", () => {
-	it("declares git + rm + napkin + github + agent-dir + agent-config-guard + dev-shm-guard + shared-tmp-guard + ref-write-guard + git-identity-guard + merge-guard + primary-checkout-guard + worktree-guard + brief-gate + brief-location + rm-relative-guard + tsh-guard + critical-path-label-guard + secret-file-read-guard + bw-cli-guard + reconcile-accept-guard + pnpm-lockfile-guard + prelaunch-compat + probe-scope-guard + commit-hook-guard + frontmatter-limit-guard + unit-name-guard + unit-disposable-guard + synthetic-load-guard + test-suite-guard + queue-land-nudge + vision-review plugins (opt-in since the monorepo split)", () => {
+	it("declares git + rm + napkin + github + agent-dir + agent-config-guard + dev-shm-guard + shared-tmp-guard + ref-write-guard + git-identity-guard + merge-guard + primary-checkout-guard + worktree-guard + brief-gate + brief-location + rm-relative-guard + tsh-guard + critical-path-label-guard + secret-file-read-guard + bw-cli-guard + reconcile-accept-guard + pnpm-lockfile-guard + prelaunch-compat + probe-scope-guard + commit-hook-guard + frontmatter-limit-guard + unit-name-guard + unit-disposable-guard + synthetic-load-guard + test-suite-guard + queue-land-nudge + vision-review plugins (opt-in since the monorepo split)", (t) => {
+		if (skipWithoutPcSet(t)) return;
 		// Since the pi-steering monorepo split (2026-08-10) DEFAULT_PLUGINS
 		// is empty: plugins are opt-in and MUST be declared here. Since
 		// #72 (0.2.0-20260825.0) DEFAULT_RULES is gone too — rm
@@ -417,7 +445,8 @@ describe("global config — shape", () => {
 		]);
 	});
 
-	it("merge guard is a user rule, so it precedes every plugin rule (first-match-wins)", () => {
+	it("merge guard is a user rule, so it precedes every plugin rule (first-match-wins)", (t) => {
+		if (skipWithoutPcSet(t)) return;
 		// The design's "one rule, one message": `gh pr merge` must show the
 		// merge-guard message, not a per-subcommand plugin policy. User
 		// rules evaluate before plugin-shipped rules (pi-steering runtime
@@ -933,7 +962,8 @@ describe("global config — github rules (issue-link + vault body-file policy)",
 		assert.equal(rule, "pr-merge-needs-closing-keywords");
 	});
 
-	it("with the merge guard live, every pr merge shows the merge-guard message", async () => {
+	it("with the merge guard live, every pr merge shows the merge-guard message", async (t) => {
+		if (skipWithoutPcSet(t)) return;
 		const { block, rule } = await evaluateBash(
 			makeFixtureDir(),
 			`gh pr merge --squash --subject "feat: x (closes #12)" --body "Closes #12"`,
