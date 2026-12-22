@@ -99,6 +99,12 @@
       "extensions": [
         "+extensions/system-prompt.ts"
       ]
+    },
+    {
+      "source": "../packages/classification-guideline",
+      "extensions": [
+        "+extensions/classification-guideline.ts"
+      ]
     }
   ],
   "theme": "light/dark",
