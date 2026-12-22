@@ -18,8 +18,9 @@ name: npm publish
 #    manual run) AND only while a repository variable exists that is unset today.
 # 3. Nothing publishes before npm's trusted-publisher claim names this repository
 #    and THIS file (scripts/npm-trust-claims.sh, #134). Until then the variable
-#    is unset; if it were set early, the gate step in the publish job refuses by
-#    name, because the pinned pair would not know package-dir yet.
+#    is unset; and if it were set with a pin that cannot do per-package tags, the
+#    gate step in the publish job refuses by name instead of publishing the wrong
+#    manifest.
 on:
   pull_request:
   push:
@@ -50,6 +51,15 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      # The release scripts' own tests: a fake npm on PATH, no network, no
+      # registry and no credential (scripts/test/fake-npm). They exist because
+      # scripts/npm-trust-claims.sh answers "is the claim already there" with
+      # node programs embedded in bash, and its first version handed those
+      # programs names that did not exist: every package died with "json:
+      # unbound variable" after printing a plan that looked right.
+      - name: The release scripts' tests
+        run: node --test scripts/test/*.test.mjs
 
       - id: plan
         name: The change set
@@ -138,13 +148,13 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          PAIR_REF: b57af46335825afcbf8173a9fa0a32dbee8d1a01
+          PAIR_REF: b64a0102a6bcbe733966813eb2b0b1ac00a8d1b3
         run: |
           set -euo pipefail
           for action in release npm-publish; do
             body=$(gh api "repos/cad0p/semver-calver-release/contents/$action/action.yml?ref=$PAIR_REF" -H "Accept: application/vnd.github.raw" || true)
             if ! printf '%s' "$body" | grep -q '^  package-dir:'; then
-              echo "::error::the pinned release pair ($PAIR_REF) has no package-dir input on $action: merge cad0p/semver-calver-release#175, then bump the pin in .github/workflows/npm-publish.yml to that commit (or the v1.x release carrying it) and re-run. Nothing is published."
+              echo "::error::the pinned release pair ($PAIR_REF) has no package-dir input on $action: this pin predates per-package tags. Pin a commit at or after b64a0102a6bcbe733966813eb2b0b1ac00a8d1b3 (tag v1.2.7-20261222.0, cad0p/semver-calver-release#175) in .github/workflows/npm-publish.yml and re-run. Nothing is published."
               exit 1
             fi
           done
@@ -152,7 +162,7 @@ jobs:
 
       - name: Release ${{ matrix.name }}
         id: release
-        uses: cad0p/semver-calver-release/release@b57af46335825afcbf8173a9fa0a32dbee8d1a01 # v1.2.7
+        uses: cad0p/semver-calver-release/release@b64a0102a6bcbe733966813eb2b0b1ac00a8d1b3 # v1.2.7-20261222.0
         with:
           package-dir: ${{ matrix.dir }}
           tag-template: ${{ matrix.key }}@{version}
@@ -164,7 +174,7 @@ jobs:
 
       - name: Publish ${{ matrix.name }} to npm
         if: steps.release.outputs.has_changes == 'true'
-        uses: cad0p/semver-calver-release/npm-publish@b57af46335825afcbf8173a9fa0a32dbee8d1a01 # v1.2.7
+        uses: cad0p/semver-calver-release/npm-publish@b64a0102a6bcbe733966813eb2b0b1ac00a8d1b3 # v1.2.7-20261222.0
         with:
           tag: ${{ matrix.key }}@${{ steps.release.outputs.version }}
           package-dir: ${{ matrix.dir }}
