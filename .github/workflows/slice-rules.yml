@@ -1,0 +1,35 @@
+name: slice rules
+
+# The ten modules whose rules ship to every piercloud slice: the file may not name a
+# laptop path, host or name (reasons AND comments -- pc-tenant's bundle builder refuses
+# to release a byte that names his machine, so the edit is where this is caught), and a
+# rule the list names must still be in its module.
+#
+# Its own workflow, not a step of the suite job: the suite loads the whole global config
+# and reports about the engine, so a slice-rule edit was judged by a job that says
+# something else and a green check on the rules was one line inside a red result. Same
+# shape as agent/checks/codemode-budget and agent/checks/delivered-extensions: checkout,
+# node, one offline script, nothing installed. See agent/checks/slice-rules/check.mjs and
+# issue #162.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # The script imports node builtins only (node:fs, node:path, node:url), so there is
+      # no install step here and there cannot be a second engine to keep in step.
+      - name: A slice rule's file names no laptop, and the list cannot rot
+        run: node agent/checks/slice-rules/check.mjs
