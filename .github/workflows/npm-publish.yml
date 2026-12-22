@@ -52,6 +52,15 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # The release scripts' own tests: a fake npm on PATH, no network, no
+      # registry and no credential (scripts/test/fake-npm). They exist because
+      # scripts/npm-trust-claims.sh answers "is the claim already there" with
+      # node programs embedded in bash, and its first version handed those
+      # programs names that did not exist: every package died with "json:
+      # unbound variable" after printing a plan that looked right.
+      - name: The release scripts' tests
+        run: node --test scripts/test/*.test.mjs
+
       - id: plan
         name: The change set
         shell: bash

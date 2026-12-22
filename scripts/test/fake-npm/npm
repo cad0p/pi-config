@@ -1,0 +1,115 @@
+#!/usr/bin/env node
+// A fake npm, for the release scripts' own tests: it answers the four commands
+// npm-trust-claims.sh and npm-first-release.sh use, records every call, and
+// changes only a JSON state file. Nothing here touches the registry, a
+// credential or a package.
+//
+// State file ($FAKE_NPM_STATE), created by the test:
+//   {
+//     "published": { "<name>": { "version": "1.2.3", "gitHead": "..." } },
+//     "claims":    { "<name>": ["<owner/repo>/<workflow>", ...] },
+//     "refuseClaim": ["<name>", ...],      // trust github answers a refusal
+//     "failPublish": ["<name>", ...]       // publish answers 403
+//   }
+// Every invocation is appended to $FAKE_NPM_LOG, one line of argv.
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const STATE = process.env.FAKE_NPM_STATE;
+if (!STATE) {
+  process.stderr.write("fake npm: FAKE_NPM_STATE is not set\n");
+  process.exit(2);
+}
+const argv = process.argv.slice(2);
+const load = () => JSON.parse(readFileSync(STATE, "utf8"));
+const save = (state) => writeFileSync(STATE, JSON.stringify(state, null, 2) + "\n");
+const die = (message, code = 1) => {
+  process.stderr.write(message + "\n");
+  process.exit(code);
+};
+if (process.env.FAKE_NPM_LOG) writeFileSync(process.env.FAKE_NPM_LOG, argv.join(" ") + "\n", { flag: "a" });
+
+const flag = (name, alias) => {
+  const at = argv.findIndex((word) => word === name || (alias && word === alias));
+  return at >= 0 ? argv[at + 1] : undefined;
+};
+
+switch (argv[0]) {
+  case "--version":
+    console.log("11.15.0");
+    break;
+
+  case "whoami":
+    console.log("fake-user");
+    break;
+
+  case "view": {
+    const entry = load().published[argv[1]];
+    if (!entry) die("npm error code E404\nnpm error 404 " + argv[1] + " is not in this registry.");
+    console.log(entry.version);
+    break;
+  }
+
+  case "pack": {
+    // npm pack --dry-run --json, run inside the package directory.
+    const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+    const files = ["package.json", "README.md", "CHANGELOG.md", "LICENSE"];
+    for (const spec of pkg.files || []) {
+      if (spec.includes("*")) continue;
+      const path = join(process.cwd(), spec);
+      if (!existsSync(path)) continue;
+      if (statSync(path).isDirectory()) {
+        const walk = (dir, prefix) => {
+          for (const entry of readdirSync(dir, { withFileTypes: true })) {
+            if (entry.isDirectory()) walk(join(dir, entry.name), prefix + entry.name + "/");
+            else files.push(prefix + entry.name);
+          }
+        };
+        walk(path, spec + "/");
+      } else {
+        files.push(spec);
+      }
+    }
+    console.log(JSON.stringify([{ id: pkg.name + "@" + pkg.version, files: [...new Set(files)].map((path) => ({ path })) }]));
+    break;
+  }
+
+  case "publish": {
+    const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+    const state = load();
+    if ((state.failPublish || []).includes(pkg.name)) die("npm error 403 Forbidden (fake): publish refused for " + pkg.name);
+    state.published[pkg.name] = { ...(state.published[pkg.name] || {}), version: pkg.version };
+    save(state);
+    console.log("+ " + pkg.name + "@" + pkg.version);
+    break;
+  }
+
+  case "trust": {
+    const state = load();
+    if (argv[1] === "list") {
+      const claims = (state.claims[argv[2]] || []).map((id) => ({ id }));
+      console.log(JSON.stringify({ claims }));
+      break;
+    }
+    if (argv[1] === "github") {
+      const name = argv[2];
+      if ((state.refuseClaim || []).includes(name)) die("npm error 403 Forbidden (fake): the trust endpoint refused " + name);
+      const repo = flag("--repository", "--repo");
+      const file = flag("--file");
+      if (!repo || !file) die("fake npm: trust github needs --file and --repository");
+      state.claims[name] = [...(state.claims[name] || []), repo + "/" + file];
+      save(state);
+      console.log("added a trusted publisher for " + name);
+      break;
+    }
+    if (argv[1] === "revoke") {
+      console.log("revoked " + argv[2]);
+      break;
+    }
+    die("fake npm: unhandled trust verb: " + argv.slice(1).join(" "), 2);
+    break;
+  }
+
+  default:
+    die("fake npm: unhandled command: " + argv.join(" "), 2);
+}

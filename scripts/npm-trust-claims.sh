@@ -158,7 +158,7 @@ for (const claim of list) {
 }
 if (text.includes(repo) && text.includes(workflow)) process.exit(0);
 process.exit(1);
-' "$json" "$REPO" "$want_workflow"
+' "$1" "$REPO" "$2"
 }
 
 # claim_ids_to_revoke <json> -> ids of claims that do not name this repository.
@@ -178,7 +178,7 @@ for (const claim of claims) {
   const id = claim && (claim.id ?? claim.trustId ?? claim.trust_id);
   if (id !== undefined && id !== null) console.log(String(id));
 }
-' "$raw" "$repo"
+' "$1" "$REPO"
 }
 
 # published_githead <package> -> the latest version's gitHead, or nothing.
