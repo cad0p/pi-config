@@ -4,10 +4,13 @@ name: extension packages
 # them now! The earlier the better") are tested where they live. Each
 # package's own suite covers three things the move is about: the shared core,
 # the pi half against a stand-in ExtensionAPI, and the durable half against a
-# stand-in host object. There is no install step: a durable half imports node
-# builtins and its own ../shared/ only, and no package here has a runtime
-# dependency. A package that cannot run its own tests is not a package this
-# repo ships.
+# stand-in host object. No package has a RUNTIME dependency of its own: the one
+# package that must call pi's own code (bash-timeout wraps the built-in bash
+# tool) declares pi as a peerDependency — the host provides it — and as an exact
+# devDependency for its test, with a lockfile. So this job installs ONLY for a
+# package that declares dependencies, with install scripts off: nothing here
+# runs a build, and a package that cannot run its own tests is not a package
+# this repo ships.
 on:
   push:
     branches: [main]
@@ -43,6 +46,10 @@ jobs:
               continue
             fi
             ran=$((ran + 1))
+            if node -e 'const d=require(process.argv[1] + "/package.json"); process.exit(Object.keys({...d.dependencies, ...d.devDependencies}).length ? 0 : 1)' "${dir%/}"; then
+              echo "== $dir: installing the dependencies it declares (install scripts off)"
+              ( cd "$dir" && npm ci --ignore-scripts --no-audit --no-fund )
+            fi
             echo "== $dir"
             node --test "${tests[@]}"
           done
