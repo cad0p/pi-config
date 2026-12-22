@@ -1,0 +1,52 @@
+name: extension packages
+
+# The extensions that moved into this repository (Pier, 2026-12-22: "No move
+# them now! The earlier the better") are tested where they live. Each
+# package's own suite covers three things the move is about: the shared core,
+# the pi half against a stand-in ExtensionAPI, and the durable half against a
+# stand-in host object. There is no install step: a durable half imports node
+# builtins and its own ../shared/ only, and no package here has a runtime
+# dependency. A package that cannot run its own tests is not a package this
+# repo ships.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Run every package's suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          ran=0
+          for dir in packages/*/; do
+            tests=("$dir"test/*.test.mjs)
+            if [ ${#tests[@]} -eq 0 ]; then
+              echo "== $dir has no test/*.test.mjs; skipped" >&2
+              continue
+            fi
+            ran=$((ran + 1))
+            echo "== $dir"
+            node --test "${tests[@]}"
+          done
+          if [ "$ran" -eq 0 ]; then
+            echo "no package under packages/ has a test suite" >&2
+            exit 1
+          fi

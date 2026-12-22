@@ -27,10 +27,18 @@ host.conversation.name(conversationId)   string | undefined
 
 A host without it (an older pc-agentd), one that answers a non-string, or one whose read throws is a host that names nothing: the section is absent, never wrong. The section's key is `session`; it has no tool, no network access, no file access and no key.
 
+## Where this lives, and since when
+
+The source moved into **cad0p/pi-config**, at `packages/session-name-notice/`, on 2026-12-22 (Pier: "No move them now! The earlier the better"): one repository holds the extensions and the configuration that runs them, so a behaviour cannot be fixed in one place and left broken in the other. The npm name and the piercloud archive name are unchanged, the history came with the move (`git subtree`, source commit `9cf2037`, tag `v0.1.0`), and this repository still exists as a mirror for upstream work.
+
+This package was also the one behaviour pi-config carried twice: `agent/extensions/session-name-notice.ts` was the older copy, without the name cleaning and without the shared module, and it was the copy the laptop actually ran. It is deleted; what loads now is this package, by path (`../packages/session-name-notice` in `agent/settings.json`).
+
 ## Install (pi)
 
 ```sh
-pi install git:github.com/cad0p/pi-session-name-notice
+# From the config this package now lives in (the entry pi-config itself uses):
+#   "packages": [{ "source": "../packages/session-name-notice" }]
+pi install git:github.com/cad0p/pi-config
 ```
 
 ## The piercloud archive
