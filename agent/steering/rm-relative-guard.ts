@@ -3,15 +3,13 @@
  * rm-relative-guard — a recursive `rm` on a RELATIVE path is refused
  * unless the same command `&&`-chains an absolute `cd` before it.
  *
- * Incident 2026-11-07 14:59Z (pc-host #587 live leg): the cleanup ran
- * `cd ~/personal/github/pc-host-587live` and then, on a
+ * Measured incident: a cleanup ran `cd <a worktree>` and then, on a
  * SEPARATE statement, `rm -rf .local`. The worktree had already
  * vanished, the `cd` failed, and the `rm` ran in the shell's cwd —
- * the pc-tenant primary checkout — deleting pc-tenant/.local
- * (restored from restic snapshot 3fe41ed4). `cd X && rm -rf Y`
- * aborts the delete when the `cd` fails; `cd X; rm -rf Y` does not.
- * Same class as reflections/2026-11-04-a-failed-precondition-must-
- * abort-the-delete.
+ * a primary checkout — deleting its .local (restored from restic
+ * archive 3fe41ed4). `cd X && rm -rf Y` aborts the delete when the
+ * `cd` fails; `cd X; rm -rf Y` does not. Same class as a failed
+ * precondition that did not abort its delete.
  *
  * Refused: `rm` carrying a recursive flag (`-r`, `-R`, `-rf`,
  * `-fr`, `--recursive` — any bundle containing r/R) with ANY path
@@ -37,10 +35,10 @@
  * `ctx.command.positionals()` — the same descriptor-bound argv view —
  * never from a hand-rolled shell split.
  *
- * Allowed: anchored operands (`/data/tmp/x`, `~/x`, `$HOME/x`),
+ * Allowed: anchored operands (`/an/abs/x`, `~/x`, `$HOME/x`),
  * non-recursive `rm` (`rm file`, `rm -f rel`), `git rm -r foo`
  * (basename `git`, so the rule never routes), and
- * `cd /data/tmp/wt && rm -rf .local`.
+ * `cd /an/abs/wt && rm -rf .local`.
  *
  * Known gaps (deliberately out of scope, pinned in the test file):
  *   - `find <rel> -delete` — no `rm` ref exists at all;
@@ -87,7 +85,7 @@ export const ABS_CD_EVENT = "absolute-cd-in-chain";
 
 /**
  * A `cd` to an absolute path, matched against the ref's ENV-RESOLVED
- * text (`cd "$WS" && …` resolves to `cd /data/tmp/…` and matches;
+ * text (`cd "$WS" && …` resolves to the absolute path it names and matches;
  * an unresolvable `cd "$X"` stays raw and does not — fail-closed).
  */
 export const ABSOLUTE_CD =

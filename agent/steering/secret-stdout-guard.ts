@@ -557,7 +557,7 @@ const MINT_REASON =
 	"Then check only `stat -c %s <file>` and `sha256sum <file> | cut -c1-8`, and hand the FILE PATH to the tool that needs it. If there is no file sink, ask the orchestrator instead of printing.";
 
 const CURL_REASON =
-	"`curl -i`, `-v` and `-D -` print response headers, and an authenticated piercloud response carries a live `__Host-pc_session` Set-Cookie — on 2026-12-16 an agent's tooling printed one into its transcript, so that session has to be treated as burned. Send the headers to a file: `curl -o /data/tmp/body.txt -D /data/tmp/headers.txt …`, or `curl --trace-ascii /data/tmp/trace.txt …`, then read the status line and the cookie's NAME only, never its value. If the request is only a health check, drop the Cookie header.";
+	"`curl -i`, `-v` and `-D -` print response headers, and an authenticated piercloud response carries a live `__Host-pc_session` Set-Cookie — once that value is in a transcript the session has to be treated as burned. Send the headers to a file: `curl -o $TMPDIR/body.txt -D $TMPDIR/headers.txt …`, or `curl --trace-ascii $TMPDIR/trace.txt …`, then read the status line and the cookie's NAME only, never its value. If the request is only a health check, drop the Cookie header.";
 
 export const secretStdoutGuardRules = [
 	{

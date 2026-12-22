@@ -111,7 +111,10 @@ describe("truncation-guard", () => {
 					content: truncatedView(MARK_BYTES, ["- name: new_task"]) + NL,
 				},
 			},
-			{ rule: "no-write-truncated-notice", reason: /pc-tenant #1255/ },
+			// The reason names the loss ("deletes everything after it"), not the incidents: a rule
+			// that ships to every slice may not carry this machine's repos and issue numbers
+			// (agent/checks/slice-rules). The incident itself lives in a comment beside the rule.
+			{ rule: "no-write-truncated-notice", reason: /deletes everything after it/ },
 		);
 	});
 

@@ -40,6 +40,14 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      # The twenty rules that ship to every piercloud slice: marked where: "both", and free
+      # of Pier's paths, hosts and names (reasons AND comments — pc-tenant's bundle builder
+      # refuses to release a byte that names his machine, so the edit is where this is caught).
+      # agent/checks, not agent/steering: a check is not a rule.
+      - name: Slice rules
+        working-directory: ${{ github.workspace }}
+        run: node agent/checks/slice-rules/check.mjs
+
       - name: Typecheck
         run: pnpm typecheck
 
