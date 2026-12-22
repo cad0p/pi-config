@@ -16,6 +16,10 @@
     {
       "name": "the full config never blocks on a non-regular body path",
       "reason": "needs a writer-less FIFO and the composed global config on a real filesystem"
+    },
+    {
+      "name": "uv-tree-guard",
+      "reason": "builds a fixture of the machine's shared Python trees and needs the owner's uv install; on a bare runner its before-hook throws and cancels the whole suite"
     }
   ]
 }
