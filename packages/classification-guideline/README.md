@@ -24,7 +24,7 @@ This rule lives in `cad0p/pi-config` under `packages/classification-guideline/` 
 ## Install (pi)
 
 ```sh
-pi install git:github.com/cad0p/pi-classification-guideline
+pi install git:github.com/cad0p/pi-config
 ```
 
 ## The piercloud archive
