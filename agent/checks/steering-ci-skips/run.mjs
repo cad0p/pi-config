@@ -34,13 +34,21 @@ const result = spawnSync(
 process.stdout.write(result.stdout ?? "");
 process.stderr.write(result.stderr ?? "");
 
-const fail = /^# fail (\d+)$/m.exec(result.stdout ?? "");
-const cancelled = /^# cancelled (\d+)$/m.exec(result.stdout ?? "");
-const failed = Number(fail?.[1] ?? "0") + Number(cancelled?.[1] ?? "0");
-if (result.status !== 0 || failed > 0) {
+const out = result.stdout ?? "";
+const count = (key) => Number(new RegExp(`^# ${key} (\\d+)$`, "m").exec(out)?.[1] ?? "0");
+const failed = count("fail");
+const cancelled = count("cancelled");
+// Every TAP "not ok" line, indented or not: the names of what failed, so a red
+// run says WHICH test without a second look at the log.
+const names = out
+  .split("\n")
+  .map((line) => /^\s*not ok \d+ - (.+)$/.exec(line)?.[1])
+  .filter((name) => name !== undefined);
+if (result.status !== 0 || failed > 0 || cancelled > 0) {
   console.error(
-    `steering suite: ${failed} failing or cancelled test(s); ${list.skips.length} skipped for the runner (ci-skips.json)`,
+    `steering suite: ${failed} failed, ${cancelled} cancelled, ${list.skips.length} skipped for the runner (ci-skips.json)`,
   );
+  for (const name of names) console.error(`  not ok: ${name}`);
   process.exit(1);
 }
 console.log(`steering suite: green, ${list.skips.length} skipped for the runner (ci-skips.json)`);
