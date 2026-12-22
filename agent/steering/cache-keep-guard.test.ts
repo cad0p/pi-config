@@ -514,7 +514,20 @@ describe("the pc cache rule on the home it reads", () => {
 		}
 	});
 	it("blocks a relative removal after a cd into the container", async () => {
-		await expectBlocks(harness, { command: "cd ~/.cache/pc && rm -rf pc-tenant" }, { rule: ROOT });
+		// The child is created here, not taken from the machine: a case that reads what the
+		// container happens to hold asserts the machine (it passed on a laptop and failed on CI).
+		const dir = join(HOME, PC_CACHE_PARENT, "cache-keep-guard-cd", "byoh-uefi");
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(join(dir, "db.key"), "k\n");
+		try {
+			await expectBlocks(
+				harness,
+				{ command: "cd ~/.cache/pc && rm -rf cache-keep-guard-cd" },
+				{ rule: ROOT },
+			);
+		} finally {
+			rmSync(join(HOME, PC_CACHE_PARENT, "cache-keep-guard-cd"), { recursive: true, force: true });
+		}
 	});
 	it("blocks a child whose only evidence is a signing key", async () => {
 		const dir = join(HOME, PC_CACHE_PARENT, "cache-keep-guard-keys", "byoh-uefi");
