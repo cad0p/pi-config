@@ -78,14 +78,22 @@ for (const [file, names] of Object.entries(SLICE)) {
     rules += 1;
     const at = text.indexOf('name: "' + name + '"');
     if (at === -1) {
-      violations.push(file + ": rule " + name + " is not in this module — the slice list is stale");
+        violations.push(
+        file +
+          ": rule " +
+          name +
+          " is not in this module, but this check lists it under SLICE. Two ways out, and they are not the same change: if the rule still ships to every slice, add it to SLICE above (the bundle carries what this list names); if it stopped shipping, delete the SLICE line, because a name left here tells a reader a slice is guarded by a rule that no longer exists.",
+      );
       continue;
     }
     // The value is on the same line (single-line rule objects) or the next one (multi-line).
     const window = text.slice(at, at + 240);
     if (!/where: "both"/.test(window)) {
       violations.push(
-        file + ": rule " + name + ' has no `where: "both"`: unmarked, it silently stops guarding slices',
+        file +
+          ": rule " +
+          name +
+          ' has no `where: "both"`. Two ways out: if this rule is for slices as well as a laptop, mark it `where: "both"` in the rule object (unmarked means laptop, and the piercloud bundle then quietly drops it); if it is laptop-only, take it off SLICE above and say why in the rule comment.',
       );
     }
   }
@@ -98,7 +106,7 @@ for (const [file, names] of Object.entries(SLICE)) {
           text.slice(0, at).split("\n").length +
           " names " +
           token +
-          " — this file ships to every slice, comments and reasons included; keep the incident in the vault",
+          ". This file ships to every slice, comments and reasons included, so a name in it is a name on a customer machine. Move the incident - the command, the host, the path - into the vault note that explains this rule, and link that note from the rule comment; keep the rule itself here. The reason stays, the name goes. pc-tenant bundle builder refuses the same token, so this is the same claim where the edit happens.",
       );
       at = text.indexOf(token, at + 1);
     }
