@@ -1,0 +1,13 @@
+{
+  "name": "classification",
+  "version": "0.1.0",
+  "durable": "durable/index.js",
+  "tools": [],
+  "ops": [],
+  "authority": {
+    "network": "none",
+    "filesystem": "none",
+    "secrets": "none"
+  },
+  "disclosure": "One rule in the agent's prompt: which classifier route to use, named only when one is keyed and serving. It sends nothing and reads no key."
+}
