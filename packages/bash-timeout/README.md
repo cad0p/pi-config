@@ -23,7 +23,7 @@ pi install npm:@cad0p/pi-bash-timeout@next
 You can also install directly from the git source when testing unreleased branches:
 
 ```bash
-pi install git:github.com/cad0p/pi-bash-timeout
+pi install git:github.com/cad0p/pi-config
 ```
 
 ## What it does
