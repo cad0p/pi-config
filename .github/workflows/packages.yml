@@ -8,9 +8,11 @@ name: extension packages
 # package that must call pi's own code (bash-timeout wraps the built-in bash
 # tool) declares pi as a peerDependency — the host provides it — and as an exact
 # devDependency for its test, with a lockfile. So this job installs ONLY for a
-# package that declares dependencies, with install scripts off: nothing here
-# runs a build, and a package that cannot run its own tests is not a package
-# this repo ships.
+# package that declares dependencies AND commits that lockfile, with install
+# scripts off: nothing here runs a build, and a package that cannot run its own
+# tests is not a package this repo ships. A package whose declared dependencies
+# its tests never import (member-frame's p4 is the Pi Roam facet's peer) has no
+# lockfile and is skipped by name, not by silence.
 on:
   push:
     branches: [main]
@@ -46,9 +48,14 @@ jobs:
               continue
             fi
             ran=$((ran + 1))
-            if node -e 'const d=require(require("node:path").resolve(process.argv[1], "package.json")); process.exit(Object.keys({...d.dependencies, ...d.devDependencies}).length ? 0 : 1)' "${dir%/}"; then
-              echo "== $dir: installing the dependencies it declares (install scripts off)"
+            # "|| true": under set -e an assignment from a failing command substitution would
+            # end the run, and "no dependencies declared" is an answer, not a failure.
+            declares=$(node -e 'const d=require(require("node:path").resolve(process.argv[1], "package.json")); process.exit(Object.keys({...d.dependencies, ...d.devDependencies}).length ? 0 : 1)' "${dir%/}" && echo yes || true)
+            if [ -n "$declares" ] && [ -f "$dir/package-lock.json" ]; then
+              echo "== $dir: installing the dependencies it declares and pins (install scripts off)"
               ( cd "$dir" && npm ci --ignore-scripts --no-audit --no-fund )
+            elif [ -n "$declares" ]; then
+              echo "== $dir: declares dependencies but commits no lockfile, so nothing is installed" >&2
             fi
             echo "== $dir"
             node --test "${tests[@]}"
