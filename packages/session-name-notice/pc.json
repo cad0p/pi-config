@@ -1,0 +1,14 @@
+{
+  "name": "sessionname",
+  "version": "0.1.0",
+  "label": "both",
+  "durable": "durable/index.js",
+  "tools": [],
+  "ops": [],
+  "authority": {
+    "network": "none",
+    "filesystem": "none",
+    "secrets": "none"
+  },
+  "disclosure": "One sentence in the agent's prompt: the name of the conversation it is answering in, as the host already holds it. It reads no file, sends nothing and holds no key."
+}
