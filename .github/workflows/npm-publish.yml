@@ -148,13 +148,18 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          PAIR_REF: b64a0102a6bcbe733966813eb2b0b1ac00a8d1b3
+          # v1.2.7-20261222.1: the commit that keeps the package's --include-path glob
+          # literal (cad0p/semver-calver-release#177). v1.2.7-20261222.0 built it as a
+          # string, so git-cliff got every file of the package as an argument and every
+          # leg of run 51151622875 failed with "unexpected argument
+          # 'packages/member-frame/README.md' found".
+          PAIR_REF: e3b19e2f708e205d1a054273efd2c46a658ea6a9
         run: |
           set -euo pipefail
           for action in release npm-publish; do
             body=$(gh api "repos/cad0p/semver-calver-release/contents/$action/action.yml?ref=$PAIR_REF" -H "Accept: application/vnd.github.raw" || true)
             if ! printf '%s' "$body" | grep -q '^  package-dir:'; then
-              echo "::error::the pinned release pair ($PAIR_REF) has no package-dir input on $action: this pin predates per-package tags. Pin a commit at or after b64a0102a6bcbe733966813eb2b0b1ac00a8d1b3 (tag v1.2.7-20261222.0, cad0p/semver-calver-release#175) in .github/workflows/npm-publish.yml and re-run. Nothing is published."
+              echo "::error::the pinned release pair ($PAIR_REF) has no package-dir input on $action: this pin predates per-package tags. Pin a commit at or after e3b19e2f708e205d1a054273efd2c46a658ea6a9 (tag v1.2.7-20261222.1, cad0p/semver-calver-release#177) in .github/workflows/npm-publish.yml and re-run. Nothing is published."
               exit 1
             fi
           done
@@ -162,7 +167,7 @@ jobs:
 
       - name: Release ${{ matrix.name }}
         id: release
-        uses: cad0p/semver-calver-release/release@b64a0102a6bcbe733966813eb2b0b1ac00a8d1b3 # v1.2.7-20261222.0
+        uses: cad0p/semver-calver-release/release@e3b19e2f708e205d1a054273efd2c46a658ea6a9 # v1.2.7-20261222.1
         with:
           package-dir: ${{ matrix.dir }}
           tag-template: ${{ matrix.key }}@{version}
@@ -174,7 +179,7 @@ jobs:
 
       - name: Publish ${{ matrix.name }} to npm
         if: steps.release.outputs.has_changes == 'true'
-        uses: cad0p/semver-calver-release/npm-publish@b64a0102a6bcbe733966813eb2b0b1ac00a8d1b3 # v1.2.7-20261222.0
+        uses: cad0p/semver-calver-release/npm-publish@e3b19e2f708e205d1a054273efd2c46a658ea6a9 # v1.2.7-20261222.1
         with:
           tag: ${{ matrix.key }}@${{ steps.release.outputs.version }}
           package-dir: ${{ matrix.dir }}
