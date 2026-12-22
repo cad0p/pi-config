@@ -376,6 +376,7 @@ const reason = (ctx: BashCtx): string =>
 export const systemManagerGuardRules = [
 	{
 		name: "no-system-manager-without-user",
+		where: "both" as const,
 		tool: "bash" as const,
 		// Every bash ref (see the header): a basename list that misses one wrapper
 		// is a rail that silently never fires, while this arm can only be stricter.

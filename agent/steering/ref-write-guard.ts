@@ -260,6 +260,7 @@ const REASON =
 export const refWriteGuardRules = [
 	{
 		name: "no-main-ref-write",
+		where: "both",
 		tool: "bash" as const,
 		command: "git",
 		when: { writesMainRef: true },

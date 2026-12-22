@@ -349,6 +349,7 @@ export const TRUNCATION_SHRINK_REASON =
 export const truncationGuardRules = [
 	{
 		name: "no-write-truncated-notice",
+		where: "both",
 		tool: "write",
 		field: "content",
 		pattern: TRUNCATION_NOTICE,
@@ -356,6 +357,7 @@ export const truncationGuardRules = [
 	},
 	{
 		name: "no-edit-truncated-notice",
+		where: "both",
 		tool: "edit",
 		field: "content",
 		pattern: TRUNCATION_NOTICE,
@@ -363,6 +365,7 @@ export const truncationGuardRules = [
 	},
 	{
 		name: "no-write-shrink-truncated-file",
+		where: "both",
 		tool: "write",
 		field: "path",
 		pattern: /./,

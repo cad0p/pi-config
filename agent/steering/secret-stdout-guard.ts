@@ -562,6 +562,7 @@ const CURL_REASON =
 export const secretStdoutGuardRules = [
 	{
 		name: "no-secret-mint-to-terminal",
+		where: "both" as const,
 		tool: "bash" as const,
 		// Match-all arm: a mint is reached through tsh / ssh / sudo / timeout /
 		// env / a shell string too, and the incident's own command was
@@ -573,6 +574,7 @@ export const secretStdoutGuardRules = [
 	},
 	{
 		name: "no-session-cookie-to-terminal",
+		where: "both" as const,
 		tool: "bash" as const,
 		command: { any: true } as const,
 		when: { sessionCookieToTerminal: true },

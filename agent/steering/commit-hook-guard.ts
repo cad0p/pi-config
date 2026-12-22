@@ -107,15 +107,16 @@ const REASON =
 	"No commit-time git hooks (pre-commit, prepare-commit-msg, commit-msg, pre-merge-commit), no hook managers (pre-commit, husky, lefthook) and no core.hooksPath: owner ruling 2026-11-27, hooks slow down every lane's every commit. Put the check in CI or in the tick duty instead. Reading, listing and removing existing hooks is allowed.";
 
 export const commitHookRules = [
-	{ name: "no-commit-hook-write", tool: "write" as const, field: "path" as const, pattern: HOOK_FILE_PATH, reason: REASON },
-	{ name: "no-commit-hook-edit", tool: "edit" as const, field: "path" as const, pattern: HOOK_FILE_PATH, reason: REASON },
+	{ name: "no-commit-hook-write", where: "both", tool: "write" as const, field: "path" as const, pattern: HOOK_FILE_PATH, reason: REASON },
+	{ name: "no-commit-hook-edit", where: "both", tool: "edit" as const, field: "path" as const, pattern: HOOK_FILE_PATH, reason: REASON },
 	{
 		name: "no-commit-hook-bash",
+		where: "both",
 		tool: "bash" as const,
 		command: [...HOOK_WRITERS],
 		when: { installsCommitHook: true },
 		reason: REASON,
 	},
-	{ name: "no-hook-manager", tool: "bash" as const, command: [...HOOK_MANAGERS], reason: REASON },
-	{ name: "no-hooks-path", tool: "bash" as const, command: "git", when: { setsHooksPath: true }, reason: REASON },
+	{ name: "no-hook-manager", where: "both", tool: "bash" as const, command: [...HOOK_MANAGERS], reason: REASON },
+	{ name: "no-hooks-path", where: "both", tool: "bash" as const, command: "git", when: { setsHooksPath: true }, reason: REASON },
 ] as const satisfies readonly Rule[];

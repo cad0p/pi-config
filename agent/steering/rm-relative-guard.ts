@@ -161,6 +161,7 @@ const REASON =
 export const rmRelativeGuardRules = [
 	{
 		name: "no-recursive-rm-relative-path",
+		where: "both",
 		tool: "bash" as const,
 		command: "rm" as const,
 		// Both leaves must hold: a recursive delete of a relative path,

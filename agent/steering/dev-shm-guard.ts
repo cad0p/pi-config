@@ -172,6 +172,7 @@ const REASON =
 export const devShmRules = [
 	{
 		name: "no-dev-shm-write",
+		where: "both" as const,
 		tool: "write" as const,
 		field: "path" as const,
 		pattern: DEV_SHM_PATH,
@@ -179,6 +180,7 @@ export const devShmRules = [
 	},
 	{
 		name: "no-dev-shm-edit",
+		where: "both" as const,
 		tool: "edit" as const,
 		field: "path" as const,
 		pattern: DEV_SHM_PATH,
@@ -186,6 +188,7 @@ export const devShmRules = [
 	},
 	{
 		name: "no-dev-shm-bash",
+		where: "both" as const,
 		tool: "bash" as const,
 		command: [...DEV_SHM_WRITERS],
 		when: { touchesDevShm: true },

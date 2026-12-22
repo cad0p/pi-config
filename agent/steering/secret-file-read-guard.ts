@@ -402,6 +402,7 @@ const REASON =
 export const secretFileReadGuardRules = [
 	{
 		name: "no-secret-file-print",
+		where: "both",
 		tool: "bash" as const,
 		command: [...SECRET_PRINT_CONSUMERS],
 		when: { printsSecretFile: true },

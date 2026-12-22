@@ -241,6 +241,7 @@ const FOREIGN_REASON =
 export const sharedStashPopGuardRules = [
 	{
 		name: "stash-pop-needs-explicit-ref",
+		where: "both",
 		tool: "bash" as const,
 		command: "git",
 		when: { bareStashPop: true },
@@ -248,6 +249,7 @@ export const sharedStashPopGuardRules = [
 	},
 	{
 		name: "no-foreign-stash-pop",
+		where: "both",
 		tool: "bash" as const,
 		command: "git",
 		when: { foreignStashPop: true },
