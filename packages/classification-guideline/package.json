@@ -2,7 +2,7 @@
   "name": "@cad0p/pi-classification-guideline",
   "version": "0.2.0",
   "type": "module",
-  "description": "One <rules> bullet naming the classifier route the agent can use right now, on pi and in a piercloud's durable agent.",
+  "description": "One 'rules' bullet naming the classifier route the agent can use right now, on pi and in a piercloud's durable agent.",
   "engines": {
     "node": ">=22.19.0"
   },
