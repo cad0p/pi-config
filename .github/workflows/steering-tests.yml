@@ -64,14 +64,9 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      # The ten modules whose rules ship to every piercloud slice: the file may not name a
-      # laptop path, host or name (reasons AND comments -- pc-tenant's bundle builder refuses
-      # to release a byte that names his machine, so the edit is where this is caught), and a
-      # rule the list names must still be in its module. agent/checks, not agent/steering: a
-      # check is not a rule. The where: "both" markers themselves are #130.
-      - name: Slice rules
-        working-directory: ${{ github.workspace }}
-        run: node agent/checks/slice-rules/check.mjs
+      # The slice-rules check is not here: it has .github/workflows/slice-rules.yml of its
+      # own (#162), because this job reports about the engine and a rule edit deserves an
+      # answer about the rules. The where: "both" markers themselves are #130.
 
       - name: Typecheck
         run: pnpm typecheck
