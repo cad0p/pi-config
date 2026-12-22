@@ -46,7 +46,7 @@ jobs:
               continue
             fi
             ran=$((ran + 1))
-            if node -e 'const d=require(process.argv[1] + "/package.json"); process.exit(Object.keys({...d.dependencies, ...d.devDependencies}).length ? 0 : 1)' "${dir%/}"; then
+            if node -e 'const d=require(require("node:path").resolve(process.argv[1], "package.json")); process.exit(Object.keys({...d.dependencies, ...d.devDependencies}).length ? 0 : 1)' "${dir%/}"; then
               echo "== $dir: installing the dependencies it declares (install scripts off)"
               ( cd "$dir" && npm ci --ignore-scripts --no-audit --no-fund )
             fi
