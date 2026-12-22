@@ -1,0 +1,14 @@
+{
+  "name": "memberframe",
+  "version": "0.2.0",
+  "label": "pc",
+  "durable": "durable/index.js",
+  "tools": [],
+  "ops": [],
+  "authority": {
+    "network": "none",
+    "filesystem": "none",
+    "secrets": "none"
+  },
+  "disclosure": "One prompt section naming the shared space's members and a per-request frame on each member's user message, naming the sender its host authenticated. The hook reads the conversation's own entries and answers nothing for a dedicated or one-member space; it sends nothing and holds no key."
+}
