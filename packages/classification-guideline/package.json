@@ -24,12 +24,13 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/cad0p/pi-classification-guideline.git"
+    "url": "git+https://github.com/cad0p/pi-config.git",
+    "directory": "packages/classification-guideline"
   },
   "bugs": {
-    "url": "https://github.com/cad0p/pi-classification-guideline/issues"
+    "url": "https://github.com/cad0p/pi-config/issues"
   },
-  "homepage": "https://github.com/cad0p/pi-classification-guideline#readme",
+  "homepage": "https://github.com/cad0p/pi-config/tree/main/packages/classification-guideline#readme",
   "pi": {
     "extensions": [
       "./extensions/classification-guideline.ts"
