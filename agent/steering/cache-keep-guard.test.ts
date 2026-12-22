@@ -8,17 +8,22 @@
 // pc-ci-* tags (17-30 min cold rebuild each, tools/ci.sh), while the automatic
 // pc-gocache-trim had emptied ~/.cache/go-build to 1 KiB and it re-filled
 // 240 MB in 30 min.
-import { describe, it } from "node:test";
-import { homedir } from "node:os";
+import { after, describe, it } from "node:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
 import { expectAllows, expectBlocks, loadHarness } from "@cad0p/pi-steering/testing";
 import config from "./index.ts";
 import {
+	PC_CACHE_PARENT,
 	beforeGlob,
 	goCleanWipesCache,
 	imageRemovalOperands,
 	imageRepo,
+	isPcCacheChildProtected,
 	isProtectedCachePath,
 	isRecursiveRm,
+	pcArtifactCacheSignature,
 	protectedImageOperands,
 	protectedRemovalPaths,
 } from "./cache-keep-guard.ts";
@@ -363,6 +368,83 @@ describe("cache-keep-guard", () => {
 		eq(protectedRemovalPaths("find", [".", "-name", "*.jsonl", "-delete"], HOME), []);
 		eq(protectedRemovalPaths("rm", ["-rf", "*.log"], HOME), []);
 		eq(protectedRemovalPaths("cp", ["-rf", "~/.cache/go-build"], HOME), []);
+	});
+});
+
+/**
+ * The container proves itself (owner, 2026-12-22: "if the rule is wrong edit it").
+ * A child of ~/.cache/pc is a build cache only when it carries the signature
+ * pc-host's own reaper reads — pins/pins-*.env, image-cache/, executor-stage/
+ * (its reaper's pc-cache leg). Anything else under it is a one-off output and
+ * removable. Home is a temp directory here, so these cases touch nothing real.
+ */
+describe("the pc cache container proves itself", () => {
+	const home = mkdtempSync(join(process.env["TMPDIR"] ?? tmpdir(), "pc-cache-guard-"));
+	const cache = join(home, PC_CACHE_PARENT);
+	mkdirSync(join(cache, "cut0179-img"), { recursive: true });
+	mkdirSync(join(cache, "ins-0042", "pins"), { recursive: true });
+	writeFileSync(join(cache, "ins-0042", "pins", "pins-0042.env"), "PC_PIN=1\n");
+	mkdirSync(join(cache, "img", "image-cache"), { recursive: true });
+	mkdirSync(join(cache, "stage", "executor-stage", "run-1"), { recursive: true });
+	mkdirSync(join(cache, "empty-pins", "pins"), { recursive: true });
+	after(() => rmSync(home, { recursive: true, force: true }));
+
+	it("reads the three shapes the reaper reads, and nothing else", () => {
+		eq(pcArtifactCacheSignature(join(cache, "ins-0042")), "pins");
+		eq(pcArtifactCacheSignature(join(cache, "img")), "image-cache");
+		eq(pcArtifactCacheSignature(join(cache, "stage")), "executor-stage");
+		// A pins/ directory that holds no pins-*.env proves nothing.
+		eq(pcArtifactCacheSignature(join(cache, "empty-pins")), null);
+		eq(pcArtifactCacheSignature(join(cache, "cut0179-img")), null);
+	});
+	it("a child that carries no signature is removable, and its subtree with it", () => {
+		eq(isPcCacheChildProtected(".cache/pc/cut0179-img", home), false);
+		eq(isPcCacheChildProtected(".cache/pc/cut0179-img/sub/x.bin", home), false);
+		eq(isPcCacheChildProtected(".cache/pc/empty-pins", home), false);
+	});
+	it("a child that carries one is protected, and so is a path inside it", () => {
+		for (const rel of [
+			".cache/pc/ins-0042",
+			".cache/pc/ins-0042/pins/pins-0042.env",
+			".cache/pc/img",
+			".cache/pc/img/image-cache/blob",
+			".cache/pc/stage/executor-stage/run-1",
+		]) {
+			eq(isPcCacheChildProtected(rel, home), true);
+		}
+	});
+	it("the container and a glob stay refused while any child carries a signature", () => {
+		eq(isPcCacheChildProtected(".cache/pc", home), true);
+		eq(isPcCacheChildProtected(".cache/pc/*", home), true);
+		eq(isPcCacheChildProtected(".cache/pc/ins-*", home), true);
+		// A glob whose literal prefix reaches only signature-less children.
+		eq(isPcCacheChildProtected(".cache/pc/cut01*", home), false);
+	});
+});
+
+/**
+ * The two rule-level cases use the home the guard reads, and clean up after
+ * themselves. The container and the glob shapes stay pure cases above on
+ * purpose: on a machine with no signed child they are legitimately allowed, so
+ * a rule case for them would assert the machine, not the rule.
+ */
+describe("the pc cache rule on the home it reads", () => {
+	const harness = loadHarness({ config });
+	it("allows removing a one-off output under the container", async () => {
+		await expectAllows(harness, { command: "rm -rf ~/.cache/pc/cache-keep-guard-one-off" });
+	});
+	it("blocks removing a child that proves it is a cache", async () => {
+		const dir = join(HOME, PC_CACHE_PARENT, "cache-keep-guard-signed");
+		mkdirSync(join(dir, "image-cache"), { recursive: true });
+		try {
+			await expectBlocks(
+				harness,
+				{ command: `rm -rf ${HOME}/.cache/pc/cache-keep-guard-signed` },
+				{ rule: ROOT },
+			);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 });
 

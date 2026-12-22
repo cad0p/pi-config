@@ -30,8 +30,10 @@
  *   B. 'go clean' carrying -cache, -modcache or -testcache: the Go build,
  *      module and test caches, all three of which a build reads.
  *   C. a recursive 'rm' (or a 'find' that -delete/-exec's) on a protected
- *      build-cache root: ~/.cache/go-build, ~/go/pkg/mod, ~/.cache/pc (and the
- *      ~/.cache/piercloud a machine that built before 2026-12-14 still has),
+ *      build-cache root: ~/.cache/go-build, ~/go/pkg/mod, the children of
+ *      ~/.cache/pc that PROVE they are pc artifact caches (see PC_CACHE_PARENT
+ *      below: ~/.cache/pc is a container, not one cache) and the
+ *      ~/.cache/piercloud a machine that built before 2026-12-14 still has,
  *      ~/.local/share/pc/releases*, any '.local/cut-cache*', the vulndb
  *      state root (pc-host tools/vulndb-fetch.sh, ~/.local/state/pc-ci/vulndb),
  *      and the docker/podman storage roots (/var/lib/docker,
@@ -63,7 +65,9 @@
  */
 import type { Rule } from "@cad0p/pi-steering";
 
+import { readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
+import { join } from "node:path";
 import { definePredicate, unwrapBooleanLeafArg } from "@cad0p/pi-steering";
 import type { BooleanLeafArgs, PredicateShape } from "@cad0p/pi-steering";
 import { argWords, KEEP_OK_ENV, ownerOverride } from "./docker-cache-guard.ts";
@@ -206,11 +210,10 @@ export function goCleanWipesCache(words: readonly string[]): boolean {
 export const HOME_CACHE_ROOTS: readonly string[] = [
 	".cache/go-build",
 	"go/pkg/mod",
-	// The release cuts' cache and release store. Named pc since the 2026-12-14 rename; the
-	// piercloud/ spelling is the same two roots on a machine that has not been migrated, and it
-	// holds byoh-dev-key, so both are protected (the rule is what a machine has, not what it
-	// should have).
-	".cache/pc",
+	// The release cuts' release store, and the cache container ~/.cache/pc that is decided
+	// child by child (PC_CACHE_PARENT, below — it is not one cache). The piercloud/ spelling is
+	// the same roots on a machine that has not been migrated and it holds byoh-dev-key, so it
+	// stays protected whole: the rule is what a machine has, not what it should have.
 	".cache/piercloud",
 	".local/share/pc/releases*",
 	".local/share/piercloud/releases*",
@@ -261,6 +264,83 @@ export function homeRelative(path: string, home: string): string | null {
 }
 
 /**
+ * ~/.cache/pc is a CONTAINER of per-repo artifact caches, not one cache.
+ *
+ * It is where every pc repo keeps its per-pin artifacts (pc-host tools/operator-dir.sh: "a cache
+ * goes to ~/.cache/pc/<repo>/"), and pc-host's own retention leg decides the same question this
+ * rule decides here. tools/pc-reaper-home.sh, scan_pc_cache_leg, reads a SIGNATURE first:
+ *
+ *   "The signature, and the reason this leg cannot be pointed anywhere: a release-pin file plus
+ *    an image cache. A directory that cannot prove it is a pc artifact cache is left alone by
+ *    name."
+ *
+ * and prints PC-CACHE-SKIPPED for a directory that cannot prove it. This rule takes the same
+ * test in the same three shapes that leg reads: a pins/ directory holding pins-*.env, an
+ * image-cache/, and pc-host's own executor-stage/.
+ *
+ * Why it is narrow now (owner, 2026-12-22: "I give you permission to remove. If the rule is
+ * wrong edit it and then launch a new agent with the updated steering config"): the guard
+ * refused `rm -rf ~/.cache/pc/cut0179-img` — a one-off image output that no pin and no code
+ * named — because it treated everything under the container as a build cache. A child that
+ * proves nothing is not a cache, and the owner's 2026-12-11 rule ("do not delete caches that
+ * speed up our builds") is untouched: everything that can prove it is one is still refused,
+ * including the container itself and any glob that could reach a proven child.
+ */
+export const PC_CACHE_PARENT = ".cache/pc";
+
+/** The signature pc-host's pc-cache leg reads, in its own three shapes, or null. */
+export function pcArtifactCacheSignature(dir: string): string | null {
+	const isDir = (name: string): boolean => {
+		try {
+			return statSync(join(dir, name)).isDirectory();
+		} catch {
+			return false;
+		}
+	};
+	if (isDir("pins")) {
+		try {
+			if (readdirSync(join(dir, "pins")).some((file) => /^pins-.*.env$/.test(file))) {
+				return "pins";
+			}
+		} catch {
+			// an unreadable pins/ proves nothing, which is the leg's own answer
+		}
+	}
+	if (isDir("image-cache")) return "image-cache";
+	if (isDir("executor-stage")) return "executor-stage";
+	return null;
+}
+
+/** Does a child of `parent` whose name starts with `prefix` carry a signature? */
+function anySignedChild(parent: string, prefix: string): boolean {
+	try {
+		for (const entry of readdirSync(parent)) {
+			if (!entry.startsWith(prefix)) continue;
+			if (pcArtifactCacheSignature(join(parent, entry)) !== null) return true;
+		}
+	} catch {
+		// no container, no caches in it
+	}
+	return false;
+}
+
+/**
+ * Is a home-relative path under ~/.cache/pc a pc artifact cache, or could it
+ * reach one? The container itself and a glob that selects children answer "yes"
+ * while ANY child carries the signature: a wipe of the container takes every
+ * proven cache with it.
+ */
+export function isPcCacheChildProtected(rel: string, home: string): boolean {
+	if (!underRoot(rel, PC_CACHE_PARENT)) return false;
+	const parent = join(home, PC_CACHE_PARENT);
+	const rest = rel === PC_CACHE_PARENT ? "" : rel.slice(PC_CACHE_PARENT.length + 1);
+	const child = rest.split("/")[0] ?? "";
+	if (child === "" || child === "*") return anySignedChild(parent, "");
+	if (/[*?[]/.test(child)) return anySignedChild(parent, beforeGlob(child));
+	return pcArtifactCacheSignature(join(parent, child)) !== null;
+}
+
+/**
  * Does this path name a protected build-cache root, live inside one, or — as a
  * glob — select one ('~/.cache/*', '~/go/*', '~/.local/share/piercloud/*')?
  */
@@ -289,6 +369,9 @@ export function isProtectedCachePath(path: string, home: string): boolean {
 	}
 	const rel = homeRelative(p, home);
 	if (rel === null) return false;
+	// ~/.cache/pc first: it is a container whose children are decided by their own signature,
+	// not a root (PC_CACHE_PARENT).
+	if (underRoot(rel, PC_CACHE_PARENT)) return isPcCacheChildProtected(rel, home);
 	const relGlobless = beforeGlob(rel);
 	for (const root of HOME_CACHE_ROOTS) {
 		if (underRoot(rel, root)) return true;
@@ -409,7 +492,7 @@ const GO_CLEAN_REASON =
 	FREE_ELSEWHERE;
 
 const ROOT_REASON =
-	"That path is a build cache, not scratch: ~/.cache/go-build and ~/go/pkg/mod (Go), ~/.cache/pc and ~/.local/share/pc/releases* (release cuts; ~/.cache/piercloud is the same roots on a machine that built before 2026-12-14, with byoh-dev-key in it), .local/cut-cache* (cut scratch), ~/.local/state/pc-ci/vulndb (the generation a gate reads, tools/vulndb-fetch.sh), and the docker/podman storage roots (~/.local/share/docker, ~/.local/share/containers, /var/lib/docker, /var/lib/containers, /data/docker-rootless). Removing one means the next build recreates it from nothing. " +
+	"That path is a build cache, not scratch: ~/.cache/go-build and ~/go/pkg/mod (Go), a child of ~/.cache/pc that proves it is a pc artifact cache (its pins/, its image-cache/ or pc-host's executor-stage/ — the signature pc-host's own pc-cache leg reads) and ~/.local/share/pc/releases* (release cuts; ~/.cache/piercloud is the same roots on a machine that built before 2026-12-14, with byoh-dev-key in it), .local/cut-cache* (cut scratch), ~/.local/state/pc-ci/vulndb (the generation a gate reads, tools/vulndb-fetch.sh), and the docker/podman storage roots (~/.local/share/docker, ~/.local/share/containers, /var/lib/docker, /var/lib/containers, /data/docker-rootless). Removing one means the next build recreates it from nothing. A directory under ~/.cache/pc that carries none of that signature is not a cache — a one-off image output is deleted freely. " +
 	FREE_ELSEWHERE;
 
 export const cacheKeepGuardRules = [
