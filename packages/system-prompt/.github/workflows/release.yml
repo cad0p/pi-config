@@ -1,0 +1,39 @@
+name: Release the piercloud archive
+
+# A v<version> tag releases pc-v<version> with the archive and its sha256, built
+# by scripts/pack-pc.sh at the tagged commit. No npm publish, no signature and no
+# secret: the archive is reproducible and its consumer pins the exact sha256.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  pc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: npm test
+      - name: Build and release the archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          BASE="$(node -p "require('./package.json').version")"
+          # The tag is package.json's version, or that version with a -suffix.
+          case "$VERSION" in "$BASE"|"$BASE"-*) ;; *) echo "tag $TAG does not carry package.json's version $BASE" >&2; exit 1;; esac
+          out="$RUNNER_TEMP/pc/pi-system-prompt-$VERSION-pc.tar.gz"
+          bash scripts/pack-pc.sh "$RUNNER_TEMP/pc" "$VERSION"
+          gh release create "pc-$TAG" "$out" "$out.sha256" \
+            --target "$(git rev-parse HEAD)" --title "pc archive of $TAG" \
+            --notes "pc.json, durable/ and shared/ of pi-system-prompt $TAG, packed by scripts/pack-pc.sh (reproducible). Pin the sha256."
