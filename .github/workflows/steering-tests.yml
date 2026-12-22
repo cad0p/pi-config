@@ -51,6 +51,10 @@ jobs:
       # --config.strict-builds=false). Without them pnpm refuses the committed
       # lock with ERR_PNPM_LOCKFILE_CONFIG_MISMATCH, measured 2026-12-22.
       - name: Install the packages pi loads (agent/npm)
+        # The job's defaults.run.working-directory is agent/steering, so a
+        # relative --dir would resolve inside it (measured on CI, 2026-12-22:
+        # "canonicalizing the --dir argument: agent/npm ... No such file").
+        working-directory: .
         run: >-
           pnpm install --dir agent/npm --frozen-lockfile
           --config.auto-install-peers=false
