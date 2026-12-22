@@ -17,9 +17,17 @@
  * are the steering rule's ./uv-tree-guard.ts, which resolves them properly.
  *
  * The path logic and the refusal text are SHARED with that rule
- * (../steering/uv-tree-paths.ts) so the two surfaces cannot disagree. The
- * import crosses from extensions/ into steering/ on purpose: the module
- * imports node builtins only, so it loads in both module graphs.
+ * (./lib/uv-tree-paths.ts, which that rule imports back) so the two surfaces
+ * cannot disagree. The module lives UNDER extensions/ on purpose: it imports
+ * node builtins only, and this tree is the only code the signed config release
+ * delivers to a slice, so an import that reached into steering/ would load on
+ * the laptop and fail there (steering/ is refused by the converge gate, and pi
+ * refuses to start at all when a top-level extension cannot resolve its
+ * imports — measured 2026-12-22 with the delivered file set). extensions/lib/
+ * is the place for it because pi loads only the TOP-LEVEL files of this
+ * directory as extensions (measured the same day: a .ts with no default export
+ * under extensions/lib/ starts pi cleanly). agent/checks/delivered-extensions
+ * holds the line.
  *
  * If this module cannot load, pi reports the extension error and the steering
  * rule still refuses every argument-shaped write — the gap is exactly the
@@ -31,7 +39,7 @@ import {
 	SHARED_UV_WRITE_REASON,
 	cdTargets,
 	redirectWritesIntoSharedUvTree,
-} from "../steering/uv-tree-paths.ts";
+} from "./lib/uv-tree-paths.ts";
 
 /** The redirect target that would land in the shared Python, or null. */
 export function redirectViolation(command: string, cwd: string): string | null {

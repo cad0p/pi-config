@@ -1,0 +1,29 @@
+// The archive a piercloud pins by sha256: reproducible, and carrying exactly the
+// durable half and what it imports.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const root = join(import.meta.dirname, "..");
+
+test("two packs of the same tree are the same bytes, and the archive is pc.json, durable/, shared/ and LICENSE", (t) => {
+  const a = mkdtempSync(join(tmpdir(), "sysprompt-pack-a-"));
+  const b = mkdtempSync(join(tmpdir(), "sysprompt-pack-b-"));
+  t.after(() => { rmSync(a, { recursive: true, force: true }); rmSync(b, { recursive: true, force: true }); });
+  const one = execFileSync("bash", [join(root, "scripts/pack-pc.sh"), a, "9.8.7-20261219.1"], { encoding: "utf8" }).trim();
+  const two = execFileSync("bash", [join(root, "scripts/pack-pc.sh"), b, "9.8.7-20261219.1"], { encoding: "utf8" }).trim();
+  assert.ok(readFileSync(one).equals(readFileSync(two)), "the two archives differ");
+  const members = execFileSync("tar", ["-tzf", one], { encoding: "utf8" }).trim().split("\n").sort();
+  assert.deepEqual(members, ["./", "./LICENSE", "./durable/", "./durable/index.js", "./pc.json", "./shared/", "./shared/replace.js"]);
+  const manifest = JSON.parse(execFileSync("tar", ["-xzOf", one, "./pc.json"], { encoding: "utf8" }));
+  assert.equal(manifest.version, "9.8.7-20261219.1");
+  const sum = readFileSync(one + ".sha256", "utf8");
+  assert.match(sum, /^[0-9a-f]{64}  pi-system-prompt-9\.8\.7-20261219\.1-pc\.tar\.gz\n$/);
+});
+
+test("a version that is not one is refused before anything is written", () => {
+  assert.throws(() => execFileSync("bash", [join(root, "scripts/pack-pc.sh"), tmpdir(), "1.2; rm -rf /"], { stdio: "pipe" }));
+});

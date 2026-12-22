@@ -7,8 +7,11 @@
  * reads such a path blocks this process's main thread for good, so the
  * parent runs it under a spawnSync timeout: a hang IS the failure.
  *
- * Prints one JSON line: { done, readers } — readers are the functions
- * (`<file>:<function>`) that opened the FIFO, so the test can prove each reader was reached.
+ * Prints one JSON line: { done, readers, composed } — readers are the functions
+ * (`<file>:<function>`) that opened the FIFO, so the test can prove each reader
+ * was reached, and `composed` says whether the piercloud steering set was
+ * composed at all: one of the three readers (vision-review) is that set's own
+ * private plugin, so its absence is the set's absence, not a regression.
  *
  * Two passes, because the shipped config routes the same command away from
  * one of the readers. Evaluated first-match-wins, `pr-body-from-vault-file`
@@ -99,5 +102,11 @@ const rawBodyHarness = loadHarness({
 });
 await evaluateAll(rawBodyHarness);
 fs.rmSync(dir, { recursive: true, force: true });
-console.log(JSON.stringify({ done: true, readers: [...readers].sort() }));
+// Whether index.ts composed the piercloud set: merge-guard is the private
+// set's own plugin, and the composer requires the private half whenever its
+// clone is there (a clone present but broken throws at import, above). Read
+// here, in the process that loaded the config, so the parent asserts against
+// the roster this run actually had.
+const composed = (config.plugins ?? []).some((p) => p.name === "merge-guard");
+console.log(JSON.stringify({ done: true, readers: [...readers].sort(), composed }));
 process.exit(0);
