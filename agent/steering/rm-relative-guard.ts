@@ -3,8 +3,9 @@
  * rm-relative-guard — a recursive `rm` on a RELATIVE path is refused
  * unless the same command `&&`-chains an absolute `cd` before it.
  *
- * Incident 2026-11-07 14:59Z (pc-host #587 live leg): the cleanup ran
- * `cd ~/personal/github/pc-host-587live` and then, on a
+ * Incident 2026-11-07 14:59Z (a live-leg cleanup in a sibling repo; the
+ * record lives in the vault): the cleanup ran
+ * `cd <worktree>` and then, on a
  * SEPARATE statement, `rm -rf .local`. The worktree had already
  * vanished, the `cd` failed, and the `rm` ran in the shell's cwd —
  * the pc-tenant primary checkout — deleting pc-tenant/.local
@@ -37,10 +38,10 @@
  * `ctx.command.positionals()` — the same descriptor-bound argv view —
  * never from a hand-rolled shell split.
  *
- * Allowed: anchored operands (`/data/tmp/x`, `~/x`, `$HOME/x`),
+ * Allowed: anchored operands (`$TMPDIR/x`, `~/x`, `$HOME/x`),
  * non-recursive `rm` (`rm file`, `rm -f rel`), `git rm -r foo`
  * (basename `git`, so the rule never routes), and
- * `cd /data/tmp/wt && rm -rf .local`.
+ * `cd $TMPDIR/wt && rm -rf .local`.
  *
  * Known gaps (deliberately out of scope, pinned in the test file):
  *   - `find <rel> -delete` — no `rm` ref exists at all;
@@ -87,7 +88,7 @@ export const ABS_CD_EVENT = "absolute-cd-in-chain";
 
 /**
  * A `cd` to an absolute path, matched against the ref's ENV-RESOLVED
- * text (`cd "$WS" && …` resolves to `cd /data/tmp/…` and matches;
+ * text (`cd "$WS" && …` resolves to `cd $TMPDIR/…` and matches;
  * an unresolvable `cd "$X"` stays raw and does not — fail-closed).
  */
 export const ABSOLUTE_CD =

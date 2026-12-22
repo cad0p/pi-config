@@ -13,12 +13,12 @@
  *
  *   - 2026-12-08 pc-control #929 internal/db/grants.sql — the last 106 lines
  *     (byoh, slice_seed, unlock grants) plus the marker; the next deploy died
- *     in migrate (Goldmine reflection
- *     personal/github/pcad.it-infra/reflections/2026-12-08-never-write-a-file-back-from-a-truncated-read.md)
+ *     in migrate (a vault reflection, 2026-12-08: never write a file back
+ *     from a truncated read)
  *   - 2026-12-10 pc-tenant #1255 ansible/roles/slice_pocketid/tasks/main.yml
  *     (47 of 66 tasks, unparseable YAML) and ansible/tests/pocketid.py
  *     (51 KB of 197 KB), fixed by #1259
- *   - 2026-12-10 pc-host #2482 docs/host-watchdogs.md, fixed by #2639
+ *   - 2026-12-10 a platform host's watchdog doc, fixed the same week
  *
  * The rule: a `write` whose content, or an `edit` whose new text, carries the
  * marker is refused, with the cure in the message (use the edit tool, or page
@@ -142,7 +142,7 @@ export const TRUNCATION_REASON =
 	"[Showing lines 1-1031 of 1323 (50.0KB limit). Use offset=1032 to continue.] " +
 	"Nothing was written, because writing that view back silently deletes everything after it (pc-control #929 internal/db/grants.sql lost 106 lines; " +
 	"pc-tenant #1255 wrote ansible/tests/pocketid.py from 197 KB down to 51 KB and ansible/roles/slice_pocketid/tasks/main.yml from 66 tasks to 47; " +
-	"pc-host #2482 docs/host-watchdogs.md). Instead: " +
+	"a platform host's watchdog doc). Instead: " +
 	"1) change the file with the edit tool (targeted oldText/newText) — it never rewrites the parts you did not read; or " +
 	"2) page to the end first (read the file with offset=<the marker's continue value>, repeating until a read returns no marker) and then write the full content.";
 
