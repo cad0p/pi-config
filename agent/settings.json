@@ -60,7 +60,12 @@
         "-index.ts"
       ]
     },
-    "npm:@cad0p/pi-bash-timeout@next",
+    {
+      "source": "../packages/bash-timeout",
+      "extensions": [
+        "+extensions/bash-timeout.ts"
+      ]
+    },
     "npm:@cad0p/pi-tree-navigator@next",
     {
       "source": "npm:@getpipher/vision",
@@ -87,7 +92,25 @@
     },
     "npm:@cad0p/pi-background-work@next",
     "npm:@cad0p/pi-usage@next",
-    "npm:@cad0p/pi-steering-github@next"
+    "npm:@cad0p/pi-steering-github@next",
+    {
+      "source": "../packages/session-name-notice",
+      "extensions": [
+        "+extensions/session-name-notice.ts"
+      ]
+    },
+    {
+      "source": "../packages/system-prompt",
+      "extensions": [
+        "+extensions/system-prompt.ts"
+      ]
+    },
+    {
+      "source": "../packages/classification-guideline",
+      "extensions": [
+        "+extensions/classification-guideline.ts"
+      ]
+    }
   ],
   "theme": "light/dark",
   "externalEditor": "nvim",

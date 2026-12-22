@@ -1,0 +1,14 @@
+{
+  "name": "systemprompt",
+  "version": "0.1.0",
+  "label": "both",
+  "durable": "durable/index.js",
+  "tools": [],
+  "ops": [],
+  "authority": {
+    "network": "none",
+    "filesystem": "none",
+    "secrets": "none"
+  },
+  "disclosure": "One repair in the system prompt the agent is about to be sent: the standalone word 'pi' becomes 'Pi', so a provider that refuses the lowercase preamble answers. It reads no file, sends nothing and holds no key."
+}

@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:
 import { join } from "node:path";
 import { expectAllows, expectBlocks, loadHarness } from "@cad0p/pi-steering/testing";
 import config from "./index.ts";
-import { HOME, SHARED_UV_WRITE_REASON, coversSharedUvTree } from "./uv-tree-paths.ts";
+import { HOME, SHARED_UV_WRITE_REASON, coversSharedUvTree } from "../extensions/lib/uv-tree-paths.ts";
 import { bashHitsSharedUv } from "./uv-tree-guard.ts";
 import register, { redirectViolation } from "../extensions/uv-tree-redirect-guard.ts";
 

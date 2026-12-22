@@ -1,0 +1,50 @@
+{
+  "name": "@cad0p/pi-member-frame",
+  "version": "0.2.0",
+  "type": "module",
+  "description": "Frame each member's message with its authenticated sender and name the shared space's members, in pi-durable and Pi Roam.",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "files": [
+    "durable",
+    "shared",
+    "pc.json",
+    "plugin.json",
+    "plugin.ts",
+    "worker.ts",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "peerDependencies": {
+    "@earendil-works/p4": "^1.10.0"
+  },
+  "devDependencies": {
+    "@earendil-works/p4": "1.10.0"
+  },
+  "keywords": [
+    "pi-package",
+    "pi",
+    "pi-durable",
+    "member",
+    "frame",
+    "shared-space",
+    "prompt"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cad0p/pi-config.git",
+    "directory": "packages/member-frame"
+  },
+  "bugs": {
+    "url": "https://github.com/cad0p/pi-config/issues"
+  },
+  "homepage": "https://github.com/cad0p/pi-config/tree/main/packages/member-frame#readme",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "pack:pc": "bash scripts/pack-pc.sh"
+  },
+  "license": "MIT",
+  "author": "Pier Carlo Cadoppi (https://github.com/cad0p)"
+}

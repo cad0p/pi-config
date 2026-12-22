@@ -1,0 +1,7 @@
+{
+  "$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+  "name": "pc.memberframe",
+  "version": "0.2.0",
+  "title": "pi-member-frame",
+  "description": "Frames each member's message with its authenticated sender and names the shared space's members in the system prompt."
+}
