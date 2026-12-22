@@ -35,7 +35,7 @@ agent/install/
 
 # --- Dependencies (pnpm install output) ---
 agent/npm/node_modules/
-agent/steering/node_modules/
+agent/steering/node_modules
 agent/pi-fallback-alias-models.json
 agent/crashes.json
 agent/claude-bridge-diag.log
