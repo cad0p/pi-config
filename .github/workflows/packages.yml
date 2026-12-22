@@ -1,0 +1,66 @@
+name: extension packages
+
+# The extensions that moved into this repository (Pier, 2026-12-22: "No move
+# them now! The earlier the better") are tested where they live. Each
+# package's own suite covers three things the move is about: the shared core,
+# the pi half against a stand-in ExtensionAPI, and the durable half against a
+# stand-in host object. No package has a RUNTIME dependency of its own: the one
+# package that must call pi's own code (bash-timeout wraps the built-in bash
+# tool) declares pi as a peerDependency — the host provides it — and as an exact
+# devDependency for its test, with a lockfile. So this job installs ONLY for a
+# package that declares dependencies AND commits that lockfile, with install
+# scripts off: nothing here runs a build, and a package that cannot run its own
+# tests is not a package this repo ships. A package whose declared dependencies
+# its tests never import (member-frame's p4 is the Pi Roam facet's peer) has no
+# lockfile and is skipped by name, not by silence.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Run every package's suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          ran=0
+          for dir in packages/*/; do
+            tests=("$dir"test/*.test.mjs)
+            if [ ${#tests[@]} -eq 0 ]; then
+              echo "== $dir has no test/*.test.mjs; skipped" >&2
+              continue
+            fi
+            ran=$((ran + 1))
+            # "|| true": under set -e an assignment from a failing command substitution would
+            # end the run, and "no dependencies declared" is an answer, not a failure.
+            declares=$(node -e 'const d=require(require("node:path").resolve(process.argv[1], "package.json")); process.exit(Object.keys({...d.dependencies, ...d.devDependencies}).length ? 0 : 1)' "${dir%/}" && echo yes || true)
+            if [ -n "$declares" ] && [ -f "$dir/package-lock.json" ]; then
+              echo "== $dir: installing the dependencies it declares and pins (install scripts off)"
+              ( cd "$dir" && npm ci --ignore-scripts --no-audit --no-fund )
+            elif [ -n "$declares" ]; then
+              echo "== $dir: declares dependencies but commits no lockfile, so nothing is installed" >&2
+            fi
+            echo "== $dir"
+            node --test "${tests[@]}"
+          done
+          if [ "$ran" -eq 0 ]; then
+            echo "no package under packages/ has a test suite" >&2
+            exit 1
+          fi

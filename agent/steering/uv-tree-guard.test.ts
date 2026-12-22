@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:
 import { join } from "node:path";
 import { expectAllows, expectBlocks, loadHarness } from "@cad0p/pi-steering/testing";
 import config from "./index.ts";
-import { HOME, SHARED_UV_WRITE_REASON, coversSharedUvTree } from "./uv-tree-paths.ts";
+import { HOME, SHARED_UV_WRITE_REASON, coversSharedUvTree } from "../extensions/lib/uv-tree-paths.ts";
 import { bashHitsSharedUv } from "./uv-tree-guard.ts";
 import register, { redirectViolation } from "../extensions/uv-tree-redirect-guard.ts";
 
@@ -26,6 +26,23 @@ const CANDIDATES = [
 ];
 /** The shared interpreter this host actually has (the tree must exist). */
 const INTERPRETER = CANDIDATES.find((path) => existsSync(path)) ?? "";
+
+/**
+ * No uv tree, no subject.
+ *
+ * Every case below is about THE shared interpreter this host has: a write
+ * through a venv's `bin/python3` symlink onto it, a `cp`/sed/tee onto it, and
+ * the fixture only ever LINKS into it (the suite never writes to the tree it
+ * protects). A machine without uv — a public CI runner, measured 2026-12-22,
+ * which also carries no `linux-aarch64` tree even when uv is installed — cannot
+ * stand a fixture in for it without inventing the very path the guard derives
+ * from HOME. So the suite SKIPS there with this reason, and runs on the owner's
+ * machine on every 'pnpm test'.
+ */
+const NO_UV_TREE: false | string =
+	INTERPRETER !== ""
+		? false
+		: "this host has no uv interpreter under ~/.local/share/uv/python (the guard's subject is the shared cpython tree a venv links onto; the fixture only links into it, so it cannot be invented here). It runs on the owner's machine, where uv installed one";
 const VENV = join(FIX, "venv");
 const VENV_PYTHON = join(VENV, "bin/python3");
 const OWN_PYTHON = join(FIX, "own-venv/bin/python3");
@@ -33,7 +50,7 @@ const LOCAL_LINK = join(HOME, ".local/bin/python3.13");
 const NOTE = join(FIX, "note.txt");
 const SHIM = join(FIX, "shim");
 
-describe("uv-tree-guard", () => {
+describe("uv-tree-guard", { skip: NO_UV_TREE }, () => {
 	const harness = loadHarness({ config });
 
 	before(() => {

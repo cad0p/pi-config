@@ -1,0 +1,189 @@
+name: npm publish
+
+# The packages under packages/* release one at a time: their own tag
+# (<dir>@<version>), their own npm version, their own release notes. The
+# versioning and the publish are the release pair's job
+# (cad0p/semver-calver-release: release + npm-publish, with package-dir and
+# tag-template, cad0p/semver-calver-release#175); this workflow decides WHICH
+# package runs, and nothing else. A second implementation of the hybrid
+# SemVer+CalVer rule here would be a second release process.
+#
+# THREE THINGS THIS FILE GUARANTEES
+#
+# 1. A package with no change since its own tag does not publish. The change set
+#    is packages/<key> vs the newest "<key>@<version>" tag, computed by
+#    scripts/npm-publish-plan.sh (one home; the dry run and the matrix are the
+#    same answer).
+# 2. A pull request cannot publish. The publish job runs on a push to main (or a
+#    manual run) AND only while a repository variable exists that is unset today.
+# 3. Nothing publishes before npm's trusted-publisher claim names this repository
+#    and THIS file (scripts/npm-trust-claims.sh, #134). Until then the variable
+#    is unset; if it were set early, the gate step in the publish job refuses by
+#    name, because the pinned pair would not know package-dir yet.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One release run at a time per ref: two packages publishing at once is fine (npm
+# is not the shared resource), two runs tagging the same package is not, and a
+# cancelled mid-release run can leave a tag without its release.
+concurrency:
+  group: npm-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: what would publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      count: ${{ steps.plan.outputs.count }}
+    steps:
+      # Tags are the question: "since its own tag" needs all of them.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: plan
+        name: The change set
+        shell: bash
+        run: |
+          set -euo pipefail
+          scripts/npm-publish-plan.sh --format table
+          matrix=$(scripts/npm-publish-plan.sh --format matrix)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          count=$(printf '%s' "$matrix" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s).include.length)))')
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          {
+            echo "### npm release plan"
+            echo ""
+            echo '$~'
+            scripts/npm-publish-plan.sh --format table
+            echo '$~'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  dry-run:
+    name: dry run (a PR publishes nothing)
+    if: github.event_name == 'pull_request'
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: The plan, and why no publish can follow it
+        shell: bash
+        env:
+          COUNT: ${{ needs.plan.outputs.count }}
+          MATRIX: ${{ needs.plan.outputs.matrix }}
+        run: |
+          set -euo pipefail
+          # The matrix is what main would release after this merge. Every leg must
+          # be a package, and every leg IS a package whose own files changed (the
+          # plan above is that answer).
+          printf '%s' "$MATRIX" | node -e '
+            let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
+              const m = JSON.parse(s);
+              if (!Array.isArray(m.include)) throw new Error("matrix has no include array: " + s);
+              for (const leg of m.include) {
+                if (!/^packages\/[a-z0-9-]+$/.test(leg.dir)) throw new Error("bad package dir: " + leg.dir);
+                if (leg.key !== leg.dir.split("/").pop()) throw new Error("bad package key: " + leg.key);
+                if (typeof leg.name !== "string" || !leg.name.startsWith("@cad0p/")) throw new Error("bad package name: " + leg.name);
+              }
+              console.log("matrix legs: " + m.include.length + " (" + m.include.map(l => l.dir).join(", ") + ")");
+            });'
+          echo ""
+          echo "$COUNT package(s) would publish when this merges into main, and only those."
+          echo "This job publishes nothing: the publish job needs a push to main or a manual run, and the repository variable NPM_TRUST_READY."
+
+  publish:
+    # Each leg names its package. A skipped job (a pull request, or the variable
+    # unset) has no matrix, so GitHub prints the expression itself there; that is
+    # the checks list saying "no leg ran", which is exactly true.
+    name: publish ${{ matrix.dir }}
+    needs: plan
+    # A push to main (or a manual run) is the only road to a publish, and the
+    # variable is the claim's switch: it is unset until npm's trusted-publisher
+    # claim names this repository and this file (#134 applied by the owner).
+    if: >-
+      github.event_name != 'pull_request'
+      && vars.NPM_TRUST_READY == 'true'
+      && needs.plan.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Tags and releases need writes; the npm publish is trusted publishing (OIDC),
+    # so no token and no secret is stored anywhere.
+    permissions:
+      contents: write
+      id-token: write
+    strategy:
+      fail-fast: false
+      # Two packages must not race on the same checkout's tags.
+      max-parallel: 1
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The pair is pinned below; a pin that predates package-dir would publish the
+      # wrong manifest, so this step reads the pinned action and refuses by name.
+      - name: The pinned release pair knows package-dir
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAIR_REF: b57af46335825afcbf8173a9fa0a32dbee8d1a01
+        run: |
+          set -euo pipefail
+          for action in release npm-publish; do
+            body=$(gh api "repos/cad0p/semver-calver-release/contents/$action/action.yml?ref=$PAIR_REF" -H "Accept: application/vnd.github.raw" || true)
+            if ! printf '%s' "$body" | grep -q '^  package-dir:'; then
+              echo "::error::the pinned release pair ($PAIR_REF) has no package-dir input on $action: merge cad0p/semver-calver-release#175, then bump the pin in .github/workflows/npm-publish.yml to that commit (or the v1.x release carrying it) and re-run. Nothing is published."
+              exit 1
+            fi
+          done
+          echo "the pinned pair carries package-dir on both actions"
+
+      - name: Release ${{ matrix.name }}
+        id: release
+        uses: cad0p/semver-calver-release/release@b57af46335825afcbf8173a9fa0a32dbee8d1a01 # v1.2.7
+        with:
+          package-dir: ${{ matrix.dir }}
+          tag-template: ${{ matrix.key }}@{version}
+
+      - name: Nothing to release after all
+        if: steps.release.outputs.has_changes != 'true'
+        shell: bash
+        run: echo "::notice::${{ matrix.dir }} has no change since its last tag; the plan and the action agree, nothing is published"
+
+      - name: Publish ${{ matrix.name }} to npm
+        if: steps.release.outputs.has_changes == 'true'
+        uses: cad0p/semver-calver-release/npm-publish@b57af46335825afcbf8173a9fa0a32dbee8d1a01 # v1.2.7
+        with:
+          tag: ${{ matrix.key }}@${{ steps.release.outputs.version }}
+          package-dir: ${{ matrix.dir }}
+
+      # A publish nobody verified is a claim, not a fact: read the registry back.
+      - name: The registry has ${{ matrix.name }}@${{ steps.release.outputs.version }}
+        if: steps.release.outputs.has_changes == 'true'
+        shell: bash
+        env:
+          NAME: ${{ matrix.name }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          for i in 1 2 3 4 5; do
+            if npm view "$NAME@$VERSION" version 2>/dev/null | grep -q "$VERSION"; then
+              echo "$NAME@$VERSION is on the registry"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::$NAME@$VERSION is not on the registry five tries after the publish job said it published it"
+          exit 1

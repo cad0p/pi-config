@@ -1,0 +1,49 @@
+{
+  "name": "@cad0p/pi-bash-timeout",
+  "version": "0.2.0",
+  "type": "module",
+  "description": "Wraps pi's built-in bash tool with a 120s default timeout — preserves the stock renderer and delegates execution to the built-in implementation.",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "files": [
+    "extensions/**/*.ts",
+    "!extensions/**/*.test.ts",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "pi-package",
+    "pi",
+    "bash",
+    "timeout",
+    "safety",
+    "tool-wrapper"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cad0p/pi-config.git",
+    "directory": "packages/bash-timeout"
+  },
+  "homepage": "https://github.com/cad0p/pi-config/tree/main/packages/bash-timeout#readme",
+  "bugs": {
+    "url": "https://github.com/cad0p/pi-config/issues"
+  },
+  "pi": {
+    "extensions": [
+      "./extensions/bash-timeout.ts"
+    ]
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": ">=1.2.0"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.11.0"
+  },
+  "license": "MIT",
+  "author": "Pier Carlo Cadoppi (https://github.com/cad0p)"
+}
