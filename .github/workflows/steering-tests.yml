@@ -37,14 +37,28 @@ jobs:
         with:
           node-version: 22
 
-      - name: Install
+      # pi's install is the ONLY install: agent/node_modules is a committed
+      # symlink to agent/npm/node_modules (agent/checks/steering-deps/check.mjs,
+      # checks 3 and 4), and a @cad0p import from agent/steering resolves
+      # through it. Installing at the repository root did nothing — there is no
+      # manifest above agent/ — so every @cad0p import failed to resolve and
+      # this job was red from the day it was added: a check that is always red
+      # protects nothing (main, 2026-12-22).
+      - name: Install the extensions pi runs
+        working-directory: agent/npm
+        run: pnpm install --frozen-lockfile --config.auto-install-peers=false
+
+      - name: Install the config's own tools
+        working-directory: agent/steering
         run: pnpm install --frozen-lockfile
 
       - name: Typecheck
+        working-directory: agent/steering
         run: pnpm typecheck
 
       # The suite is its own launcher: `node --test`, one process (see
       # agent/steering/test-suite-guard.ts — a worker pool is what the cgroup
       # rule is about).
       - name: Test
+        working-directory: agent/steering
         run: pnpm test
