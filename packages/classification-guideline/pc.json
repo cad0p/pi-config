@@ -1,6 +1,6 @@
 {
   "name": "classification",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "durable": "durable/index.js",
   "tools": [],
   "ops": [],
