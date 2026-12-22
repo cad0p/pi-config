@@ -2,7 +2,7 @@
   "name": "@cad0p/pi-system-prompt",
   "version": "0.1.0",
   "type": "module",
-  "description": "Tell the model the name of the session it answers in, on pi and in a piercloud's durable agent.",
+  "description": "Name the harness \"Pi\" in the system prompt every provider receives, on pi and in a piercloud's durable agent.",
   "engines": {
     "node": ">=22.19.0"
   },
@@ -18,8 +18,7 @@
   "keywords": [
     "pi-package",
     "pi",
-    "session",
-    "name",
+    "system-prompt",
     "prompt"
   ],
   "repository": {
