@@ -87,7 +87,13 @@
     },
     "npm:@cad0p/pi-background-work@next",
     "npm:@cad0p/pi-usage@next",
-    "npm:@cad0p/pi-steering-github@next"
+    "npm:@cad0p/pi-steering-github@next",
+    {
+      "source": "../packages/system-prompt",
+      "extensions": [
+        "+extensions/system-prompt.ts"
+      ]
+    }
   ],
   "theme": "light/dark",
   "externalEditor": "nvim",

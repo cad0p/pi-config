@@ -24,12 +24,13 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/cad0p/pi-system-prompt.git"
+    "url": "git+https://github.com/cad0p/pi-config.git",
+    "directory": "packages/system-prompt"
   },
   "bugs": {
-    "url": "https://github.com/cad0p/pi-system-prompt/issues"
+    "url": "https://github.com/cad0p/pi-config/issues"
   },
-  "homepage": "https://github.com/cad0p/pi-system-prompt#readme",
+  "homepage": "https://github.com/cad0p/pi-config/tree/main/packages/system-prompt#readme",
   "pi": {
     "extensions": [
       "./extensions/system-prompt.ts"

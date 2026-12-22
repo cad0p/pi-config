@@ -25,10 +25,18 @@ A request with nothing to repair is handed back as `undefined` — the harness's
 
 `hook(GenerationTask, …)` answers the string `"pi.generation"`, and that is what `durable/index.js` declares — literally, because a piercloud loads the tree at `/opt/pc-extensions/<name>/`, which has no `node_modules` of its own, so a bare import of `@earendil-works/pi-durable` would not resolve when the tree is loaded. pc-tenant's suite checks the constant against the pinned pi-durable's own `GenerationTask`, so a rename upstream is a red test there rather than a silent no-op.
 
+## Where this lives, and since when
+
+The source moved into **cad0p/pi-config**, at `packages/system-prompt/`, on 2026-12-22 (Pier: "No move them now! The earlier the better"), so the rule that repairs a provider's system prompt lives beside the configuration that runs it. The name and the archive name are unchanged, the history came with the move (`git subtree`, source commit `36000a2`, tag `v0.1.0`), and the old repository still exists for upstream work.
+
+This package was also one of the three behaviours pi-config carried twice: `agent/extensions/system-prompt.ts` was the older copy, with `replaceWord` written inline instead of in `shared/replace.js`, and it was the copy the laptop actually ran. It is deleted; what loads now is this package, by path (`../packages/system-prompt` in `agent/settings.json`).
+
 ## Install (pi)
 
 ```sh
-pi install git:github.com/cad0p/pi-system-prompt
+# From the config this package now lives in (the entry pi-config itself uses):
+#   "packages": [{ "source": "../packages/system-prompt" }]
+pi install git:github.com/cad0p/pi-config
 ```
 
 ## The piercloud archive
