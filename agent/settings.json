@@ -89,6 +89,12 @@
     "npm:@cad0p/pi-usage@next",
     "npm:@cad0p/pi-steering-github@next",
     {
+      "source": "../packages/session-name-notice",
+      "extensions": [
+        "+extensions/session-name-notice.ts"
+      ]
+    },
+    {
       "source": "../packages/system-prompt",
       "extensions": [
         "+extensions/system-prompt.ts"

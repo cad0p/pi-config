@@ -42,7 +42,7 @@
  *     gap as ./dev-shm-guard.ts), so this rule sees the bare word "cat". The
  *     redirect half rides the companion extension
  *     ~/.pi/agent/extensions/uv-tree-redirect-guard.ts, which reads the raw
- *     command string and shares ./uv-tree-paths.ts with this file;
+ *     command string and shares ../extensions/lib/uv-tree-paths.ts with this file;
  *   - an opaque payload ('python3 -c "open(<path>,'w')"', bash -c with a
  *     redirect, a script file) — the parse never reaches inside a quoted
  *     script, exactly as the /dev/shm guard documents;
@@ -68,7 +68,7 @@ import {
 	realTargetPath,
 	lexicalPath,
 	wordTouchesUvTree,
-} from "./uv-tree-paths.ts";
+} from "../extensions/lib/uv-tree-paths.ts";
 
 declare global {
 	interface PiSteeringPredicates {
