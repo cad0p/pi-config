@@ -193,20 +193,35 @@ jobs:
           VERSION: ${{ steps.release.outputs.version }}
         run: |
           set -euo pipefail
-          # THREE MINUTES, NOT FIFTY SECONDS. On the first real OIDC publish
-          # (classification-guideline 0.2.0-20261222.0, run 51155170945) npm had
-          # the version the whole time this loop was giving up: the run went red
-          # with "@cad0p/pi-classification-guideline@0.2.0-20261222.0 is not on
-          # the registry five tries after the publish job said it published it",
-          # and `npm view` answered a minute later. A slow first read of a brand
-          # new name is not a failed publish; a publish that is still absent after
-          # three minutes is.
-          for i in $(seq 1 12); do
-            if npm view "$NAME@$VERSION" version 2>/dev/null | grep -q "$VERSION"; then
-              echo "$NAME@$VERSION is on the registry"
+          # THE ANSWER IS CACHED, NOT LATE. Two runs went red here for publishes
+          # that had worked: run 51155170945 (classification-guideline
+          # 0.2.0-20261222.0) after fifty seconds, and run 51157010123
+          # (bash-timeout 0.2.0-20261222.0 and session-name-notice
+          # 0.1.0-20261222.0) after three minutes — while `npm view <name>
+          # dist-tags` showed `next` pointing at those exact versions. Waiting
+          # longer never helped because `npm view` was answering from its own
+          # cache: the first read, taken a second after the publish, was the one
+          # that stuck for the whole loop.
+          #
+          # So: ask the REGISTRY, not the cache. `--prefer-online` revalidates,
+          # and the registry's own version endpoint has no cache in front of it on
+          # this side at all. Six tries, ten seconds apart, each of them a fresh
+          # question.
+          on_registry() {
+            npm view --prefer-online "$NAME@$VERSION" version 2>/dev/null | grep -q "$VERSION" && return 0
+            # The version endpoint answers 200 for a published version and 404
+            # otherwise, straight from the registry.
+            local status
+            status=$(curl -s -o /dev/null -w '%{http_code}' \
+              "https://registry.npmjs.org/$(printf '%s' "$NAME" | sed 's|/|%2f|')/$VERSION")
+            [ "$status" = "200" ]
+          }
+          for i in $(seq 1 6); do
+            if on_registry; then
+              echo "$NAME@$VERSION is on the registry (try $i)"
               exit 0
             fi
-            sleep 15
+            sleep 10
           done
-          echo "::error::$NAME@$VERSION is not on the registry three minutes after the publish job said it published it"
+          echo "::error::$NAME@$VERSION is not on the registry a minute after the publish job said it published it, asked fresh each time (npm view --prefer-online and the registry's own version endpoint)"
           exit 1
