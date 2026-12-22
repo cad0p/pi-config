@@ -18,10 +18,14 @@
   "keywords": [
     "pi-package",
     "pi",
+    "pi-durable",
     "session",
     "name",
     "prompt"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/cad0p/pi-config.git",
