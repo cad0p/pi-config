@@ -16,6 +16,18 @@
 #   - npm >= 11.15.0 (trusted PUBLISHING itself needs >= 11.5.1; the trust
 #     command needs 11.15.0):  npm install -g npm@^11.15.0
 #   - an interactive login, not a token:  npm login
+#     MEASURED 2026-12-22, on the owner's account (a security key, no TOTP):
+#       * `npm trust ... --json` NEVER starts the 2FA challenge: it answers EOTP with an
+#         authUrl and a doneUrl and exits. Without --json the same command prints
+#         "Authenticate your account at ... / Press ENTER" and runs the challenge. So npm's
+#         stderr is kept below instead of discarded, and the claim runs with its output
+#         visible, because npm can only ask for the factor when it has a terminal;
+#       * worse, on that account the challenge itself does not complete: after a successful
+#         passkey assertion npm's own page answers "Something went wrong. Please try again
+#         later." and its doneUrl stays HTTP 202. The same ceremony completes `npm login` and
+#         `npm publish`, and the npmjs.com Trusted Publisher form (filled correctly, on a
+#         package with no claim at all) adds nothing and shows no error. A claim is therefore
+#         not reachable from that account until npm's trust endpoint answers or a TOTP exists.
 #     * 2FA must be enabled at the account level;
 #     * a granular access token, even one with "bypass 2FA", is REFUSED by the
 #       trust endpoints — the same is true of legacy user/password auth;
@@ -130,10 +142,16 @@ fi
 
 rc=0
 declare -a REPORT=()
+TRUST_ERR=$(mktemp "${TMPDIR:-/tmp}/npm-trust-claims.XXXXXX")
+trap 'rm -f "$TRUST_ERR"' EXIT
 
 # claims_of <package> -> the raw JSON of the trust list, or nothing.
+#
+# STDERR IS KEPT: on a 2FA-gated account npm answers this --json call with an EOTP naming the
+# authUrl and the doneUrl, and discarding it is what turned "npm wants a one-time password" into
+# "trust list unreadable" (measured 2026-12-22). The caller prints those words.
 claims_of() {
-	npm trust list "$1" --json 2>/dev/null || true
+	npm trust list "$1" --json 2>"$TRUST_ERR" || true
 }
 
 # has_piconfig_claim <json> <workflow> -> 0 when a claim names this repo and file.
@@ -206,8 +224,17 @@ for pkg in "${PACKAGES[@]}"; do
 	fi
 	JSON=$(claims_of "$pkg")
 	if [ -z "$JSON" ]; then
-		say "   could not read the claims (npm trust list failed); nothing was changed"
-		REPORT+=("$pkg: trust list unreadable")
+		if grep -q "EOTP" "$TRUST_ERR" 2>/dev/null; then
+			say "   npm wants a one-time password before it will read the claims, and npm's --json"
+			say "   path never starts the browser challenge. npm's own words:"
+			sed 's/^/     /' "$TRUST_ERR" | head -12
+			say "   run 'npm trust list $pkg' WITHOUT --json in a terminal to answer it, then re-run this"
+			REPORT+=("$pkg: the registry asked for a one-time password (the words above say why)")
+		else
+			say "   could not read the claims (npm trust list failed); nothing was changed"
+			sed 's/^/     /' "$TRUST_ERR" | head -12
+			REPORT+=("$pkg: trust list unreadable")
+		fi
 		rc=1
 		continue
 	fi
@@ -220,7 +247,10 @@ for pkg in "${PACKAGES[@]}"; do
 	else
 		say "   would run: npm trust github $pkg --file $WORKFLOW --repo $REPO --allow-publish --yes"
 		if [ "$APPLY" = 1 ]; then
-			if npm trust github "$pkg" --file "$WORKFLOW" --repo "$REPO" --allow-publish --yes >/dev/null 2>&1; then
+			# OUTPUT VISIBLE, for the same measured reason: npm asks for the second factor only when
+			# it has a terminal to ask in, and hiding it turned a challenge into "npm refused".
+			if npm trust github "$pkg" --file "$WORKFLOW" --repo "$REPO" --allow-publish --yes 2>&1 \
+				| sed 's/^/     /' && [ "${PIPESTATUS[0]}" = 0 ]; then
 				JSON2=$(claims_of "$pkg")
 				if has_piconfig_claim "$JSON2" "$WORKFLOW"; then
 					say "   claim added and verified"
