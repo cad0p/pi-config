@@ -1,0 +1,21 @@
+{
+  "why": "Tests that need the owner's machine, skipped ONLY on the CI runner. Their own fix is a follow-up: the suite must stop needing the owner's private checkouts and local paths before these can run on a bare runner (main's ladder, 2026-12-22). One list, one reason each: agent/checks/steering-ci-skips/check.mjs fails the job when a name here no longer exists in the tests, so the list cannot rot, and `pnpm test` locally still runs every one of them.",
+  "skips": [
+    {
+      "name": "the linked @cad0p engine matches this layer's pins",
+      "reason": "reads the engine install pi wrote into the owner's agent dir, which a bare runner does not have"
+    },
+    {
+      "name": "global config — shape",
+      "reason": "loads the composed global config, which composes the owner's private checkouts"
+    },
+    {
+      "name": "global config — github rules (issue-link + vault body-file policy)",
+      "reason": "same composition, plus the owner's note paths"
+    },
+    {
+      "name": "the full config never blocks on a non-regular body path",
+      "reason": "needs a writer-less FIFO and the composed global config on a real filesystem"
+    }
+  ]
+}

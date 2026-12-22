@@ -56,9 +56,15 @@ jobs:
         working-directory: agent/steering
         run: pnpm typecheck
 
+      # The machine-bound tests are skipped HERE ONLY, through one list with a
+      # reason each (agent/steering/ci-skips.json); `pnpm test` locally still
+      # runs every one of them, and agent/checks/steering-ci-skips/check.mjs
+      # turns this job RED when a listed test no longer exists, so the list
+      # cannot rot. No continue-on-error: a new failure must fail this job.
+      #
       # The suite is its own launcher: `node --test`, one process (see
       # agent/steering/test-suite-guard.ts — a worker pool is what the cgroup
       # rule is about).
       - name: Test
         working-directory: agent/steering
-        run: pnpm test
+        run: node ../checks/steering-ci-skips/run.mjs
