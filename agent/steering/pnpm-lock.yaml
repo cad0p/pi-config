@@ -8,6 +8,15 @@ importers:
 
   .:
     devDependencies:
+      '@cad0p/pi-napkin':
+        specifier: 0.7.3-20261215.3
+        version: 0.7.3-20261215.3(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3))(@earendil-works/pi-tui@0.85.1)(@sinclair/typebox@0.34.52)
+      '@cad0p/pi-steering':
+        specifier: 0.2.0-20261221.0
+        version: 0.2.0-20261221.0(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3))
+      '@cad0p/pi-steering-github':
+        specifier: 0.1.0-20261211.0
+        version: 0.1.0-20261211.0(@cad0p/pi-steering@0.2.0-20261221.0(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3)))(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3))(@earendil-works/pi-tui@0.85.1)(@sinclair/typebox@0.34.52)
       '@earendil-works/pi-coding-agent':
         specifier: 0.85.1
         version: 0.85.1(ws@8.21.3)
@@ -129,6 +138,56 @@ packages:
   '@babel/runtime@7.29.7':
     resolution: {integrity: sha512-Nq8OhGWiZIZGV6hLHoyAKLLcJihP/xFeBMGJoUrxTX2psI8dCifzLhZISFb+VWS3wFMRDmCGw5R+dOySCqPLhw==}
     engines: {node: '>=6.9.0'}
+
+  '@cad0p/napkin@0.14.0':
+    resolution: {integrity: sha512-ZAzS1Wxn5j/sxAbfa2QI6/5vK/aDgb38earcESDqp8h6O/4lepNqsFMOOV/TYkIbL1U8ZgpCuTGgp9Wm81843A==}
+    hasBin: true
+
+  '@cad0p/napkin@0.14.0-20261214.0':
+    resolution: {integrity: sha512-DmrnWSgVtpTPc7eFpP3fEdP7+MrcH0rERc6asy7qhJwbYRMHGo9an4vzIkN2aWDpOzusDWtTnip55ykMZn+uwQ==}
+    engines: {node: '>=22.16'}
+    hasBin: true
+
+  '@cad0p/pi-napkin@0.7.0-20260814.0':
+    resolution: {integrity: sha512-xRCSD644EP77A2AAtLSxF0jBiMthFMTLxdMyboYwGGwq0QucJb7ccwpXPLE9im9KIYjqtlrVsb/JJq8y9NvDgQ==}
+    peerDependencies:
+      '@earendil-works/pi-coding-agent': '>=0.74.0'
+      '@earendil-works/pi-tui': '>=0.74.0'
+      '@sinclair/typebox': ^0.34.49
+
+  '@cad0p/pi-napkin@0.7.3-20261215.3':
+    resolution: {integrity: sha512-/Kb7Y1vVXc0y4sguPt/j/mG+p5zAI9Aa5JglB2tExi9UOzMae35J2L48Jp7vGn+l6KYAe8/DFCKu+yJxJWuwBw==}
+    peerDependencies:
+      '@earendil-works/pi-coding-agent': '>=0.86.0'
+      '@earendil-works/pi-tui': '>=0.74.0'
+      '@sinclair/typebox': ^0.34.49
+
+  '@cad0p/pi-steering-flags@0.1.1-20261211.0':
+    resolution: {integrity: sha512-ZcvqSZ+ilDKuwf1KOJzcdITR7f5ARGAAHqcQq5A88u8Wn43VZ7rI2Cab4xdK5R4YGvOjuoY9ISO7MXV03sjIxA==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      '@cad0p/pi-steering': 0.2.0-20261211.0
+
+  '@cad0p/pi-steering-github@0.1.0-20261211.0':
+    resolution: {integrity: sha512-l95UKa4mwCPsNqEwhiR71L8ClnJ/nmA5affce4UHZ9YTLVxUTF9ulT/icMmGapeLVOnqB8BD2QYzzLK/5eMkog==}
+    engines: {node: '>=22.19.0'}
+    peerDependencies:
+      '@cad0p/pi-steering': 0.2.0-20261211.0
+
+  '@cad0p/pi-steering@0.2.0-20261221.0':
+    resolution: {integrity: sha512-FbNuLKjt4l+5gjLPy+v4aSyqeXWn/NHs+lhoLce1XoyvwSzgYrDwk30aBVHj8SYSEr0VB+Z3Z7bXBKx1Tc9sbg==}
+    engines: {node: '>=22.19.0'}
+    hasBin: true
+    peerDependencies:
+      '@earendil-works/pi-coding-agent': '>=0.79.1'
+
+  '@cad0p/unbash-walker@0.1.0-20260904.0':
+    resolution: {integrity: sha512-FWstcWAriXgYnLJZcyj1E2ExRvYDku3CARRorQX1ROVFRjbjfN4QaiQ1LumpXbPa4MtoZAAqnX+yc1m2LM8ZUw==}
+    engines: {node: '>=22'}
+
+  '@cad0p/unbash-walker@0.1.0-20261211.0':
+    resolution: {integrity: sha512-1REB8KTly1Pn+A5MDU5vll4E1BStiT5N1P3gS+zZsGFepJWKcRLvWsKPBpJyi8JxBN/N/Kwj6rC4x8hxGcUtQg==}
+    engines: {node: '>=22'}
 
   '@earendil-works/chord@0.85.1':
     resolution: {integrity: sha512-VDlkEC3dhCzQ5fcyH1OhG19dq+6jCn+rqc/iXFivwDYGR5anwo2RCiXij9PpHhqNR5GuhhE+Er69Zi1Sn4eY6w==}
@@ -419,6 +478,9 @@ packages:
   '@silvia-odwyer/photon-node@0.3.4':
     resolution: {integrity: sha512-bnly4BKB3KDTFxrUIcgCLbaeVVS8lrAkri1pEzskpmxu9MdfGQTy8b8EgcD83ywD3RPMsIulY8xJH5Awa+t9fA==}
 
+  '@sinclair/typebox@0.34.52':
+    resolution: {integrity: sha512-XiMQh7qqVlxZzcVD+kkGMNGMzcTrDMLWI7S4x7z1MkCkbDPrekpZXEUK0eZqZFMuHQg2a2DZOcDIh9o5v3Gonw==}
+
   '@smithy/core@3.31.1':
     resolution: {integrity: sha512-CyogUINxvi7C7LDsh8Syo6hVJOT9ckz4rG8dRZfTJ8r91HkMY59PnNooaj7WcHyxEkxPfBAmbgztZU+xTo76lg==}
     engines: {node: '>=18.0.0'}
@@ -472,6 +534,12 @@ packages:
     resolution: {integrity: sha512-MnA+YT8fwfJPgBx3m60MNqakm30XOkyIoH1y6huTQvC0PwZG7ki8NacLBcrPbNoo8vEZy7Jpuk7+jMO+CUovTQ==}
     engines: {node: '>= 14'}
 
+  argparse@1.0.10:
+    resolution: {integrity: sha512-o5Roy6tNG4SL/FOkCAN6RzjiakZS25RLYFrcMttJqbdd8BWrnA+fGz57iN5Pb06pvBGvl5gQ0B48dJlslXvoTg==}
+
+  argparse@2.0.1:
+    resolution: {integrity: sha512-8+9WqebbFzpX9OR+Wa6O29asIogeRMzcGtAINdpMHHyAg10f05aSFVBbcEqGf/PXw1EjAZ+q2/bEBg3DvurK3Q==}
+
   balanced-match@4.0.4:
     resolution: {integrity: sha512-BLrgEcRTwX2o6gGxGOCNyMvGSp35YofuYzw9h1IMTRmKqttAZZVU67bdb9Pr2vUHA8+j3i2tJfjO6C6+4myGTA==}
     engines: {node: 18 || 20 || >=22}
@@ -495,6 +563,10 @@ packages:
   chalk@5.6.2:
     resolution: {integrity: sha512-7NzBL0rN6fMUW+f7A6Io4h40qQlG+xGmtMxfbnH/K7TAtt8JQWVQK+6g0UXKMeVJoyV5EkkNsErQ8pVD3bLHbA==}
     engines: {node: ^12.17.0 || ^14.13 || >=16.0.0}
+
+  commander@14.0.3:
+    resolution: {integrity: sha512-H+y0Jo/T1RZ9qPP4Eh1pkcQcLRglraJaSLoyOtHxu6AapkjWVCy2Sit1QQ4x3Dng8qDlSsZEet7g5Pq06MvTgw==}
+    engines: {node: '>=20'}
 
   cross-spawn@7.0.6:
     resolution: {integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==}
@@ -525,6 +597,15 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
+  esprima@4.0.1:
+    resolution: {integrity: sha512-eGuFFw7Upda+g4p+QHvnW0RyTX/SVeJBDM/gCtMARO0cLuT2HcEKnTPvhjV6aGeqrCB/sbNop0Kszm0jsaWU4A==}
+    engines: {node: '>=4'}
+    hasBin: true
+
+  extend-shallow@2.0.1:
+    resolution: {integrity: sha512-zCnTtlxNoAiDc3gqY2aYAWFx7XWWiasuF2K8Me5WbN8otHKTUKBwjPtNpRs/rbUZm7KxWAaNj7P1a/p52GbVug==}
+    engines: {node: '>=0.10.0'}
+
   extend@3.0.2:
     resolution: {integrity: sha512-fjquC59cD7CyW6urNXK0FBufkZcoiGG80wTuPujX590cB5Ttln20E2UB4S/WARVqhXffZl2LNgS+gQdPIIim/g==}
 
@@ -551,6 +632,12 @@ packages:
     resolution: {integrity: sha512-QRbvDIbx6YklUe6RxeTeleMR0yv3cYH6PsPZHcnVn7xv7zO1BHN8r0XETu8n6Ye3Q+ahtSarc3WgtNWmehIBfA==}
     engines: {node: '>=18'}
 
+  glimpseui@0.3.7:
+    resolution: {integrity: sha512-dN+DV3SDemA0DtoOaIKtEdN6qg7UL7Jwjsm0tE3IyKGRFQqo3UYNtdrPG4lXCH7HUkol0WMihieVgnWofdy/cw==}
+    engines: {node: '>=18'}
+    os: [darwin]
+    hasBin: true
+
   google-auth-library@10.9.1:
     resolution: {integrity: sha512-i1ydyHrqcIxXkWh/uBmVkzCvIuq5yiK2ATndIe5XxKholrG/MTYP9xGYka4sQhrbIAgGjL2B6NOE7rFaiF3fXw==}
     engines: {node: '>=18'}
@@ -561,6 +648,10 @@ packages:
 
   graceful-fs@4.2.11:
     resolution: {integrity: sha512-RbJ5/jmFcNNCcDV5o9eTnBLJ/HszWV0P73bc+Ff4nS/rJj+YaS6IGyiOL0VoBYX+l1Wrl3k63h/KrH+nhJ0XvQ==}
+
+  gray-matter@4.0.3:
+    resolution: {integrity: sha512-5v6yZd4JK3eMI3FqqCouswVqwugaA9r4dNZB1wwcmrD02QkV5H0y7XBQW8QwQqEaZY1pM9aqORSORhJRdNK44Q==}
+    engines: {node: '>=6.0'}
 
   grok-mermaid@0.2.2:
     resolution: {integrity: sha512-XcJEP5dDC8liHBh52mlLjU18fNvu1ckFsu0QpIG3+APZ270fsj9wxpiA6cOURmbUEuoMVgjbC2+UYgTdCqqgzA==}
@@ -581,15 +672,34 @@ packages:
     resolution: {integrity: sha512-vK9P5/iUfdl95AI+JVyUuIcVtd4ofvtrOr3HNtM2yxC9bnMbEdp3x01OhQNnjb8IJYi38VlTE3mBXwcfvywuSw==}
     engines: {node: '>= 14'}
 
+  ignore@7.0.18:
+    resolution: {integrity: sha512-bI/oTzsM5+A0ZoAToYlhqkGAsbmxf8P2umUxhZXW12h2OzBYmy5BqRITFzd7FIzbS7fK15X4t6JmyzXgzdel+g==}
+    engines: {node: '>= 4'}
+
   ignore@7.0.5:
     resolution: {integrity: sha512-Hs59xBNfUIunMFgWAbGX5cq6893IbWg4KnrjbYwX3tx0ztorVgTDA6B2sxf8ejHJ4wz8BqGUMYlnzNBer5NvGg==}
     engines: {node: '>= 4'}
 
+  is-extendable@0.1.1:
+    resolution: {integrity: sha512-5BMULNob1vgFX6EjQw5izWDxrecWK9AM72rugNr0TFldMOi0fj6Jk+zeKIt0xGj4cEfQIJth4w3OKWOJ4f+AFw==}
+    engines: {node: '>=0.10.0'}
+
   isexe@2.0.0:
     resolution: {integrity: sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw==}
 
+  jexl@2.3.0:
+    resolution: {integrity: sha512-ecqln4kTWNkMwbFvTukOMDq1jy1GcPzvshhMp/s4pxU86xdLDq7HbDRa87DfMfbSAOS8V6EwvCdfs0S+w/iycA==}
+
   jiti@2.7.0:
     resolution: {integrity: sha512-AC/7JofJvZGrrneWNaEnJeOLUx+JlGt7tNa0wZiRPT4MY1wmfKjt2+6O2p2uz2+skll8OZZmJMNqeke7kKbNgQ==}
+    hasBin: true
+
+  js-yaml@3.15.3:
+    resolution: {integrity: sha512-QsPdBRWuIiRWy9ig+QjZEKaDTc89F1q8fvfiT2ZKPEm0iZbIxsL3zeivFQY0qyGNIartbFz2UEm8RGgMU5mVBQ==}
+    hasBin: true
+
+  js-yaml@4.3.3:
+    resolution: {integrity: sha512-Ba8qCsNXxvfnGJyExbqwstn5IFwq8XC2HkzWmJasttDy0B+wDPhZ6CfwcSpSUcgjChic8VBPQG0yumFhofT0rQ==}
     hasBin: true
 
   json-bigint@1.0.0:
@@ -604,6 +714,10 @@ packages:
 
   jws@4.0.1:
     resolution: {integrity: sha512-EKI/M/yqPncGUUh44xz0PxSidXFr/+r0pA70+gIYhjv+et7yxM+s29Y+VGDkovRofQem0fs7Uvf4+YmAdyRduA==}
+
+  kind-of@6.0.3:
+    resolution: {integrity: sha512-dcS1ul+9tmeD95T+x28/ehLgd9mENa3LsvDTtzm3vyBEO7RPptvAD+t44WVXaUjTBRcrpFeFlC8WCruUR456hw==}
+    engines: {node: '>=0.10.0'}
 
   long@5.3.2:
     resolution: {integrity: sha512-mNAgZ1GmyNhD7AuqnTG3/VQ26o760+ZYBPKjPvugO8+nLbYfX6TVpJPseBvopbdY+qpZ/lKUnmEc1LeZYS3QAA==}
@@ -620,6 +734,9 @@ packages:
   minimatch@10.2.5:
     resolution: {integrity: sha512-MULkVLfKGYDFYejP07QOurDLLQpcjk7Fw+7jXS2R2czRQzR56yHRveU5NDJEOviH+hETZKSkIk5c+T23GjFUMg==}
     engines: {node: 18 || 20 || >=22}
+
+  minisearch@7.2.0:
+    resolution: {integrity: sha512-dqT2XBYUOZOiC5t2HRnwADjhNS2cecp9u+TJRiJ1Qp/f5qjkeT5APcGPjHw+bz89Ms8Jp+cG4AlE+QZ/QnDglg==}
 
   ms@2.1.3:
     resolution: {integrity: sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==}
@@ -673,6 +790,10 @@ packages:
   safe-buffer@5.2.1:
     resolution: {integrity: sha512-rp3So07KcdmmKbGvgaNxQSJr7bGVSVk5S9Eq1F+ppbRo70+YeaDxkw5Dd8NPN+GD6bjnYm2VuPuCXmpuYvmCXQ==}
 
+  section-matter@1.0.0:
+    resolution: {integrity: sha512-vfD3pmTzGpufjScBh50YHKzEu2lxBWhVEHsNGoEXmCmn2hKGfeNLYMzCJpe8cD7gqX7TJluOVpBkAequ6dgMmA==}
+    engines: {node: '>=4'}
+
   semver@7.8.0:
     resolution: {integrity: sha512-AcM7dV/5ul4EekoQ29Agm5vri8JNqRyj39o0qpX6vDF2GZrtutZl5RwgD1XnZjiTAfncsJhMI48QQH3sN87YNA==}
     engines: {node: '>=10'}
@@ -689,8 +810,18 @@ packages:
   signal-exit@3.0.7:
     resolution: {integrity: sha512-wnD2ZE+l+SPC/uoS0vXeE9L1+0wuaMqKlfz9AMUo38JsyLSBWSFcHR1Rri62LZc12vLr1gb3jl7iwQhgwpAbGQ==}
 
+  sprintf-js@1.0.3:
+    resolution: {integrity: sha512-D9cPgkvLlV3t3IzL0D0YLvGA9Ahk4PcvVwUbN0dSGr1aP0Nrt4AEnTUbuGvquEC0mA64Gqt1fzirlRs5ibXx8g==}
+
+  sql.js@1.17.0:
+    resolution: {integrity: sha512-HNdo5+2eSTEm7iLcfXUd2mjZX3Oe+5mJ0uDgIpirS7gSLHhZIw9kWDWxNcDVeFGEIBxJlkgo525g0CZJoH8GgA==}
+
   standardwebhooks@1.1.1:
     resolution: {integrity: sha512-bCbX9ZEyFkWPsRz7Bl3NuQUJohmwGSev/yhr7vhaGPlc4AfIrspIRa6cPTBuI1ItmrTDJ4d/S2hCsfe4+vQGnQ==}
+
+  strip-bom-string@1.0.0:
+    resolution: {integrity: sha512-uCC2VHvQRYu+lMh4My/sFNmF2klFymLX1wHJeXnbEJERpV/ZsVuonzerjfrGpIGF7LBVa1O7i9kjiWvJiFck8g==}
+    engines: {node: '>=0.10.0'}
 
   ts-algebra@2.0.0:
     resolution: {integrity: sha512-FPAhNPFMrkwz76P7cdjdmiShwMynZYN6SgOujD1urY4oNm80Ou9oMdmbR45LotcKOXoy7wSmHkRFE6Mxbrhefw==}
@@ -705,6 +836,14 @@ packages:
     resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
     engines: {node: '>=14.17'}
     hasBin: true
+
+  unbash@3.0.0:
+    resolution: {integrity: sha512-FeFPZ/WFT0mbRCuydiZzpPFlrYN8ZUpphQKoq4EeElVIYjYyGzPMxQR/simUwCOJIyVhpFk4RbtyO7RuMpMnHA==}
+    engines: {node: '>=14'}
+
+  unbash@4.0.12:
+    resolution: {integrity: sha512-PnKvRX+Fbxl/usVlTr/31tXIOVAH+8OdC9qaxUQcvurwEnoc3Vk/ipi2Ce8IjMxzK9byfSGdsUBjqqJGc1o5lw==}
+    engines: {node: '>=14'}
 
   undici-types@6.21.0:
     resolution: {integrity: sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ==}
@@ -962,6 +1101,78 @@ snapshots:
 
   '@babel/runtime@7.29.7': {}
 
+  '@cad0p/napkin@0.14.0':
+    dependencies:
+      chalk: 5.6.2
+      commander: 14.0.3
+      gray-matter: 4.0.3
+      ignore: 7.0.18
+      jexl: 2.3.0
+      jiti: 2.7.0
+      js-yaml: 4.3.3
+      minisearch: 7.2.0
+      sql.js: 1.17.0
+    optionalDependencies:
+      glimpseui: 0.3.7
+
+  '@cad0p/napkin@0.14.0-20261214.0':
+    dependencies:
+      chalk: 5.6.2
+      commander: 14.0.3
+      gray-matter: 4.0.3
+      ignore: 7.0.18
+      jexl: 2.3.0
+      js-yaml: 4.3.3
+      minisearch: 7.2.0
+      sql.js: 1.17.0
+    optionalDependencies:
+      glimpseui: 0.3.7
+
+  '@cad0p/pi-napkin@0.7.0-20260814.0(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3))(@earendil-works/pi-tui@0.85.1)(@sinclair/typebox@0.34.52)':
+    dependencies:
+      '@cad0p/napkin': 0.14.0
+      '@earendil-works/pi-coding-agent': 0.85.1(ws@8.21.3)
+      '@earendil-works/pi-tui': 0.85.1
+      '@sinclair/typebox': 0.34.52
+
+  '@cad0p/pi-napkin@0.7.3-20261215.3(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3))(@earendil-works/pi-tui@0.85.1)(@sinclair/typebox@0.34.52)':
+    dependencies:
+      '@cad0p/napkin': 0.14.0-20261214.0
+      '@cad0p/unbash-walker': 0.1.0-20260904.0
+      '@earendil-works/pi-coding-agent': 0.85.1(ws@8.21.3)
+      '@earendil-works/pi-tui': 0.85.1
+      '@sinclair/typebox': 0.34.52
+      unbash: 4.0.12
+
+  '@cad0p/pi-steering-flags@0.1.1-20261211.0(@cad0p/pi-steering@0.2.0-20261221.0(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3)))':
+    dependencies:
+      '@cad0p/pi-steering': 0.2.0-20261221.0(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3))
+
+  '@cad0p/pi-steering-github@0.1.0-20261211.0(@cad0p/pi-steering@0.2.0-20261221.0(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3)))(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3))(@earendil-works/pi-tui@0.85.1)(@sinclair/typebox@0.34.52)':
+    dependencies:
+      '@cad0p/pi-napkin': 0.7.0-20260814.0(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3))(@earendil-works/pi-tui@0.85.1)(@sinclair/typebox@0.34.52)
+      '@cad0p/pi-steering': 0.2.0-20261221.0(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3))
+      '@cad0p/pi-steering-flags': 0.1.1-20261211.0(@cad0p/pi-steering@0.2.0-20261221.0(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3)))
+    transitivePeerDependencies:
+      - '@earendil-works/pi-coding-agent'
+      - '@earendil-works/pi-tui'
+      - '@sinclair/typebox'
+
+  '@cad0p/pi-steering@0.2.0-20261221.0(@earendil-works/pi-coding-agent@0.85.1(ws@8.21.3))':
+    dependencies:
+      '@cad0p/unbash-walker': 0.1.0-20261211.0
+      '@earendil-works/pi-coding-agent': 0.85.1(ws@8.21.3)
+      jiti: 2.7.0
+      unbash: 3.0.0
+
+  '@cad0p/unbash-walker@0.1.0-20260904.0':
+    dependencies:
+      unbash: 4.0.12
+
+  '@cad0p/unbash-walker@0.1.0-20261211.0':
+    dependencies:
+      unbash: 4.0.12
+
   '@earendil-works/chord@0.85.1':
     dependencies:
       esbuild: 0.28.1
@@ -1196,6 +1407,8 @@ snapshots:
 
   '@silvia-odwyer/photon-node@0.3.4': {}
 
+  '@sinclair/typebox@0.34.52': {}
+
   '@smithy/core@3.31.1':
     dependencies:
       '@smithy/types': 4.16.1
@@ -1259,6 +1472,12 @@ snapshots:
 
   agent-base@7.1.4: {}
 
+  argparse@1.0.10:
+    dependencies:
+      sprintf-js: 1.0.3
+
+  argparse@2.0.1: {}
+
   balanced-match@4.0.4: {}
 
   base64-js@1.5.1: {}
@@ -1274,6 +1493,8 @@ snapshots:
   buffer-equal-constant-time@1.0.1: {}
 
   chalk@5.6.2: {}
+
+  commander@14.0.3: {}
 
   cross-spawn@7.0.6:
     dependencies:
@@ -1322,6 +1543,12 @@ snapshots:
       '@esbuild/win32-ia32': 0.28.1
       '@esbuild/win32-x64': 0.28.1
 
+  esprima@4.0.1: {}
+
+  extend-shallow@2.0.1:
+    dependencies:
+      is-extendable: 0.1.1
+
   extend@3.0.2: {}
 
   fast-sha256@1.3.0: {}
@@ -1353,6 +1580,9 @@ snapshots:
 
   get-east-asian-width@1.6.0: {}
 
+  glimpseui@0.3.7:
+    optional: true
+
   google-auth-library@10.9.1:
     dependencies:
       base64-js: 1.5.1
@@ -1367,6 +1597,13 @@ snapshots:
   google-logging-utils@1.1.3: {}
 
   graceful-fs@4.2.11: {}
+
+  gray-matter@4.0.3:
+    dependencies:
+      js-yaml: 3.15.3
+      kind-of: 6.0.3
+      section-matter: 1.0.0
+      strip-bom-string: 1.0.0
 
   grok-mermaid@0.2.2: {}
 
@@ -1390,11 +1627,28 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
+  ignore@7.0.18: {}
+
   ignore@7.0.5: {}
+
+  is-extendable@0.1.1: {}
 
   isexe@2.0.0: {}
 
+  jexl@2.3.0:
+    dependencies:
+      '@babel/runtime': 7.29.7
+
   jiti@2.7.0: {}
+
+  js-yaml@3.15.3:
+    dependencies:
+      argparse: 1.0.10
+      esprima: 4.0.1
+
+  js-yaml@4.3.3:
+    dependencies:
+      argparse: 2.0.1
 
   json-bigint@1.0.0:
     dependencies:
@@ -1416,6 +1670,8 @@ snapshots:
       jwa: 2.0.1
       safe-buffer: 5.2.1
 
+  kind-of@6.0.3: {}
+
   long@5.3.2: {}
 
   lru-cache@11.5.2: {}
@@ -1425,6 +1681,8 @@ snapshots:
   minimatch@10.2.5:
     dependencies:
       brace-expansion: 5.0.9
+
+  minisearch@7.2.0: {}
 
   ms@2.1.3: {}
 
@@ -1475,6 +1733,11 @@ snapshots:
 
   safe-buffer@5.2.1: {}
 
+  section-matter@1.0.0:
+    dependencies:
+      extend-shallow: 2.0.1
+      kind-of: 6.0.3
+
   semver@7.8.0: {}
 
   shebang-command@2.0.0:
@@ -1485,10 +1748,16 @@ snapshots:
 
   signal-exit@3.0.7: {}
 
+  sprintf-js@1.0.3: {}
+
+  sql.js@1.17.0: {}
+
   standardwebhooks@1.1.1:
     dependencies:
       '@stablelib/base64': 1.0.1
       fast-sha256: 1.3.0
+
+  strip-bom-string@1.0.0: {}
 
   ts-algebra@2.0.0: {}
 
@@ -1497,6 +1766,10 @@ snapshots:
   typebox@1.3.7: {}
 
   typescript@5.9.3: {}
+
+  unbash@3.0.0: {}
+
+  unbash@4.0.12: {}
 
   undici-types@6.21.0: {}
 

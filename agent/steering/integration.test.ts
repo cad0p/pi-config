@@ -50,9 +50,13 @@ import type { ExecResult } from "@earendil-works/pi-coding-agent";
 // The pinned perl strip program, imported from the installed package's
 // own dist so the test can never drift from the predicate's token
 // byte-pin (the package does not re-export it from its root). Resolved
-// through agent/node_modules, the committed symlink into pi's install, so
-// this file reads the same copy pi runs and holds no path of its own.
-import { BODY_STRIP } from "../node_modules/@cad0p/pi-steering-github/dist/predicates/missing-vault-body-file.js";
+// through this workspace's OWN dependency — @cad0p/pi-steering-github is a
+// devDependency of agent/steering, pinned to the version the live config
+// loads — and not through agent/node_modules, the committed symlink into
+// pi's install: that link is a laptop artefact (it dangles anywhere pi has
+// not installed its packages, CI first of all), and a suite that cannot run
+// without it is a suite nobody runs.
+import { BODY_STRIP } from "./node_modules/@cad0p/pi-steering-github/dist/predicates/missing-vault-body-file.js";
 
 // The config is loaded through pi-steering's real loader (jiti
 // evalModule) rather than statically imported: the test runner's

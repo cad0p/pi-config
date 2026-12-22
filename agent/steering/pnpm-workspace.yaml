@@ -9,6 +9,12 @@ allowBuilds:
   glimpseui: false
   protobufjs: false
 minimumReleaseAgeExclude:
+  # The engine the guards import (type Rule, definePredicate, @cad0p/pi-steering/testing),
+  # pinned to the version the live config actually loads: a prerelease is younger than the
+  # minimum release age, so it has to be named here or pnpm refuses to install it at all.
+  - '@cad0p/pi-napkin@0.7.3-20261215.3'
+  - '@cad0p/pi-steering@0.2.0-20261221.0'
+  - '@cad0p/pi-steering-github@0.1.0-20261211.0'
   - '@cad0p/unbash-walker@0.1.0-20260816.0 || 0.1.0-20261211.0 || 0.1.0'
   - '@cad0p/pi-steering@0.2.0-20260813.0 || 0.2.0-20260816.0 || 0.2.0-20260821.0 || 0.2.0-20260824.1 || 0.2.0-20260825.0 || 0.2.0-20260908.1 || 0.2.0-20261121.0 || 0.2.0-20261209.0 || 0.2.0-20261210.0 || 0.2.0-20261211.0 || 0.2.0-20261215.0 || 0.2.0-20261216.2'
   - '@cad0p/pi-napkin@0.7.0-20260814.0 || 0.7.0-20260814.1 || 0.7.0-20260814.2'
