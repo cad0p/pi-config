@@ -93,6 +93,12 @@
       "extensions": [
         "+extensions/session-name-notice.ts"
       ]
+    },
+    {
+      "source": "../packages/system-prompt",
+      "extensions": [
+        "+extensions/system-prompt.ts"
+      ]
     }
   ],
   "theme": "light/dark",
