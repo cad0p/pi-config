@@ -79,14 +79,17 @@ describe("the full config never blocks on a non-regular body path", () => {
 		assert.equal(run.signal, null, `probe hung (killed by ${run.signal}): a rule still reads the FIFO\n${run.stderr}`);
 		assert.equal(run.status, 0, run.stderr);
 		const line = run.stdout.trim().split("\n").at(-1) ?? "";
-		const result = JSON.parse(line) as { done: boolean; readers: string[] };
+		const result = JSON.parse(line) as { done: boolean; readers: string[]; composed: boolean };
 		assert.equal(result.done, true);
-		// The probe reached every reader that froze pi, so this test covers them:
-		for (const reader of [
-			"no-bare-citation.ts:readOrNull",
-			"vision-review.ts:readOrNull",
-			"body-keyword.js:bodyHasClosingKeyword",
-		]) {
+		// The probe reached every reader that froze pi, so this test covers them.
+		// vision-review is the piercloud set's own private plugin, so it is a
+		// reader only where that set is composed: requiring it on a machine
+		// without the set would fail on an absence, not on a regression. The
+		// probe reports which roster it loaded (see its header), so this list is
+		// what the run really had — and both in-repo readers are always required.
+		const required = ["no-bare-citation.ts:readOrNull", "body-keyword.js:bodyHasClosingKeyword"];
+		if (result.composed) required.splice(1, 0, "vision-review.ts:readOrNull");
+		for (const reader of required) {
 			assert.ok(result.readers.includes(reader), `${reader} not reached; readers: ${result.readers.join(", ")}`);
 		}
 	});
