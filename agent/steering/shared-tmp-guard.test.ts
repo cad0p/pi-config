@@ -91,6 +91,34 @@ describe("shared-tmp-guard on a machine that opted in", () => {
 	it("allows an awk program that only reads /tmp text", async () => {
 		await expectAllows(harness, { cwd: "/home/u/repo", command: "awk '/\/tmp/{print}' data" });
 	});
+	it("allows a git message that mentions /tmp (text, not a target)", async () => {
+		// A tag, not a commit: no-main-commit is another guard and would answer
+		// for this test's verdict. The flag is the same one.
+		await expectAllows(harness, {
+			cwd: "/home/u/repo",
+			command: "git tag -a v1 -m 'do not use /tmp here'",
+		});
+	});
+	it("allows a gh body that mentions /tmp", async () => {
+		// A comment, not a PR body: pr-body-from-vault-file is another guard.
+		await expectAllows(harness, {
+			cwd: "/home/u/repo",
+			command: "gh issue comment 1 --body 'see /tmp/x for why'",
+		});
+	});
+	it("allows echo and printf that mention /tmp (they write nothing)", async () => {
+		await expectAllows(harness, { cwd: "/home/u/repo", command: "echo use /tmp/x instead" });
+		await expectAllows(harness, { cwd: "/home/u/repo", command: "printf '%s\\n' /tmp/x" });
+	});
+	it("still blocks a real write later on the same command line", async () => {
+		await expectBlocks(harness, { cwd: "/home/u/repo", command: "git tag -a v1 -m 'x' && cp a /tmp/x" });
+	});
+	it("still blocks a real write BEFORE the message on the same command line", async () => {
+		await expectBlocks(harness, { cwd: "/home/u/repo", command: "git add /tmp/x && git tag -a v1 -m 'msg /tmp'" });
+	});
+	it("still blocks git when the /tmp path is a target, not a message", async () => {
+		await expectBlocks(harness, { cwd: "/home/u/repo", command: "git clone https://example.com/x /tmp/x" });
+	});
 	it("does not match /tmpfoo or /var/tmpx", async () => {
 		await expectAllows(harness, { cwd: "/home/u/repo", command: "cp a /tmpfoo/b && cp a /var/tmpx/b" });
 	});
