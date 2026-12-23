@@ -988,7 +988,7 @@ async function pcLayer(): Promise<PcLayer> {
 		console.info(
 			"[pi-steering] [info] piercloud steering: no primaries at " + TENANT.dir +
 				" — pc rails are OFF on this machine, including the private process rules " +
-				"over Goldmine's orchestration folder",
+				"over the vault orchestration folder",
 		);
 		return { plugins: [], rules: [] };
 	}

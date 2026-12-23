@@ -92,7 +92,7 @@ export const REFLECTION_NOTE =
 
 /** The sentences every refusal shares. */
 const SPINE =
-	"These are Pier's session transcripts: never free space by deleting them. They are his working history — he analyses past sessions and agents resume from them — and on 2026-12-14 a cleanup deleted 86 of them (restored from restic snapshot 6413c9fb). Free space from /data/tmp scratch instead, or ask main. Lesson: Goldmine " +
+	"These are the person own session transcripts: never free space by deleting them. They are his working history — he analyses past sessions and agents resume from them — and on 2026-12-14 a cleanup deleted 86 of them (restored from restic snapshot 6413c9fb). Free space from the machine own scratch root instead, or ask the owner. Note: " +
 	REFLECTION_NOTE +
 	".";
 
