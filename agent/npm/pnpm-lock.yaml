@@ -18,14 +18,14 @@ importers:
         specifier: 0.1.5-20261020.7
         version: 0.1.5-20261020.7
       '@cad0p/pi-fallback-provider':
-        specifier: 0.2.0-20261209.0
-        version: 0.2.0-20261209.0
+        specifier: 0.2.0-20261222.8
+        version: 0.2.0-20261222.8
       '@cad0p/pi-heartbeat':
         specifier: 0.0.1-20261211.0
         version: 0.0.1-20261211.0
       '@cad0p/pi-napkin':
-        specifier: 0.7.3-20261215.3
-        version: 0.7.3-20261215.3
+        specifier: 0.7.3-20261223.1
+        version: 0.7.3-20261223.1
       '@cad0p/pi-pioneer-provider':
         specifier: 0.2.4-20261102.0
         version: 0.2.4-20261102.0
@@ -73,8 +73,8 @@ packages:
     resolution: {integrity: sha512-ZAzS1Wxn5j/sxAbfa2QI6/5vK/aDgb38earcESDqp8h6O/4lepNqsFMOOV/TYkIbL1U8ZgpCuTGgp9Wm81843A==}
     hasBin: true
 
-  '@cad0p/napkin@0.14.0-20261214.0':
-    resolution: {integrity: sha512-DmrnWSgVtpTPc7eFpP3fEdP7+MrcH0rERc6asy7qhJwbYRMHGo9an4vzIkN2aWDpOzusDWtTnip55ykMZn+uwQ==}
+  '@cad0p/napkin@0.14.0-20261223.1':
+    resolution: {integrity: sha512-TUhfbaGoEaKoCkdhJ7n8TvkY7O/VREfypJlofW0YxqA7X0fCxHxVr/e/iJecJOrNY6nYorawZ4t4koAb22d1pg==}
     engines: {node: '>=22.16'}
     hasBin: true
 
@@ -103,8 +103,8 @@ packages:
       '@earendil-works/pi-ai': '*'
       '@earendil-works/pi-coding-agent': '*'
 
-  '@cad0p/pi-fallback-provider@0.2.0-20261209.0':
-    resolution: {integrity: sha512-SKvwU2qTgR0RB4N6iWUJdPg79ro6ZQB1ny4XceIAbpnBhMvv7QCy/qzs7fPSt6a7mScn7EXbDrtF8aLsBpx3JQ==}
+  '@cad0p/pi-fallback-provider@0.2.0-20261222.8':
+    resolution: {integrity: sha512-X8vAF44+xLigR2xNpGin3Lkk2q2APKNbolwyBMGX12DBOnJ5t+rIw+SU4w4NfMOms1MIFt9n0omHVZGphoCA+Q==}
     engines: {node: '>=22.19.0'}
 
   '@cad0p/pi-heartbeat@0.0.1-20261211.0':
@@ -120,8 +120,8 @@ packages:
       '@earendil-works/pi-tui': '>=0.74.0'
       '@sinclair/typebox': ^0.34.49
 
-  '@cad0p/pi-napkin@0.7.3-20261215.3':
-    resolution: {integrity: sha512-/Kb7Y1vVXc0y4sguPt/j/mG+p5zAI9Aa5JglB2tExi9UOzMae35J2L48Jp7vGn+l6KYAe8/DFCKu+yJxJWuwBw==}
+  '@cad0p/pi-napkin@0.7.3-20261223.1':
+    resolution: {integrity: sha512-btJ87KtHFhedNGblSdp8dRZhvAbeBwIrEANh5lLBkk3MfbYtbzlzy80rkB3olR11xW4WnYrx6FAOe3I7CKEjmQ==}
     peerDependencies:
       '@earendil-works/pi-coding-agent': '>=0.86.0'
       '@earendil-works/pi-tui': '>=0.74.0'
@@ -340,7 +340,7 @@ snapshots:
     optionalDependencies:
       glimpseui: 0.3.7
 
-  '@cad0p/napkin@0.14.0-20261214.0':
+  '@cad0p/napkin@0.14.0-20261223.1':
     dependencies:
       chalk: 5.6.2
       commander: 14.0.3
@@ -363,7 +363,7 @@ snapshots:
 
   '@cad0p/pi-deepinfra-provider@0.1.5-20261020.7': {}
 
-  '@cad0p/pi-fallback-provider@0.2.0-20261209.0': {}
+  '@cad0p/pi-fallback-provider@0.2.0-20261222.8': {}
 
   '@cad0p/pi-heartbeat@0.0.1-20261211.0':
     dependencies:
@@ -373,9 +373,9 @@ snapshots:
     dependencies:
       '@cad0p/napkin': 0.14.0
 
-  '@cad0p/pi-napkin@0.7.3-20261215.3':
+  '@cad0p/pi-napkin@0.7.3-20261223.1':
     dependencies:
-      '@cad0p/napkin': 0.14.0-20261214.0
+      '@cad0p/napkin': 0.14.0-20261223.1
       '@cad0p/unbash-walker': 0.1.0-20260904.0
       unbash: 4.0.11
 
