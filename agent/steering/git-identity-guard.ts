@@ -9,7 +9,7 @@
  * verify it and the `required_signatures` rulesets rejected the pushes
  * (pi-napkin #115, pi-timestamps #26 on 2026-11-02).
  *
- * Incident 2026-11-06 03:22Z: a scratch `HOME=/data/tmp/scratch-home
+ * Incident 2026-11-06 03:22Z: a scratch `HOME=<machine tmp>/scratch-home
  * git config --global …` was allowed because the guard ignored the
  * inherited XDG_CONFIG_HOME. Git then wrote the REAL
  * ~/.config/git/config. The guard now resolves GIT_CONFIG_GLOBAL /
@@ -28,8 +28,8 @@
  * Allowed: reads (`--get`, `-l`, a bare key), repo-local identity
  * (`git config user.email …` without a scope flag), one-off
  * `git -c user.email=… commit`, non-identity global keys, and isolated
- * test homes (`HOME=/tmp/h` plus `XDG_CONFIG_HOME=/tmp/h/.config`, or
- * `GIT_CONFIG_GLOBAL=/tmp/…`, pointing away from the real files).
+ * test homes (`HOME=<machine tmp>/h` plus `XDG_CONFIG_HOME=<machine tmp>/h/.config`, or
+ * `GIT_CONFIG_GLOBAL=<machine tmp>/…`, pointing away from the real files).
  *
  * Known gap: a test runner or script that calls `git config --global`
  * internally is invisible here — steering sees only the agent's own
@@ -39,6 +39,7 @@ import type { Plugin } from "@cad0p/pi-steering";
 import type { Rule } from "@cad0p/pi-steering";
 
 import type { PredicateShape } from "@cad0p/pi-steering";
+import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import { machineTmpRoots } from "./local-helpers.ts";
 import { join } from "node:path";
@@ -216,17 +217,48 @@ function ambientEnvOf(ctx: Ctx): Env {
 }
 
 /**
- * Incident 2026-12-08: a night-mode lane committed as `night mode <night@pcad.it>`
+ * Incident 2026-12-08: a night-mode lane committed as `night mode <night@owner-domain>`
  * (a one-off identity the global guard allows). GitHub resolves that address to no
  * account, so `queue land` refused pc-control #944 for a null author.login and the
  * branch had to be re-pushed under a new name (#973). The only commit identity that
  * maps to Pier's GitHub account is OWNER_EMAIL.
  */
-export const OWNER_EMAIL = "dev@pcad.it";
+function globalIdentityEmail(): string | null {
+	try {
+		const out = spawnSync("git", ["config", "--global", "--get", "user.email"], { encoding: "utf8", timeout: 5_000 });
+		const value = (out.stdout ?? "").trim();
+		return out.status === 0 && value !== "" ? value : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * This machine's OWN address, lowercased; empty when the person has configured none, in which
+ * case the foreign-identity rule is INERT (a machine with no identity has no foreign one).
+ * Row 8 of the owner's list, 2026-12-23: "make it generic by using their git config (which btw
+ * we should initialize as their email and name)".
+ */
+export const OWNER_EMAIL = ((process.env.PC_GIT_IDENTITY_EMAIL ?? "").trim() || globalIdentityEmail() || "")
+	.trim()
+	.toLowerCase();
 /** git subcommands that write a commit object with the configured identity. */
 const COMMIT_WRITERS = new Set(["commit", "merge", "cherry-pick", "revert", "am", "rebase", "commit-tree", "pull", "stash", "tag"]);
 /** Scratch roots where test repos may use any identity. */
-const SCRATCH_ROOTS = ["/tmp/", "/data/tmp/", ...machineTmpRoots().map((r) => r + "/")];
+// THIS MACHINE'S scratch roots, never another machine's: /tmp plus whatever the OS reports as its
+// temp root (the harness sets TMPDIR, so the lane scratch root it names is covered there), plus
+// PC_SCRATCH_ROOTS
+// for a platform whose scratch lives somewhere the OS does not know about. A literal from one
+// laptop's layout is exactly what this file must not carry any more (owner ruling, row 8).
+const SCRATCH_ROOTS = [
+	"/tmp/",
+	...machineTmpRoots().map((r) => r.replace(/\/+$/, "") + "/"),
+	...(process.env.PC_SCRATCH_ROOTS ?? "")
+		.split(":")
+		.map((r) => r.trim())
+		.filter((r) => r !== "")
+		.map((r) => r.replace(/\/+$/, "") + "/"),
+];
 
 function emailOf(s: string): string {
 	const m = /<([^>]*)>/.exec(s);
@@ -256,7 +288,7 @@ export function foreignIdentityIn(words: readonly string[], env: Env, cwd: strin
 	if (d && SCRATCH_ROOTS.some((r) => d.startsWith(r))) return false;
 	const sub = words[i] ?? "";
 	const rest = words.slice(i + 1);
-	const foreign = (e: string) => emailOf(e) !== OWNER_EMAIL;
+	const foreign = (e: string) => OWNER_EMAIL !== "" && emailOf(e) !== OWNER_EMAIL;
 
 	// repo-local identity write: `git config [--local|--worktree] user.email X`
 	if (sub === "config") {
@@ -311,11 +343,15 @@ const REASON =
 	"Do not change the global git identity (user.name / user.email / signing key / gpgsign) or rewrite ~/.gitconfig / ~/.config/git/config: on 2026-10-30 it was set to `t <t@t>` and every later push failed signature verification. Use a one-off `git -c user.email=… commit`, a repo-local `git config user.email …`, or an isolated HOME / GIT_CONFIG_GLOBAL for tests. Ask the user for global changes.";
 
 const FOREIGN_REASON =
-	`Commit only as ${OWNER_EMAIL}: it is the one address GitHub maps to Pier's account. A one-off identity (\`-c user.email=\`, \`--author\`, GIT_AUTHOR_EMAIL / GIT_COMMITTER_EMAIL, or a repo-local \`git config user.email\`) with any other address leaves the commit with a null author.login, and queue land refuses the PR (2026-12-08: night@pcad.it on pc-control #944). Drop the override; scratch repos under /tmp or /data/tmp may use any identity.`;
+	`Commit only as ${OWNER_EMAIL}: it is the address this machine signs as. A one-off identity (\`-c user.email=\`, \`--author\`, GIT_AUTHOR_EMAIL / GIT_COMMITTER_EMAIL, or a repo-local \`git config user.email\`) with any other address leaves the commit with a null author.login, and a forge refuses the PR (2026-12-08: a night-mode address on pc-control #944 mapped to no account). Drop the override; a scratch repo under the machine's own temp roots may use any identity.`;
 
 export const gitIdentityRules = [
 	{
+		// BOTH MACHINES (owner ruling 2026-12-23, row 8): with the address resolved from the
+		// machine's own git config these two rules protect a piercloud exactly as they protect
+		// the laptop — a lane may not invent an identity anywhere.
 		name: "no-foreign-commit-identity",
+		where: "both" as const,
 		tool: "bash" as const,
 		command: "git",
 		when: { foreignCommitIdentity: true },
@@ -323,6 +359,7 @@ export const gitIdentityRules = [
 	},
 	{
 		name: "no-global-git-identity",
+		where: "both" as const,
 		tool: "bash" as const,
 		command: "git",
 		when: { writesGlobalGitIdentity: true },
