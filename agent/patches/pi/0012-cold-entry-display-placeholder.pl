@@ -10,7 +10,7 @@ use strict;
 use warnings;
 
 my $block = <<'BLOCK';
-/* local patch 0012: a cold session entry (local patch 0011) whose line no longer reads must not
+/* local patch 0012: a cold session entry (the lazy cold-entry port) whose line no longer reads must not
  * abort the tree. Previews, search text and /copy get one placeholder; the reader prints one
  * warning per session file. The leaf and the model context are untouched: branch(), fork and
  * buildSessionContext still throw on the same unreadable entry. */

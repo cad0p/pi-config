@@ -80,11 +80,21 @@ _buildIndex(){piLazyInvalidateRelease(this),this.byId.clear()
 REPL
 
         edit(<<'FIND', <<'REPL');
-throw this.fileEntries.pop(),this.byId.delete(entry.id),this.leafId=previousLeafId,error}}appendMessage
+this.byId.delete(entry.id),this.leafId=previousLeafId,error}}appendMessage
 FIND
-throw this.fileEntries.pop(),this.byId.delete(entry.id),this.leafId=previousLeafId,error}piLazyAfterAppend(this,entry)}appendMessage
+this.byId.delete(entry.id),this.leafId=previousLeafId,error}piLazyAfterAppend(this,entry)}appendMessage
 REPL
 
+        # A NOTE ON THE ANCHORS IN THIS BRANCH (2026-12-23). The edit above starts at
+        # `this.byId.delete(entry.id)`, not at the `throw this.fileEntries.pop(),` before it: pi
+        # 1.11.0's bundle inserted `this.sessionNameCache=void 0,` between the two, so the longer
+        # literal stopped matching the chunk while still matching the readable dist. The first-run
+        # reconcile then died on the chunk and left a HALF port -- and because 0012's own comment
+        # carried the words "local patch 0011" into the same chunk, the next run reported "already
+        # patched" and exited 0 over it (both measured in a fresh 1.11.0 on 2026-12-23; 0012's comment
+        # no longer names 0011). Keep every bundle anchor off a neighbouring assignment upstream may
+        # extend.
+        #
         # Materialize the entries a compaction retains before the compaction entry is written.
         edit(<<'FIND', <<'REPL');
 appendCompaction(summary,firstKeptEntryId,tokensBefore,details,fromHook,usage){let timestamp=new Date().toISOString(),systemMessage=
