@@ -31,7 +31,7 @@ describe("test-suite-guard", () => {
 			{ command: "timeout 900 npx vitest run" },
 			{
 				rule: "test-suite-needs-a-cgroup-bound",
-				reason: /pc-test --cwd .*--log \/data\/tmp\/.*-- npx vitest run --maxWorkers=2/,
+				reason: /pc-test --cwd .*--log \$TMPDIR\/.*-- npx vitest run --maxWorkers=2/,
 			},
 		);
 	});

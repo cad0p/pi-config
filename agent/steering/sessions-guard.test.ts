@@ -29,7 +29,7 @@ const EDIT = "no-session-transcript-edit";
 
 // The owner's spine, as a pattern: the engine prefixes a preamble and
 // [steering:<rule>@<src>] to whatever the rule authored.
-const REASON = /These are Pier's session transcripts: never free space by deleting them./;
+const REASON = /These are the person's own session transcripts: never free space by deleting them./;
 
 // The unit-level checks below use a fixture home, never a laptop path.
 const HOME = "/home/agent";

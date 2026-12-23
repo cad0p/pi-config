@@ -163,7 +163,7 @@ export const sharedTmpGuardPlugin = {
 
 const reason = () => {
 	const root = machineScratchRoot() ?? "$TMPDIR";
-	return `Do not put scratch in /tmp or /var/tmp on this machine: /tmp is RAM (tmpfs) and /var/tmp is the nearly full root disk. Use ${root} (it is already $TMPDIR: \`d=$(mktemp -d)\`), and do not override TMPDIR. Unix sockets (*.sock) are exempt; reading and removing under /tmp and /var/tmp are allowed. This rule is machine-local: ~/.config/pi-steering/scratch-root turns it on.`;
+	return `Do not put scratch in /tmp or /var/tmp on this machine: /tmp is RAM (tmpfs) and /var/tmp is the nearly full root disk. Use ${root} (it is already $TMPDIR: \`d=$(mktemp -d)\`), and do not override TMPDIR. Unix sockets (*.sock) are exempt; reading and removing under /tmp and /var/tmp are allowed. This rule turns itself on only where the machine names a scratch root.`;
 };
 
 export const sharedTmpRules = [
