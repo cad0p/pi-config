@@ -166,10 +166,12 @@ const reason = () => {
 	return `Do not put scratch in /tmp or /var/tmp on this machine: /tmp is RAM (tmpfs) and /var/tmp is the nearly full root disk. Use ${root} (it is already $TMPDIR: \`d=$(mktemp -d)\`), and do not override TMPDIR. Unix sockets (*.sock) are exempt; reading and removing under /tmp and /var/tmp are allowed. This rule turns itself on only where the machine names a scratch root.`;
 };
 
+// Laptop-only (2026-12-23): every rule below is gated on machineScratchRoot(), a file on
+// THIS machine, so on a piercloud it can never fire; measured 2026-12-23 on a stranger's
+// day: all three /tmp shapes were allowed because the machine names no scratch root.
 export const sharedTmpRules = [
 	{
 		name: "no-shared-tmp-write",
-		where: "both" as const,
 		tool: "write" as const,
 		field: "path" as const,
 		pattern: SHARED_TMP_PATH,
@@ -179,7 +181,6 @@ export const sharedTmpRules = [
 	},
 	{
 		name: "no-shared-tmp-edit",
-		where: "both" as const,
 		tool: "edit" as const,
 		field: "path" as const,
 		pattern: SHARED_TMP_PATH,
@@ -189,7 +190,6 @@ export const sharedTmpRules = [
 	},
 	{
 		name: "no-shared-tmp-bash",
-		where: "both" as const,
 		tool: "bash" as const,
 		command: [...DEV_SHM_WRITERS],
 		when: { touchesSharedTmp: true },

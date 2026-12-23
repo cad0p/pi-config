@@ -476,8 +476,10 @@ const REASON =
 
 export const testSuiteGuardRules = [
 	{
+		// Laptop-only (2026-12-23): the cure this rule names is this machine's pc-test
+		// and its day-mode ceremony, and the incident is this laptop's memory. On a
+		// piercloud "npm test" is the project's own suite and pc-test does not exist.
 		name: "test-suite-needs-a-cgroup-bound",
-		where: "both" as const,
 		tool: "bash" as const,
 		command: [...TEST_SUITE_BASENAMES],
 		when: { runsUnboundedTestSuite: true },
