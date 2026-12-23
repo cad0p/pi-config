@@ -39,8 +39,8 @@
  *   - `systemd-run ... -- <a suite>` that lacks `--user`, `MemoryMax=`,
  *     `MemorySwapMax=0` or a positive `RuntimeMaxSec=`.
  *
- * Allowed: the same run under `pc-test ...` (the helper in
- * agent/scripts/pc-test; not routed, it IS the allowed form), a
+ * Allowed OUTSIDE DAY MODE: the same run under `pc-test ...` (the helper
+ * in agent/scripts/pc-test; not routed, it IS the allowed form), a
  * `systemd-run --user` carrying all three properties, and everything that
  * only MENTIONS the tools - `npm view vitest`, `pnpm add -D vitest`,
  * `pnpm install`, `npx vitest --help`, `vitest --version`,
@@ -65,6 +65,16 @@
  *   - a variable-indirected launcher (`$RUNNER`, an alias, an npm script
  *     named anything but test*) is invisible; steering sees only the
  *     agent's own argv.
+ *
+ * THIS RULE IS ABOUT MEMORY, NOT ABOUT WHETHER THE SUITE MAY RUN (2026-12-23).
+ * On a `dev` / `day/<slug>` checkout a capped run is still a run, and this
+ * message used to read as the cure: a day lane refused for `timeout 900 npm
+ * test` took its next line ("Run it as: pc-test --cwd …") as the fix and ran
+ * the suite in a cgroup, while the rule that actually forbids it —
+ * `day-mode-no-tests` — never came. So the message now says, where it teaches
+ * the allowed form, that in day mode there is no allowed form. The two rules
+ * stay separate: this one cannot tell a day checkout from any other, and the
+ * day rule owns that judgement.
  */
 import type { Rule } from "@cad0p/pi-steering";
 
@@ -462,7 +472,7 @@ export const runsUnboundedTestSuitePredicate = definePredicate<BooleanLeafArgs>(
 
 /** Agent-facing message: the incident, the exact replacement, the property set. */
 const REASON =
-	"a JS test suite may not run under a bare 'timeout' (or any uncapped launcher): on 2026-12-05 ~04:30Z 'timeout 900 npx vitest run' in a pi-napkin worktree killed only npx - 9-10 vitest workers were reparented to systemd --user at 2-3 GB RSS each (~23 GB), with 28 GiB swap, memory pressure full avg10 56 % and load 62, close to a crash. A timeout bounds the wrapper: it does not bound the workers or their memory. Run it as: pc-test --cwd <worktree> --log /data/tmp/<name>.log -- npx vitest run --maxWorkers=2 <files> (agent/scripts/pc-test = flock -w 3600 /data/tmp/pimem-measure.lock, then systemd-run --user --unit pc-test-<epoch>-<pid> -p MemoryMax=6G -p MemorySwapMax=0 -p RuntimeMaxSec=1200 -p CPUWeight=10: one cgroup, killed as one; on macOS, with no systemd, the same command runs the suite in its own process group under a watchdog that kills the whole group past --mem RSS or --runtime, and the lock and default log live under $TMPDIR). Typing systemd-run yourself is allowed only with --user plus MemoryMax=, MemorySwapMax=0 and a positive RuntimeMaxSec=, and the workers still need --maxWorkers=2. Reflection: Goldmine open-source/reflections/2026-12-05-timeout-kills-npx-not-the-vitest-workers.md.";
+	"a JS test suite may not run under a bare 'timeout' (or any uncapped launcher): on 2026-12-05 ~04:30Z 'timeout 900 npx vitest run' in a pi-napkin worktree killed only npx - 9-10 vitest workers were reparented to systemd --user at 2-3 GB RSS each (~23 GB), with 28 GiB swap, memory pressure full avg10 56 % and load 62, close to a crash. A timeout bounds the wrapper: it does not bound the workers or their memory. Run it as: pc-test --cwd <worktree> --log /data/tmp/<name>.log -- npx vitest run --maxWorkers=2 <files> (agent/scripts/pc-test = flock -w 3600 /data/tmp/pimem-measure.lock, then systemd-run --user --unit pc-test-<epoch>-<pid> -p MemoryMax=6G -p MemorySwapMax=0 -p RuntimeMaxSec=1200 -p CPUWeight=10: one cgroup, killed as one; on macOS, with no systemd, the same command runs the suite in its own process group under a watchdog that kills the whole group past --mem RSS or --runtime, and the lock and default log live under $TMPDIR). IN DAY MODE (a dev or day/<slug> checkout) NOT AT ALL: no pc-test, no capped systemd-run, no timeout, no script — the day-mode-no-tests rule forbids the suite itself, and the night pass runs it on the same tree, so a day lane builds and type-checks and reads --help instead, and asks the owner if it believes a suite is the only way. Typing systemd-run yourself is allowed only outside day mode, with --user plus MemoryMax=, MemorySwapMax=0 and a positive RuntimeMaxSec=, and the workers still need --maxWorkers=2. Reflection: Goldmine open-source/reflections/2026-12-05-timeout-kills-npx-not-the-vitest-workers.md.";
 
 export const testSuiteGuardRules = [
 	{
