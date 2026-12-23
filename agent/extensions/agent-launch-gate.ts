@@ -29,8 +29,8 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 /**
  * The private set's copy of the gate, RESOLVED from where this session stands.
  *
- * It used to be the literal `~/personal/github/pc-host-dev/.pi/steering/plugins/
- * agent-launch-gate.ts`, which is right for a session in the pc-tenant main
+ * It used to be a literal path under the author's home (`<home>/personal/github/pc-host-dev/
+ * .pi/steering/plugins/agent-launch-gate.ts`), which is right for a session in the pc-tenant main
  * primary (the clone with no `.pi/steering` of its own) and wrong for the rest:
  * a day session now starts in `pc-tenant-dev` and spawns lanes into
  * `<repo>-dev` and `day/<slug>` trees, and the gate a lane is judged by should be
@@ -39,14 +39,15 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
  * THE RULE IS THE STEERING CONFIG'S (`../steering/index.ts`, `resolvePrimary`):
  * `PC_HOST_DIR`, then `PC_HOST_DEV_DIR`; then this session's OWN pc-host checkout
  * when it carries the module; then the area the session's checkout sits in
- * (`<area>/pc-host-dev`, `<area>/pc-host`); then `~/personal/github`, then
- * `~/open-source/github` (the Mac's layout). The rules are COPIED rather than
+ * (`<area>/pc-host-dev`, `<area>/pc-host`); then `<home>/personal/github`, then
+ * `<home>/open-source/github` (the Mac's layout). Nothing carrying it is a NULL and not a path
+ * from 2026-12: a piercloud has no pc-host clone and must be told so in words. The rules are COPIED rather than
  * imported on purpose: importing that module runs the whole config, and an
  * extension that runs it a second time is a collision, not a shortcut
  * (`agent/steering` may not grow a shared helper either — 2026-12-14: no
  * piercloud process rule in the generic layer, and this one names the clones).
  */
-function gateModule(): string {
+function gateModule(): string | null {
 	const marker = join(".pi", "steering", "plugins", "agent-launch-gate.ts");
 	for (const name of ["PC_HOST_DIR", "PC_HOST_DEV_DIR"]) {
 		const value = process.env[name];
@@ -65,9 +66,12 @@ function gateModule(): string {
 			if (existsSync(candidate)) return candidate;
 		}
 	}
-	// Nothing carries it: answer the old literal, so the failure text below still
-	// names a real path an operator can fix.
-	return join(homedir(), "personal", "github", "pc-host-dev", marker);
+	// Nothing carries it. Answer null and let the refusal below say so IN WORDS, because the old
+	// literal (~/personal/github/pc-host-dev) is a path that cannot exist on a piercloud, and a
+	// person's pi CLI there used to be told to run git in it: owner's list of 2026-12-23, row 3,
+	// "every review-shaped agent launch is refused with the advice git -C
+	// ~/personal/github/pc-host-dev pull, a folder that is not there".
+	return null;
 }
 
 /** The checkout `cwd` sits in, or null when it is not in one. */
@@ -86,7 +90,7 @@ function gitToplevel(cwd: string): string | null {
 	}
 }
 
-const GATE_MODULE = gateModule();
+const GATE_MODULE: string | null = gateModule();
 
 // LOAD RECORD: which clone judges this session's launches. A gate that silently
 // read a stale clone is the same failure as a gate that did not load, and console
@@ -132,13 +136,18 @@ export default function (pi: ExtensionAPI): void {
 		if (typeof text !== "string" || !PREFILTER.test(text)) return undefined;
 		let mod: GateModule;
 		try {
+			if (GATE_MODULE === null) {
+				throw new Error("no pc-host checkout on this machine carries .pi/steering/plugins/agent-launch-gate.ts");
+			}
 			mod = (await import(pathToFileURL(GATE_MODULE).href)) as GateModule;
 		} catch (err) {
 			if (!PLAINLY_REVIEW.test(text)) return undefined;
 			const msg = err instanceof Error ? err.message : String(err);
 			return {
 				block: true,
-				reason: `[agent-launch-gate] this launch reads as a review round, and the gate that judges it could not load (${msg}). Fix ${GATE_MODULE} (it is pc-host's .pi/steering/plugins/agent-launch-gate.ts; git -C ~/personal/github/pc-host-dev pull --ff-only), then launch again.`,
+				reason: GATE_MODULE === null
+					? `[agent-launch-gate] this launch reads as a review round, and the gate that judges it is not on this machine (${msg}). It lives in a pc-host checkout, which this machine does not carry; set PC_HOST_DIR to one, or launch without a review-shaped prompt.`
+					: `[agent-launch-gate] this launch reads as a review round, and the gate that judges it could not load (${msg}). Fix ${GATE_MODULE} (it is the pc-host clone's .pi/steering/plugins/agent-launch-gate.ts), then launch again.`,
 			};
 		}
 		return mod.gateLaunch(pi, event as never, ctx as never, agentLoopIndex);
