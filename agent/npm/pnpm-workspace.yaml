@@ -1,5 +1,18 @@
+# The owner's own namespaces ship the newest release the moment it exists: a pi extension is
+# his own code and a day of soak on it buys nothing (Pier, 2026-12-23: "you can add @piercloud-net
+# now"). @piercloud-net is the shared public namespace the same rule now covers. Third-party
+# packages keep the soak: they are the ones a delay protects against.
+#
+# `autoInstallPeers: false` is NOT about the soak and it is not cosmetic: the lockfile records
+# `settings.autoInstallPeers: false` and nothing in the tree said so, so a fresh checkout computed
+# the default `true` and `pnpm install --frozen-lockfile` died with
+# ERR_PNPM_LOCKFILE_CONFIG_MISMATCH on any machine that is not this laptop (measured 2026-12-23 on
+# pnpm 11.28.10 and 12.29.0; the slice pins 11.28.10). A piercloud's build is exactly that fresh
+# checkout, so the value belongs in the tree.
+autoInstallPeers: false
 minimumReleaseAgeExclude:
   - '@cad0p/*'
+  - '@piercloud-net/*'
 # pi's jiti loader resolves imports from the symlink path (not realpath), so
 # transitive sibling packages (@cad0p/napkin, @cad0p/unbash-walker) must be
 # hoisted to the root node_modules or extension loading fails with
