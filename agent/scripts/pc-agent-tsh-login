@@ -42,7 +42,8 @@
 #   --dry-run   print what it would do; change nothing
 #   --verbose   let the soft authenticator narrate to stderr
 #
-# Env: PC_AGENT_TSH_ROOT (agent home root), PC_AGENT_TSH_DOMAIN (piercloud.net),
+# Env: PC_AGENT_TSH_ROOT (agent home root), PC_AGENT_TSH_DOMAIN (REQUIRED: the cluster's domain; no
+#      default, and without it this helper does nothing rather than guessing somebody's cluster),
 #      PC_AGENT_TSH_TTL_HOURS (12), PC_AGENT_TSH_BIN (~/.local/bin/tsh), PC_SOFT_AUTHN (the
 #      directory holding soft_authn.py), CDP_PORT (9333), CDP_LANE (tsh-login).
 #
@@ -53,7 +54,12 @@ set -uo pipefail
 # $0 may be the ~/.local/bin symlink; the helper lives beside the real file.
 SELF=$(readlink -f -- "$0" 2>/dev/null || printf '%s' "$0")
 HERE=$(cd -- "$(dirname -- "$SELF")" && pwd)
-DOMAIN=${PC_AGENT_TSH_DOMAIN:-piercloud.net}
+# THE DOMAIN IS THE MACHINE'S, NOT OURS (owner ruling 2026-12-23, row 6 of "what stays off a
+# piercloud": "making them configurable with env vars so the config stays usable by everyone but the
+# env difference puts the people specific config. anyways if they ssh in their piercloud exec env and
+# do tsh login to somewhere via their pi this should help them as well"). No default: a helper that
+# guessed a cluster would knock on a door that is not theirs.
+DOMAIN=${PC_AGENT_TSH_DOMAIN:-}
 ROOT=${PC_AGENT_TSH_ROOT:-$HOME/.local/state/tsh-agent}
 USER_NAME=${PC_AGENT_TSH_USER:-}
 TTL_HOURS=${PC_AGENT_TSH_TTL_HOURS:-12}
@@ -94,6 +100,8 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$ALIAS" ] || die "usage: pc-agent-tsh-login <alias> [--status] [--headless] [--dry-run]"
+# NOTHING TO DO WITHOUT A CLUSTER: one line, exit 2, no login attempt, no window, no prompt.
+[ -n "$DOMAIN" ] || die "PC_AGENT_TSH_DOMAIN is not set (the Teleport cluster's domain, e.g. teleport.example.com): nothing was attempted and nothing will prompt"
 case "$ALIAS" in
 	[a-z0-9][a-z0-9-]*) : ;;
 	*) die "alias must start with [a-z0-9] and hold only [a-z0-9-] (got '$ALIAS')" ;;
