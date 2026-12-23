@@ -372,6 +372,7 @@ export const movesSessionTranscriptOut = definePredicate<BooleanLeafArgs>(
 export const sessionsGuardRules = [
 	{
 		name: "no-session-transcript-delete",
+		where: "both" as const,
 		tool: "bash" as const,
 		command: ["rm", "find", "truncate", "shred", "unlink"] as const,
 		when: { deletesSessionTranscript: true },
@@ -379,6 +380,7 @@ export const sessionsGuardRules = [
 	},
 	{
 		name: "no-session-transcript-move",
+		where: "both" as const,
 		tool: "bash" as const,
 		command: "mv" as const,
 		when: { movesSessionTranscriptOut: true },
@@ -386,6 +388,7 @@ export const sessionsGuardRules = [
 	},
 	{
 		name: "no-session-transcript-write",
+		where: "both" as const,
 		tool: "write" as const,
 		field: "path" as const,
 		pattern: SESSIONS_PATH,
@@ -393,6 +396,7 @@ export const sessionsGuardRules = [
 	},
 	{
 		name: "no-session-transcript-edit",
+		where: "both" as const,
 		tool: "edit" as const,
 		field: "path" as const,
 		pattern: SESSIONS_PATH,

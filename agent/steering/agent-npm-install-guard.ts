@@ -268,6 +268,7 @@ export const AGENT_NPM_INSTALL_REASON =
 export const agentNpmInstallRules = [
 	{
 		name: "no-package-install-in-agent-npm",
+		where: "both" as const,
 		tool: "bash" as const,
 		command: ["npm", "pnpm", "bun"] as const,
 		when: { installTargetsAgentNpmRoot: true },

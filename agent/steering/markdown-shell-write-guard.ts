@@ -502,6 +502,7 @@ export const markdownShellWriteGuardPlugin = {
 export const markdownShellWriteRules = [
 	{
 		name: "no-shell-backtick-document-write",
+		where: "both" as const,
 		tool: "bash",
 		command: [...SHELL_DOCUMENT_WRITERS],
 		when: { shellWriteCarriesDocumentBacktick: true },
@@ -509,6 +510,7 @@ export const markdownShellWriteRules = [
 	},
 	{
 		name: "no-dash-c-backtick-document-write",
+		where: "both" as const,
 		tool: "bash",
 		command: [...SHELL_COMMAND_WRAPPERS],
 		when: { shellDashCFeedsDocument: true },
@@ -522,6 +524,7 @@ export const markdownShellWriteRules = [
 		// \`ctx.input.basename\` + the ref's own words, so no basename is
 		// declared and a wrapper ref (\`bash -c '…'\`) is caught as well.
 		name: "no-shell-expansion-in-message-flag",
+		where: "both" as const,
 		tool: "bash",
 		command: { any: true },
 		when: { messageFlagCarriesShellExpansion: true },

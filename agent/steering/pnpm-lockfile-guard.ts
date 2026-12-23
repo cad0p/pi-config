@@ -195,6 +195,7 @@ const REASON =
 export const pnpmLockfileRules = [
 	{
 		name: "no-npm-install-in-pnpm-repo",
+		where: "both" as const,
 		tool: "bash" as const,
 		command: "npm" as const,
 		when: { npmInstallInPnpmRepo: true },

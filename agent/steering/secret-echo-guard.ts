@@ -161,6 +161,7 @@ const REASON =
 export const secretEchoGuardRules = [
 	{
 		name: "no-secret-echo-into-shell",
+		where: "both" as const,
 		tool: "bash" as const,
 		command: [...SECRET_ECHO_FEEDERS],
 		when: { echoesSecretIntoShell: true },

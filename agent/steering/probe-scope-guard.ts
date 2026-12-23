@@ -255,6 +255,7 @@ export function probeScopeReason(text: string): string {
 export const probeScopeGuardRules = [
 	{
 		name: "no-unbounded-probe",
+		where: "both" as const,
 		tool: "bash" as const,
 		command: [...PROBE_LAUNCHERS],
 		when: { leaksUnboundedProbe: true },
