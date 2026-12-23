@@ -18,7 +18,6 @@
     "@cad0p/pi-usage": "^0.11.6-20261220.0",
     "@getpipher/vision": "^0.5.3",
     "mitsupi": "github:mitsuhiko/agent-stuff",
-    "pi-context-view": "^0.10.0",
-    "pi-shipit": "^1.0.1"
+    "pi-context-view": "^0.10.0"
   }
 }
