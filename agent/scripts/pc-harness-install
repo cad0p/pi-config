@@ -100,9 +100,15 @@ if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -S "${XDG_RUNTIME_DIR}/systemd/private" ];
   # 5. The pager, only when its own script is not the one this machine last installed.
   watch_sum=$(sha256sum "$bin/pc-harness-watch" | awk '{print $1}')
   watch_last=$(cat "$state/harness-watch.sha256" 2>/dev/null || true)
-  if [ "$watch_sum" != "$watch_last" ]; then
+  if [ -n "$watch_last" ] && [ "$watch_sum" != "$watch_last" ]; then
     systemctl --user restart pc-harness-watch.service || true
-    printf '%s\n' "$watch_sum" > "$state/harness-watch.sha256"
+    echo "pc-harness-install: pc-harness-watch restarted (its script changed)"
+  elif [ -z "$watch_last" ]; then
+    # FIRST RUN: there is nothing to compare with, and a pager that is already running is running
+    # the file this tree ships unless somebody edited it on this machine. Restarting it to find out
+    # is the change nobody asked for, so it is recorded and left alone.
+    echo "pc-harness-install: pc-harness-watch left as it is (first run; its hash is now recorded)"
   fi
+  printf '%s\n' "$watch_sum" > "$state/harness-watch.sha256"
 fi
 echo "pc-harness-install: budgets from $total MiB of RAM written into $dst, units linked, one reload"
