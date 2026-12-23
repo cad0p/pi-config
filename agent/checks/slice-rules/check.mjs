@@ -45,6 +45,7 @@ const DENY = [
  * here, so the list cannot drift from what the bundle carries. */
 const SLICE = {
   "dev-shm-guard.ts": ["no-dev-shm-write", "no-dev-shm-edit", "no-dev-shm-bash"],
+  "home-guard.ts": ["no-rm-rf-home-base"],
   "ref-write-guard.ts": ["no-main-ref-write"],
   "commit-hook-guard.ts": [
     "no-commit-hook-write",
