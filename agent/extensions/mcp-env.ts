@@ -31,7 +31,12 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ENV_DIR = join(homedir(), ".config", "uwsm", "env.d");
+// WHERE THE VARIABLES COME FROM IS THE MACHINE'S BUSINESS (owner's list of 2026-12-23, row 3: "the
+// env filler reads a folder that does not exist"). The laptop keeps them where its desktop session
+// puts them; a piercloud has no uwsm at all, and the platform may point this at its own env.d. So
+// the directory is named by PC_MCP_ENV_DIR when it is set, defaults to the laptop's own, and a
+// directory that is not there is simply nothing to read — never a path printed at a person.
+const ENV_DIR = process.env.PC_MCP_ENV_DIR ?? join(homedir(), ".config", "uwsm", "env.d");
 const REFERENCE = /\$\{([A-Za-z_][A-Za-z0-9_]*)(\?)?\}/g;
 const DERIVED_CONFIG = "PARALLEL_MCP_CONFIG";
 const DERIVED_WHEN = "PARALLEL_SEARCH_TOKEN";
