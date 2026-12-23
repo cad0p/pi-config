@@ -956,6 +956,25 @@ function unavailable(why: string): never {
 async function pcLayer(): Promise<PcLayer> {
 	const cwd = process.cwd();
 	let repoName = PC_REPO_NAME_FALLBACK;
+
+	// A SLICE HAS NO PRIMARIES AND MUST NOT GO LOOKING. Everything below is the
+	// LAPTOP's set — the merge queue, the day-mode ceremony, the private process
+	// rules over the vault — resolved from a checkout beside the session. None of it
+	// belongs on a piercloud, and the resolution path is a path of his: laid as it
+	// was, this composition printed "no primaries at <his machine> — pc rails are
+	// OFF" into a customer's log and, worse, said the rails were off on a machine
+	// where the question does not arise. So a slice answers from the target its own
+	// entries set (the launcher exports it; bb and Roam pass it in their options),
+	// the line names no path and no owner, and what runs there is the release's own
+	// rule tree — the one the person's own layer cannot replace or disable.
+	if (process.env["PC_STEERING_TARGET"] === "slice") {
+		console.info(
+			"[pi-steering] [info] piercloud steering: this session is on a piercloud, " +
+				"so the laptop's private rails are not part of this layer — the release's " +
+				"own rules are what runs here, beside the person's own",
+		);
+		return { plugins: [], rules: [] };
+	}
 	let compose: { composePiercloud: (options: unknown) => Promise<PcLayer> };
 
 	// Absent primaries are a FACT, not a fault (see compose-gate.ts): a machine that
