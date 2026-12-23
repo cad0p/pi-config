@@ -21,32 +21,19 @@
  */
 
 import type { PredicateShape } from "@cad0p/pi-steering";
-// The docker cache-wipe predicate rides on THIS plugin element because it
-// declares the docker basename (a second declaration is a descriptor
-// collision) and because the config's 'plugins:' tuple is at the engine's
-// BasenameWalk instantiation limit (a 46th element is TS2589 on
-// defineConfig, measured 2026-12-10 — ./tsh-guard.ts carries the same note).
-import { unscopedDockerCachePrunePredicate } from "./docker-cache-guard.ts";
-// Owner 2026-12-11 ("we are not deleting caches that speed up our build time
-// when space is freed up ... so we dont recreate caches over and over"): the
-// deletions that NAME their target — a protected image family, a go cache, a
-// build-cache root (./cache-keep-guard.ts). Same element, same tuple limit.
-import {
-	cleansGoBuildCachePredicate,
-	deletesBuildCacheRootPredicate,
-	removesProtectedImagePredicate,
-} from "./cache-keep-guard.ts";
-// The kernel module carry predicates ride here too, for the same tuple-limit reason.
-import {
-	scriptCopiesIntoModuleUpdatesPredicate,
-	writesModuleUpdatesPredicate,
-} from "./kernel-module-carry-guard.ts";
-// 2026-12-14: session transcripts are not scratch — no agent deletes, truncates
-// or moves one to free space (./sessions-guard.ts). Same element, same reason.
-import {
-	deletesSessionTranscript,
-	movesSessionTranscriptOut,
-} from "./sessions-guard.ts";
+// WHY THIS FILE IMPORTS NO OTHER RULE MODULE.
+//
+// This plugin element used to carry the docker, cache, kernel-module and session
+// predicates too, to stay under the engine's plugin-tuple instantiation limit
+// (a 46th element was TS2589 on defineConfig, measured 2026-12-10). The cost was
+// invisible on the laptop and fatal on a slice: the ONE slice-suitable module
+// among them was importing four laptop-only ones, so a slice release built by
+// target could not copy it — image/steering-bundle.mjs refuses a kept module
+// that imports a dropped one, and it is right to. Those predicates live in
+// ./laptop-predicates.ts, which no rule marked `where: "both"` imports.
+// Declaring a basename twice is still a descriptor collision, so the basenames
+// the laptop rules route on stay declared HERE (this element is loaded on every
+// machine) and ./laptop-predicates.ts declares none.
 
 declare global {
 	interface PiSteeringPredicates {
@@ -128,18 +115,6 @@ export const devShmGuardPlugin = {
 		podman: {},
 	},
 	predicates: {
-		// ./docker-cache-guard.ts — an unscoped docker cache wipe is refused.
-		unscopedDockerCachePrune: unscopedDockerCachePrunePredicate,
-		// ./cache-keep-guard.ts — a named build cache is not deleted to free space.
-		removesProtectedImage: removesProtectedImagePredicate,
-		cleansGoBuildCache: cleansGoBuildCachePredicate,
-		deletesBuildCacheRoot: deletesBuildCacheRootPredicate,
-		// ./kernel-module-carry-guard.ts — patched drivers go through aurora-carry.
-		writesModuleUpdates: writesModuleUpdatesPredicate,
-		scriptCopiesIntoModuleUpdates: scriptCopiesIntoModuleUpdatesPredicate,
-		// ./sessions-guard.ts — Pier's session transcripts are not deleted for space.
-		deletesSessionTranscript,
-		movesSessionTranscriptOut,
 		touchesDevShm: (
 			args: unknown,
 			ctx: {

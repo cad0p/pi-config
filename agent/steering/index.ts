@@ -330,8 +330,9 @@ import { basename } from "node:path";
 import { pathToFileURL } from "node:url";
 import { defineConfig } from "@cad0p/pi-steering";
 import type { Plugin, PredicateShape, Rule } from "@cad0p/pi-steering";
-import gitPlugin from "@cad0p/pi-steering/plugins/git";
-import rmPlugin from "@cad0p/pi-steering/plugins/rm";
+// The shipped plugins live in a module of their own so a by-target build (a
+// slice's rule tree) can see them: ./shipped-plugins.ts.
+import { gitPlugin, rmPlugin } from "./shipped-plugins.ts";
 import napkinSteeringPlugin from "@cad0p/pi-napkin/steering";
 import githubPlugin from "@cad0p/pi-steering-github";
 // NOTE: `flagsPlugin` is deliberately NOT listed. The github plugin
@@ -340,6 +341,9 @@ import githubPlugin from "@cad0p/pi-steering-github";
 // alongside only produces duplicate-predicate warnings, which DISABLE
 // steering in strict mode (observed live). Single registration wins.
 import { devShmGuardPlugin, devShmRules } from "./dev-shm-guard.ts";
+// The laptop-only predicates, on an element of their own so the slice-suitable
+// ./dev-shm-guard.ts imports nothing laptop-only (./laptop-predicates.ts).
+import { laptopPredicatesPlugin } from "./laptop-predicates.ts";
 // Owner lesson 2026-12-10 ("if you clean up caches sometimes are there for a
 // reason and the reason here is to make the builds faster"): an unscoped
 // docker cache wipe is refused, because a build about to run reads that cache
@@ -565,6 +569,7 @@ const baseConfig = defineConfig({
 		agentDirPlugin,
 		agentConfigGuardPlugin,
 		devShmGuardPlugin,
+		laptopPredicatesPlugin,
 		browserWindowGuardPlugin,
 		sharedTmpGuardPlugin,
 		refWriteGuardPlugin,

@@ -53,8 +53,7 @@ import type {
 	PredicateContext,
 	PredicateShape,
 } from "@cad0p/pi-steering";
-import { effectiveCwd } from "./goldmine-shared-guard.ts";
-import { parseGitCall } from "./local-helpers.ts";
+import { effectiveCwd, parseGitCall } from "./local-helpers.ts";
 
 declare global {
 	interface PiSteeringPredicates {

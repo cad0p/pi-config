@@ -74,8 +74,23 @@ import type {
 	PredicateContext,
 	PredicateShape,
 } from "@cad0p/pi-steering";
-import { isAbsolute, resolve } from "node:path";
-import { parseGitCall, under, VAULT, wrapperPayload } from "./local-helpers.ts";
+import { isAbsolute, join, resolve } from "node:path";
+import {
+	effectiveCwd,
+	HOME,
+	parseGitCall,
+	under,
+	wrapperPayload,
+} from "./local-helpers.ts";
+
+/**
+ * The vault: ONE checkout shared by concurrent sessions.
+ *
+ * Defined HERE and not in ./local-helpers.ts on purpose — this module is a
+ * laptop rule, and the helper beside it travels to a slice, whose agent must not
+ * read a path into one person's notes (see that file's header).
+ */
+export const VAULT = join(HOME, "personal", "github", "Goldmine");
 
 declare global {
 	interface PiSteeringPredicates {
@@ -360,24 +375,6 @@ export function payloadBreach(
 		if (breach !== null) return breach;
 	}
 	return null;
-}
-
-/**
- * The effective cwd of a bash ref ("unknown" when the walker bailed).
- * Exported so a sibling rule file can place the same repos.
- */
-export function effectiveCwd(ctx: PredicateContext): string | null {
-	const fromWalker = ctx.walkerState?.cwd;
-	if (
-		typeof fromWalker === "string" &&
-		fromWalker !== "" &&
-		fromWalker !== "unknown"
-	) {
-		return fromWalker;
-	}
-	return typeof ctx.cwd === "string" && ctx.cwd !== "" && ctx.cwd !== "unknown"
-		? ctx.cwd
-		: null;
 }
 
 /** The breach this bash ref makes in the vault, or null. */

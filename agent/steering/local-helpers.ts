@@ -3,36 +3,64 @@
  * The vocabulary this layer still needs after the piercloud split.
  *
  * The 2026-12-14 ruling moved every pc-only rule out of the global
- * layer: the merge, lane, ops and process rails live in pc-host now, and the
- * day-mode, repo and public-safety rails in pc-tenant. Four rails STAY here
- * because they are not ours — the vault's own two commit rails, the
+ * layer: the merge, lane, ops and process rails live in the private set now,
+ * and the day-mode, repo and public-safety rails in the public one. Four rails
+ * STAY here because they are not ours — the vault's own two commit rails, the
  * shared-stash rule, the machine's global git identity, and the owner's browser
- * profiles — and they were reading five generic helpers out of the files that
+ * profiles — and they were reading generic helpers out of the files that
  * left: `parseGitCall`, `wrapperPayload`, `under`, `machineTmpRoots` and this
  * machine's home paths.
  *
- * WHY THEY ARE COPIED RATHER THAN IMPORTED. pc-host's copy is the original; a
- * global layer that resolved them out of a pc-host checkout would go UNSTEERED
- * the moment that clone is missing, unmerged or dirty, and pi-steering answers a
- * throwing config by switching the whole session off. The five helpers below are
- * verbatim, and a copy that drifts is a bug: pc-host's `primary-checkout-guard`,
- * `worktree-guard` and `brief-location-guard` are the source of truth.
+ * WHY THEY ARE COPIED RATHER THAN IMPORTED. The private layer's copy is the
+ * original; a global layer that resolved them out of a private checkout would go
+ * UNSTEERED the moment that clone is missing, unmerged or dirty, and pi-steering
+ * answers a throwing config by switching the whole session off. The helpers
+ * below are verbatim, and a copy that drifts is a bug: that layer's
+ * `primary-checkout-guard`, `worktree-guard` and `brief-location-guard` are the
+ * source of truth.
+ *
+ * WHY NO VAULT PATH IS HERE. This file is one of the helpers a slice's rule
+ * tree carries (the rules marked `where: "both"` import it), so every byte of it
+ * is read by another owner's agent. A path into one person's vault is a rule
+ * about HIS machine: it belongs in the module that needs it, and the module that
+ * needs it is a laptop rule (`./goldmine-shared-guard.ts`).
  */
+import type { PredicateContext } from "@cad0p/pi-steering";
 import { realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 
 /**
  * `$HOME`, else the OS user's home (`env -u HOME`, a systemd unit without
- * User=). Read once at module evaluation, exactly as pc-host's `home.ts` does.
+ * User=). Read once at module evaluation, exactly as the private layer's
+ * `home.ts` does.
  */
 export const HOME: string = (() => {
 	const fromEnv = process.env.HOME;
 	return fromEnv !== undefined && fromEnv !== "" ? fromEnv : homedir();
 })();
 
-/** The Goldmine vault: ONE checkout shared by concurrent sessions. */
-export const VAULT = join(HOME, "personal", "github", "Goldmine");
+/**
+ * The effective cwd of a bash ref ("unknown" when the walker bailed).
+ *
+ * Shared by the rules that have to place a repository before they judge a
+ * command: the walker's own state when it resolved one, the session's cwd
+ * otherwise, and `null` when neither says where the command runs (a rule that
+ * cannot place a repo must decide its own fail direction).
+ */
+export function effectiveCwd(ctx: PredicateContext): string | null {
+	const fromWalker = ctx.walkerState?.cwd;
+	if (
+		typeof fromWalker === "string" &&
+		fromWalker !== "" &&
+		fromWalker !== "unknown"
+	) {
+		return fromWalker;
+	}
+	return typeof ctx.cwd === "string" && ctx.cwd !== "" && ctx.cwd !== "unknown"
+		? ctx.cwd
+		: null;
+}
 
 // --- from primary-checkout-guard.ts ---
 
