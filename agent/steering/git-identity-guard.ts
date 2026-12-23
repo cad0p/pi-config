@@ -316,6 +316,7 @@ const FOREIGN_REASON =
 export const gitIdentityRules = [
 	{
 		name: "no-foreign-commit-identity",
+		where: "both" as const,
 		tool: "bash" as const,
 		command: "git",
 		when: { foreignCommitIdentity: true },
@@ -323,6 +324,7 @@ export const gitIdentityRules = [
 	},
 	{
 		name: "no-global-git-identity",
+		where: "both" as const,
 		tool: "bash" as const,
 		command: "git",
 		when: { writesGlobalGitIdentity: true },
@@ -330,6 +332,7 @@ export const gitIdentityRules = [
 	},
 	{
 		name: "no-global-git-config-write",
+		where: "both" as const,
 		tool: "write" as const,
 		field: "path" as const,
 		pattern: GLOBAL_GIT_CONFIG_PATH,
@@ -337,6 +340,7 @@ export const gitIdentityRules = [
 	},
 	{
 		name: "no-global-git-config-edit",
+		where: "both" as const,
 		tool: "edit" as const,
 		field: "path" as const,
 		pattern: GLOBAL_GIT_CONFIG_PATH,
@@ -344,6 +348,7 @@ export const gitIdentityRules = [
 	},
 	{
 		name: "no-global-git-config-bash-mutation",
+		where: "both" as const,
 		tool: "bash" as const,
 		command: [...GIT_CONFIG_WRITERS],
 		when: { touchesGlobalGitConfig: true },

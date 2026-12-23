@@ -298,6 +298,7 @@ export const uvTreeGuardPlugin = {
 export const uvTreeGuardRules = [
 	{
 		name: "no-shared-uv-write",
+		where: "both" as const,
 		tool: "write" as const,
 		field: "path" as const,
 		pattern: /./,
@@ -306,6 +307,7 @@ export const uvTreeGuardRules = [
 	},
 	{
 		name: "no-shared-uv-edit",
+		where: "both" as const,
 		tool: "edit" as const,
 		field: "path" as const,
 		pattern: /./,
@@ -314,6 +316,7 @@ export const uvTreeGuardRules = [
 	},
 	{
 		name: "no-shared-uv-bash-write",
+		where: "both" as const,
 		tool: "bash" as const,
 		command: [...UV_TREE_WRITERS],
 		when: { writesSharedUvTree: true },

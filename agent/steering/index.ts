@@ -610,6 +610,7 @@ const baseConfig = defineConfig({
 		...markdownShellWriteRules,
 		{
 			name: "no-agent-config-edit",
+			where: "both" as const,
 			tool: "edit",
 			field: "path",
 			pattern: /\.pi\/agent\/(agents\/|settings\.json)/,
@@ -618,6 +619,7 @@ const baseConfig = defineConfig({
 		},
 		{
 			name: "no-agent-config-write",
+			where: "both" as const,
 			tool: "write",
 			field: "path",
 			pattern: /\.pi\/agent\/(agents\/|settings\.json)/,
@@ -626,6 +628,7 @@ const baseConfig = defineConfig({
 		},
 		{
 			name: "no-agent-config-bash-mutation",
+			where: "both" as const,
 			tool: "bash",
 			command: [
 				"sed",

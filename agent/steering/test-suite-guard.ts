@@ -477,6 +477,7 @@ const REASON =
 export const testSuiteGuardRules = [
 	{
 		name: "test-suite-needs-a-cgroup-bound",
+		where: "both" as const,
 		tool: "bash" as const,
 		command: [...TEST_SUITE_BASENAMES],
 		when: { runsUnboundedTestSuite: true },

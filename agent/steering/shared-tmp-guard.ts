@@ -169,6 +169,7 @@ const reason = () => {
 export const sharedTmpRules = [
 	{
 		name: "no-shared-tmp-write",
+		where: "both" as const,
 		tool: "write" as const,
 		field: "path" as const,
 		pattern: SHARED_TMP_PATH,
@@ -178,6 +179,7 @@ export const sharedTmpRules = [
 	},
 	{
 		name: "no-shared-tmp-edit",
+		where: "both" as const,
 		tool: "edit" as const,
 		field: "path" as const,
 		pattern: SHARED_TMP_PATH,
@@ -187,6 +189,7 @@ export const sharedTmpRules = [
 	},
 	{
 		name: "no-shared-tmp-bash",
+		where: "both" as const,
 		tool: "bash" as const,
 		command: [...DEV_SHM_WRITERS],
 		when: { touchesSharedTmp: true },
