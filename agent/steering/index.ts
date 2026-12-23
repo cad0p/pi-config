@@ -340,6 +340,10 @@ import githubPlugin from "@cad0p/pi-steering-github";
 // alongside only produces duplicate-predicate warnings, which DISABLE
 // steering in strict mode (observed live). Single registration wins.
 import { devShmGuardPlugin, devShmRules } from "./dev-shm-guard.ts";
+// A recursive-force delete of a HOME (`rm -rf ~`, `/home/<one>`, `. `, `*`)
+// passes the engine's `no-rm-rf-slash` (which wants `/`), and on a slice the
+// home is the person's whole machine (./home-guard.ts). `where: "both"`.
+import { homeGuardPlugin } from "./home-guard.ts";
 // Owner lesson 2026-12-10 ("if you clean up caches sometimes are there for a
 // reason and the reason here is to make the builds faster"): an unscoped
 // docker cache wipe is refused, because a build about to run reads that cache
@@ -565,6 +569,7 @@ const baseConfig = defineConfig({
 		agentDirPlugin,
 		agentConfigGuardPlugin,
 		devShmGuardPlugin,
+		homeGuardPlugin,
 		browserWindowGuardPlugin,
 		sharedTmpGuardPlugin,
 		refWriteGuardPlugin,
