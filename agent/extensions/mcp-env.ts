@@ -18,7 +18,10 @@
  * defaults image_search to the paid advanced mode, so the override and the token are one
  * decision. Its value is never read from an env file: ../parallel-mcp-config.json is its one
  * source here, and the config release installs the same file for the slice's pc-agentd.
- * Without a token the variable is unset, so patch 0017 omits the header whole.
+ * Without a token the variable is unset, so patch 0017 omits the header whole. WITH a token
+ * and no readable file this throws, naming the path: a token-only connection would silently
+ * run image_search in the paid advanced mode, which is what the override exists to prevent.
+ * pc-agentd's withParallelMcpConfig applies the same rule, in the same words.
  *
  * Runs at module load, before session_start lets the MCP extension resolve headers, so the
  * first connect sees the values.
@@ -86,14 +89,22 @@ export function loadMcpEnv(options: {
     if (value) options.env[name] = value;
   }
   if (!options.env[DERIVED_WHEN]) return;
+  let doc: unknown;
   try {
-    const doc = JSON.parse(readFileSync(options.parallelPath, "utf8"));
-    if (doc !== null && typeof doc === "object" && !Array.isArray(doc)) {
-      options.env[DERIVED_CONFIG] = JSON.stringify(doc);
-    }
-  } catch {
-    // unreadable override file: leave PARALLEL_MCP_CONFIG unset rather than guard nothing
+    doc = JSON.parse(readFileSync(options.parallelPath, "utf8"));
+  } catch (error) {
+    throw new Error(
+      DERIVED_WHEN + " is set, so " + DERIVED_CONFIG + " must come from " + options.parallelPath +
+        ", which could not be read: " + String((error as Error)?.message ?? error),
+    );
   }
+  if (doc === null || typeof doc !== "object" || Array.isArray(doc)) {
+    throw new Error(
+      DERIVED_WHEN + " is set, so " + DERIVED_CONFIG + " must come from " + options.parallelPath +
+        ", which is not a JSON object",
+    );
+  }
+  options.env[DERIVED_CONFIG] = JSON.stringify(doc);
 }
 
 const here = dirname(fileURLToPath(import.meta.url));
