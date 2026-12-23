@@ -37,6 +37,8 @@ agent/install/
 agent/npm/node_modules/
 agent/steering/node_modules/
 agent/pi-fallback-alias-models.json
+# accounts pi-fallback-provider is resting until their reset time (per machine, names accounts)
+agent/fallback-rests/
 agent/crashes.json
 agent/claude-bridge-diag.log
 agent/cache/deepinfra-models.json
