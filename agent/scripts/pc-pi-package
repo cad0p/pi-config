@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# pc-pi-package — turn a DECLARED pi package ON or OFF with one command, without uninstalling it.
+#
+# WHY THIS EXISTS (owner ruling 2026-12-23, row 9 of "what stays off a piercloud"): a package that
+# only some people can use (a provider whose subscription is theirs, an experiment somebody may want)
+# should SHIP declared - visible in `pi list` and in `pi config` - and load NOTHING until the person
+# switches it on: "the point is that in a config UI they would show up but disabled. any tenant that
+# wants then to use their own pioneer provider just clicks enable (or asks their pc agent to enable
+# it) and boom it's enabled". pi 1.11 has no per-package enable flag, so "disabled" is spelled the
+# way pi itself spells it: every resource the package declares carries an exact `-path` exclusion.
+# This script writes that shape and its exact opposite, so the one command an agent runs is the same
+# one the settings page will call later.
+#
+#   pc-pi-package off   npm:@cad0p/pi-pioneer-provider@next   # declared, loads nothing
+#   pc-pi-package on    npm:@cad0p/pi-pioneer-provider@next   # declared, loads everything
+#   pc-pi-package state npm:@cad0p/pi-pioneer-provider@next   # on | off | absent
+#
+# It NEVER installs, removes or reinstalls anything: the declaration stays, the lock stays, and a
+# package that is not installed is a refusal (there is nothing to read its resources from).
+#
+# --agent-dir DIR   the agent directory (default: $PI_CODING_AGENT_DIR, else ~/.pi/agent)
+set -euo pipefail
+
+die() { printf 'pc-pi-package: %s\n' "$*" >&2; exit 2; }
+usage() {
+  cat <<'USAGE'
+usage: pc-pi-package <off|on|state> <source> [--agent-dir DIR]
+
+  off|on|state   what to do to the DECLARED package <source> (npm:@scope/name[@version])
+  --agent-dir    the agent directory (default: $PI_CODING_AGENT_DIR, else ~/.pi/agent)
+USAGE
+}
+
+action=""
+source=""
+agent_dir=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    off|on|state) [ -z "$action" ] || die "one action at a time"; action=$1; shift ;;
+    --agent-dir) [ $# -ge 2 ] || die "--agent-dir needs a value"; agent_dir=$2; shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    -*) die "unknown option: $1 (see --help)" ;;
+    *) [ -z "$source" ] || die "one source at a time (got '$source' and '$1')"; source=$1; shift ;;
+  esac
+done
+[ -n "$action" ] && [ -n "$source" ] || { usage >&2; exit 2; }
+if [ -z "$agent_dir" ]; then
+  agent_dir=${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}
+fi
+[ -f "$agent_dir/settings.json" ] || die "no settings.json under $agent_dir"
+
+exec node - "$action" "$source" "$agent_dir" <<'NODE'
+const fs = require("node:fs");
+const path = require("node:path");
+
+const [action, source, agentDir] = process.argv.slice(2);
+const die = (message) => { process.stderr.write("pc-pi-package: " + message + "\n"); process.exit(2); };
+const settingsPath = path.join(agentDir, "settings.json");
+
+let settings;
+try {
+  settings = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
+} catch (error) {
+  die("cannot read " + settingsPath + ": " + error.message);
+}
+if (!Array.isArray(settings.packages)) settings.packages = [];
+
+const index = settings.packages.findIndex((entry) => {
+  const value = typeof entry === "string" ? entry : entry && entry.source;
+  return typeof value === "string" && value === source;
+});
+
+const real = (value) => { try { return fs.realpathSync(value); } catch { return value; } };
+function packageDir(name) {
+  const candidates = [
+    path.join(agentDir, "npm", "node_modules", name),
+    path.join(agentDir, "node_modules", name),
+    path.join(agentDir, "npm", "node_modules", name.split("/").pop()),
+  ].map(real);
+  for (const candidate of candidates) {
+    try { if (fs.statSync(candidate).isDirectory()) return candidate; } catch { /* next */ }
+  }
+  return null;
+}
+function resourcePaths(dir) {
+  let manifest = {};
+  try { manifest = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")); } catch { /* conventional only */ }
+  const pi = manifest.pi && typeof manifest.pi === "object" ? manifest.pi : {};
+  const declared = (key) => Array.isArray(pi[key]) ? pi[key].filter((p) => typeof p === "string") : null;
+  const present = (rel, filter) => {
+    try {
+      const full = path.join(dir, rel);
+      const stat = fs.statSync(full);
+      if (!stat.isDirectory()) return filter ? filter(full) : [];
+      return fs.readdirSync(full).filter((name) => (filter ? filter(path.join(full, name)) : true)).map((name) => rel + "/" + name);
+    } catch { return []; }
+  };
+  const isExtension = (full) => /\.(ts|js|mjs|cjs)$/.test(full);
+  const normalise = (list) => list.map((entry) => String(entry).replace(/^\.\//, ""));
+  return {
+    extensions: normalise(declared("extensions") ?? present("extensions", isExtension)),
+    skills: normalise(declared("skills") ?? present("skills")),
+    prompts: normalise(declared("prompts") ?? present("prompts")),
+    themes: normalise(declared("themes") ?? present("themes")),
+  };
+}
+const total = (resources) => Object.values(resources).reduce((n, list) => n + list.length, 0);
+
+if (index === -1) {
+  if (action === "state") { process.stdout.write("absent\n"); process.exit(0); }
+  die(source + " is not declared in " + settingsPath + " (nothing was changed)");
+}
+const entry = settings.packages[index];
+const declared = typeof entry === "string" ? { source: entry } : entry;
+const isOff = () => Object.entries(declared).every(([key, value]) => {
+  if (key === "source" || key === "name") return true;
+  return Array.isArray(value) && value.every((item) => typeof item === "string" && item.startsWith("-"));
+});
+if (action === "state") { process.stdout.write((isOff() ? "off" : "on") + "\n"); process.exit(0); }
+
+const name = source.replace(/^npm:/, "").replace(/@[^@/]+$/, "");
+const dir = packageDir(name.startsWith("@") ? name : name);
+if (dir === null) {
+  die(source + " is declared but not installed under " + agentDir + " (run pi update --extensions first; nothing was changed)");
+}
+const resources = resourcePaths(dir);
+if (total(resources) === 0) {
+  die(source + " declares no resources this script can see in " + dir + " (nothing was changed)");
+}
+const sign = action === "on" ? "+" : "-";
+const next = { source: declared.source };
+for (const key of ["extensions", "skills", "prompts", "themes"]) {
+  if (resources[key].length > 0) next[key] = resources[key].map((p) => sign + p);
+}
+settings.packages[index] = next;
+fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + "\n");
+process.stdout.write("pc-pi-package: " + source + " is now " + action + " (" + total(resources) + " resources " + (action === "on" ? "included" : "excluded") + ")\n");
+NODE
