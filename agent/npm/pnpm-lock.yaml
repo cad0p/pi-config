@@ -59,9 +59,6 @@ importers:
       pi-context-view:
         specifier: ^0.10.0
         version: 0.10.0
-      pi-shipit:
-        specifier: ^1.0.1
-        version: 1.0.1
 
 packages:
 
@@ -294,9 +291,6 @@ packages:
       '@earendil-works/pi-coding-agent': '*'
       '@earendil-works/pi-tui': '*'
 
-  pi-shipit@1.0.1:
-    resolution: {integrity: sha512-fjoyML0TTjrx4AAAkwSDS5mF4zbf+rQhI/hV4aV9XyTHZFdMc3IT+FRmbH8Uyg/iXbN/g62A428DEV31y7hZNQ==}
-
   section-matter@1.0.0:
     resolution: {integrity: sha512-vfD3pmTzGpufjScBh50YHKzEu2lxBWhVEHsNGoEXmCmn2hKGfeNLYMzCJpe8cD7gqX7TJluOVpBkAequ6dgMmA==}
     engines: {node: '>=4'}
@@ -491,8 +485,6 @@ snapshots:
   nanoid@5.1.16: {}
 
   pi-context-view@0.10.0: {}
-
-  pi-shipit@1.0.1: {}
 
   section-matter@1.0.0:
     dependencies:

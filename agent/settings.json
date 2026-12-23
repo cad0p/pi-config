@@ -19,13 +19,6 @@
       ]
     },
     {
-      "source": "npm:pi-shipit",
-      "skills": [
-        "-skills/review-fix-loop/SKILL.md",
-        "-skills/submit-fork-pr/SKILL.md"
-      ]
-    },
-    {
       "source": "npm:@cad0p/pi-napkin@next",
       "extensions": [
         "+extensions/distill/index.ts",
