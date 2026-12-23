@@ -24,8 +24,8 @@ importers:
         specifier: 0.0.1-20261211.0
         version: 0.0.1-20261211.0
       '@cad0p/pi-napkin':
-        specifier: 0.7.3-20261223.1
-        version: 0.7.3-20261223.1
+        specifier: 0.7.3-20261223.2
+        version: 0.7.3-20261223.2
       '@cad0p/pi-pioneer-provider':
         specifier: 0.2.4-20261102.0
         version: 0.2.4-20261102.0
@@ -73,8 +73,8 @@ packages:
     resolution: {integrity: sha512-ZAzS1Wxn5j/sxAbfa2QI6/5vK/aDgb38earcESDqp8h6O/4lepNqsFMOOV/TYkIbL1U8ZgpCuTGgp9Wm81843A==}
     hasBin: true
 
-  '@cad0p/napkin@0.14.0-20261223.1':
-    resolution: {integrity: sha512-TUhfbaGoEaKoCkdhJ7n8TvkY7O/VREfypJlofW0YxqA7X0fCxHxVr/e/iJecJOrNY6nYorawZ4t4koAb22d1pg==}
+  '@cad0p/napkin@0.14.0-20261223.2':
+    resolution: {integrity: sha512-duK5WXF/9aT41d07Lg769HpG+bHS+sb/+TFrJrf7222Rxnnyj2daxGDO+nhI6Gp4wVGelsGL1x7rEN07YFlWuQ==}
     engines: {node: '>=22.16'}
     hasBin: true
 
@@ -120,8 +120,8 @@ packages:
       '@earendil-works/pi-tui': '>=0.74.0'
       '@sinclair/typebox': ^0.34.49
 
-  '@cad0p/pi-napkin@0.7.3-20261223.1':
-    resolution: {integrity: sha512-btJ87KtHFhedNGblSdp8dRZhvAbeBwIrEANh5lLBkk3MfbYtbzlzy80rkB3olR11xW4WnYrx6FAOe3I7CKEjmQ==}
+  '@cad0p/pi-napkin@0.7.3-20261223.2':
+    resolution: {integrity: sha512-qkYqUohSQ3PqNJRvJRHt67UtmLpbNyNek2rfce+aAmj2JoEKSrpeys4h1AWBC1H5/uuTT+GD9uE61Zt5iYkJ7w==}
     peerDependencies:
       '@earendil-works/pi-coding-agent': '>=0.86.0'
       '@earendil-works/pi-tui': '>=0.74.0'
@@ -340,7 +340,7 @@ snapshots:
     optionalDependencies:
       glimpseui: 0.3.7
 
-  '@cad0p/napkin@0.14.0-20261223.1':
+  '@cad0p/napkin@0.14.0-20261223.2':
     dependencies:
       chalk: 5.6.2
       commander: 14.0.3
@@ -373,9 +373,9 @@ snapshots:
     dependencies:
       '@cad0p/napkin': 0.14.0
 
-  '@cad0p/pi-napkin@0.7.3-20261223.1':
+  '@cad0p/pi-napkin@0.7.3-20261223.2':
     dependencies:
-      '@cad0p/napkin': 0.14.0-20261223.1
+      '@cad0p/napkin': 0.14.0-20261223.2
       '@cad0p/unbash-walker': 0.1.0-20260904.0
       unbash: 4.0.11
 
