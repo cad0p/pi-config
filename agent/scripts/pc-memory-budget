@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+# pc-memory-budget — THE ONE RULE that sizes the memory envelope around agent work (owner ruling
+# 2026-12-23, row 5 of "what stays off a piercloud": "just make the numbers adapt by themselves?
+# then we can share the logic for the exec env, just like the laptop was just another exec env and
+# piercloud agents exec env is another one").
+#
+# WHY A RULE AND NOT THREE FILES. The envelope used to be three static .slice files carrying the
+# numbers measured on this one 31 GiB laptop: agent work at most 17G together, each of the two work
+# leaves 12G, and the harness outside both. A slice, an agent's own environment or any other machine
+# needs the same SHAPE with its own numbers, and a copy of somebody else's numbers is worse than no
+# bound at all — on a 2 GiB box a 17G MemoryMax is a promise systemd keeps by killing whoever is
+# closest. So the shape is here and the numbers come from the machine.
+#
+# THE SHAPE, and why each part is the way it is:
+#   envelope (pc.slice)     the whole of agent work. ManagedOOM*=kill lives on it, so oomd kills a
+#                           work leaf inside the envelope — never the harness, never the desktop.
+#   leaves (pc-tools.slice, pc-work.slice)  the tool calls and the detached units. They share one
+#                           budget today (12G on this box) and they are inside the envelope.
+#   harness (harness.slice) every interactive pi. It sits OUTSIDE the envelope and carries no
+#                           ManagedOOM* at all, which is the structural reason oomd never picks it;
+#                           its only memory number is a MemoryLow floor.
+#
+# THE ARITHMETIC, as percentages of MemTotal floored to 256 MiB, so it needs no per-machine table:
+#   envelope Max    55% of total                          (31 GiB -> 17G)
+#   envelope High   Max - 2G, never below 75% of Max      (31 GiB -> 15G)
+#   envelope swap   18% of Max, floor one step            (31 GiB -> 3G)
+#   leaf Max        39% of total, capped at the envelope  (31 GiB -> 12G)
+#   leaf High       Max - 2G, never below 75% of Max      (31 GiB -> 10G)
+#   leaf swap       18% of Max, floor one step            (31 GiB -> 2G)
+#   harness Low     10% of total, floor one step          (31 GiB -> 3G)
+# On the 31 GiB laptop the rule reproduces today's numbers EXACTLY (17G/15G/3G, 12G/10G/2G, 3G);
+# scripts/test/pc-memory-budget.test.mjs holds that and prints the 2, 8 and 31 GiB rows.
+#
+# WHERE THE NUMBERS GO. Nothing here writes to systemd: this prints and the caller decides.
+#   --format env      KEY=VALUE lines (what a role or a unit generator reads)
+#   --format systemd  the four [Slice] drop-in bodies pc-harness-install writes
+#   --format table    the arithmetic as a table a person can read
+#
+# --memtotal-mib N overrides the reading, for a test or for a role sizing a slice from ITS RAM.
+set -euo pipefail
+
+STEP_MIB=256
+ENVELOPE_PCT=55
+LEAF_PCT=39
+SWAP_PCT=18
+HIGH_DELTA_MIB=2048
+HIGH_MIN_PCT=75
+HARNESS_LOW_PCT=10
+
+die() { printf 'pc-memory-budget: %s\n' "$*" >&2; exit 2; }
+
+usage() {
+  cat <<'USAGE'
+usage: pc-memory-budget [--memtotal-mib N] [--format env|systemd|table]
+
+Prints the memory envelope for agent work on THIS machine, from this machine's own RAM.
+  --memtotal-mib N   size it for N MiB instead of reading /proc/meminfo
+  --format env       KEY=VALUE (default)
+  --format systemd   the four [Slice] drop-in bodies pc-harness-install writes
+  --format table     the arithmetic as a table
+USAGE
+}
+
+memtotal_mib() {
+  if [ -r /proc/meminfo ]; then
+    awk '/^MemTotal:/ { print int($2 / 1024); found = 1 } END { exit found ? 0 : 1 }' /proc/meminfo
+  elif command -v sysctl >/dev/null 2>&1 && sysctl -n hw.memsize >/dev/null 2>&1; then
+    # Darwin and the BSDs report bytes here, not kB.
+    awk -v b="$(sysctl -n hw.memsize)" 'BEGIN { print int(b / 1048576) }'
+  else
+    return 1
+  fi
+}
+
+floor_step() {  # floor a MiB value to the step, never below one step
+  local v=$1
+  [ "$v" -ge "$STEP_MIB" ] || v=$STEP_MIB
+  echo $(( (v / STEP_MIB) * STEP_MIB ))
+}
+
+pct() { echo $(( $1 * $2 / 100 )); }
+
+high_of() {  # high_of MAX: MAX - 2G, but never below 75% of MAX and always below MAX
+  local max=$1 high floor
+  high=$(( max - HIGH_DELTA_MIB ))
+  floor=$(floor_step "$(pct "$max" "$HIGH_MIN_PCT")")
+  if [ "$high" -lt "$floor" ]; then high=$floor; fi
+  if [ "$high" -ge "$max" ]; then high=$(( max - STEP_MIB )); fi
+  if [ "$high" -lt "$STEP_MIB" ]; then high=$STEP_MIB; fi
+  echo "$high"
+}
+
+swap_of() { floor_step "$(pct "$1" "$SWAP_PCT")"; }
+
+human() {  # human MIB -> 17G / 768M / 4.25G
+  awk -v m="$1" 'BEGIN {
+    if (m % 1024 == 0) printf "%dG", m / 1024
+    else if (m < 1024) printf "%dM", m
+    else printf "%.2fG", m / 1024
+  }'
+}
+
+total=""
+format=env
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --memtotal-mib)   [ $# -ge 2 ] || die "--memtotal-mib needs a value"; total=$2; shift 2 ;;
+    --memtotal-mib=*) total=$(printf '%s' "$1" | cut -d= -f2-); shift ;;
+    --format)         [ $# -ge 2 ] || die "--format needs a value"; format=$2; shift 2 ;;
+    --format=*)       format=$(printf '%s' "$1" | cut -d= -f2-); shift ;;
+    -h|--help)        usage; exit 0 ;;
+    *) die "unknown argument: $1 (see --help)" ;;
+  esac
+done
+
+if [ -n "$total" ]; then
+  case "$total" in ''|*[!0-9]*) die "--memtotal-mib takes a positive integer in MiB, got: $total" ;; esac
+else
+  total=$(memtotal_mib) || die "cannot read this machine's memory: no readable /proc/meminfo and no usable hw.memsize. Pass --memtotal-mib."
+fi
+[ "$total" -gt 0 ] || die "this machine reports $total MiB of memory, which cannot hold an envelope"
+
+envelope_max=$(floor_step "$(pct "$total" "$ENVELOPE_PCT")")
+leaf_max=$(floor_step "$(pct "$total" "$LEAF_PCT")")
+harness_low=$(floor_step "$(pct "$total" "$HARNESS_LOW_PCT")")
+# The leaves live INSIDE the envelope: one leaf can never claim more than the envelope has.
+[ "$leaf_max" -gt "$envelope_max" ] && leaf_max=$envelope_max
+envelope_high=$(high_of "$envelope_max")
+leaf_high=$(high_of "$leaf_max")
+envelope_swap=$(swap_of "$envelope_max")
+leaf_swap=$(swap_of "$leaf_max")
+
+case "$format" in
+  env)
+    printf '%s\n' "# pc-memory-budget: the anchor the percentages are of, then the four budgets."
+    printf 'PC_MEM_TOTAL_MIB=%s\n' "$total"
+    printf 'PC_ENVELOPE_MAX_MIB=%s\n' "$envelope_max"
+    printf 'PC_ENVELOPE_HIGH_MIB=%s\n' "$envelope_high"
+    printf 'PC_ENVELOPE_SWAP_MIB=%s\n' "$envelope_swap"
+    printf 'PC_LEAF_MAX_MIB=%s\n' "$leaf_max"
+    printf 'PC_LEAF_HIGH_MIB=%s\n' "$leaf_high"
+    printf 'PC_LEAF_SWAP_MIB=%s\n' "$leaf_swap"
+    printf 'PC_HARNESS_LOW_MIB=%s\n' "$harness_low"
+    ;;
+  systemd)
+    printf '%s\n' "# pc.slice.d/10-budget.conf -- written by pc-harness-install from pc-memory-budget:" \
+      "# one rule for every machine, so these numbers are THIS machine's ($(human "$total") of RAM"
+    printf '%s\n' "# -- and not a copy of the 31 GiB laptop's). 55% of RAM: the rest is the person's."
+    printf '%s\n' "[Slice]" "MemoryHigh=$(printf '%s' "$envelope_high")M" \
+      "MemoryMax=$(printf '%s' "$envelope_max")M" "MemorySwapMax=$(printf '%s' "$envelope_swap")M"
+    printf '\n%s\n' "# pc-tools.slice.d/10-budget.conf -- one work leaf of the envelope: every tool command."
+    printf '%s\n' "[Slice]" "MemoryHigh=$(printf '%s' "$leaf_high")M" \
+      "MemoryMax=$(printf '%s' "$leaf_max")M" "MemorySwapMax=$(printf '%s' "$leaf_swap")M"
+    printf '\n%s\n' "# pc-work.slice.d/10-budget.conf -- the other work leaf: the detached units."
+    printf '%s\n' "[Slice]" "MemoryHigh=$(printf '%s' "$leaf_high")M" \
+      "MemoryMax=$(printf '%s' "$leaf_max")M" "MemorySwapMax=$(printf '%s' "$leaf_swap")M"
+    printf '\n%s\n' "# harness.slice.d/10-budget.conf -- a floor to reclaim against, never a cap: the"
+    printf '%s\n' "# harness is outside the envelope and carries no ManagedOOM*, which is what keeps oomd"
+    printf '%s\n' "# from ever picking it."
+    printf '%s\n' "[Slice]" "MemoryLow=$(printf '%s' "$harness_low")M"
+    ;;
+  table)
+    printf '%-10s %-10s %-10s %-10s %-10s %-10s %-10s %-10s\n' \
+      ram envelope env.high env.swap leaf leaf.high leaf.swap harness.low
+    printf '%-10s %-10s %-10s %-10s %-10s %-10s %-10s %-10s\n' \
+      "$(human "$total")" "$(human "$envelope_max")" "$(human "$envelope_high")" \
+      "$(human "$envelope_swap")" "$(human "$leaf_max")" "$(human "$leaf_high")" \
+      "$(human "$leaf_swap")" "$(human "$harness_low")"
+    ;;
+  *) die "unknown format: $format (env, systemd, table)" ;;
+esac

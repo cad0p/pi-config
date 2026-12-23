@@ -1,30 +1,64 @@
 #!/usr/bin/env bash
 # pi bash tool shell (settings.json "shellPath"). Every tool command runs in its own
-# transient scope under pc-tools.slice, so a memory blow-up is killed there (memcg OOM
+# transient scope under the agent-work envelope, so a memory blow-up is killed there (memcg OOM
 # or systemd-oomd picks the tool scope) instead of oomd killing the terminal scope that
 # holds pi and every agent. Incident: 2026-12-11 11:40Z, oomd killed the ghostty scope
 # (pi + 23 agents + 94 processes) at RAM 31G + swap 8G > 90%.
-# Falls back to plain bash when there is no user systemd (ssh without lingering, containers).
+#
+# ONE SCRIPT, EVERY MACHINE (owner ruling 2026-12-23, row 4 of "what stays off a piercloud":
+# "ah yes that runs only on piercloud pi cli ofc as it is, the script should be generic so it
+# protects my alarm linux machine like if it was an exec env, and also our piercloud slices exec
+# env no?"). Three shapes of machine run this file unchanged:
+#   - his laptop: user systemd, the envelope slices pc-harness-install links (pc.slice with
+#     pc-tools.slice and pc-work.slice inside it), and the shims dir that sends a tool's own
+#     slice-less `systemd-run --user` to pc-work.slice instead of app.slice;
+#   - a piercloud slice's exec env: a user manager may exist but no pc-tools.slice does, so the
+#     scope is taken only when the slice is really there and the command runs plainly if not;
+#   - any other linux box: the same rule with its own slice names from the environment below.
+# Nothing here is required: without a user systemd (ssh without lingering, a container, a CI
+# runner) it is plain bash, which is what it was before the envelope existed.
+#
+# ENVIRONMENT — optional, and each one changes a NAME and never a budget:
+#   PI_TOOLS_SLICE   the slice a tool command is charged to (default: pc-tools.slice)
+#   PI_SHIMS_DIR     the directory put first on PATH so a tool's own `systemd-run --user` lands
+#                    in the work slice instead of app.slice; empty string disables it
+#                    (default: the shims/ directory beside this script)
+# The budgets are the slice files' business: pc-memory-budget sizes them from the machine's own
+# RAM (one rule for a laptop, a slice and an agent's environment) and pc-harness-install writes
+# them as drop-ins. This script only charges the command to them.
 #
 # 2026-12-18: the scope now names its owner. A scope is supposed to end with its command and nine
 # of them did not (seven fake Chrome-DevTools stubs still LISTENING on 9411-9417 after 34.6-36.8 h);
 # tools/pc-scope-reaper.sh in pc-host decides from these two properties plus the pid in the unit
 # name. `--setenv` and not `--property=Environment=`: a scope has no [Service] section, and
 # systemd-run refuses that property with "Unknown assignment".
-if [ -z "${PI_TOOLS_SCOPED:-}" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -S "${XDG_RUNTIME_DIR}/systemd/private" ] && command -v systemd-run >/dev/null 2>&1; then
-  export PI_TOOLS_SCOPED=1
-  # 2026-12-21 (lane oom-never-again): the shims dir goes first on PATH, so a slice-less
-  # `systemd-run --user` from a tool command lands in the bounded pc-work.slice, not in app.slice
-  # next to Pier's apps and his slice VM (shims/systemd-run says why and what it rewrites).
+pc_tools_slice=${PI_TOOLS_SLICE:-pc-tools.slice}
+pi_shims=${PI_SHIMS_DIR-__default__}
+if [ "$pi_shims" = __default__ ]; then
   pi_shims=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/shims
-  case ":$PATH:" in
-    *":$pi_shims:"*) ;;
-    *) [ -d "$pi_shims" ] && PATH=$pi_shims:$PATH && export PATH ;;
-  esac
-  exec systemd-run --user --scope --quiet --collect --expand-environment=no --slice=pc-tools.slice \
-    --property="Description=pc-tool owner=$$" \
-    --setenv="PC_TOOL_OWNER=$$" \
-    --unit="pc-tool-$$-${RANDOM}" -- "$BASH" "$@"
+fi
+
+if [ -z "${PI_TOOLS_SCOPED:-}" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -S "${XDG_RUNTIME_DIR}/systemd/private" ] && command -v systemd-run >/dev/null 2>&1; then
+  # THE SLICE HAS TO EXIST. On a machine that is not his laptop the envelope may be absent — a
+  # piercloud's exec env has its own manager and no pc-tools.slice — and `systemd-run --slice=`
+  # on a unit that does not exist refuses the whole call, which would take every tool command
+  # with it. So the scope is taken only when systemd knows the slice, and otherwise the command
+  # runs exactly as it did before this file existed.
+  if command -v systemctl >/dev/null 2>&1 &&
+     [ "$(systemctl --user show -p LoadState --value "$pc_tools_slice" 2>/dev/null || true)" = loaded ]; then
+    export PI_TOOLS_SCOPED=1
+    # 2026-12-21 (lane oom-never-again): the shims dir goes first on PATH, so a slice-less
+    # `systemd-run --user` from a tool command lands in the bounded pc-work.slice, not in app.slice
+    # next to the person's apps and their slice VM (shims/systemd-run says why and what it rewrites).
+    case ":$PATH:" in
+      *":$pi_shims:"*) ;;
+      *) [ -n "$pi_shims" ] && [ -d "$pi_shims" ] && PATH=$pi_shims:$PATH && export PATH ;;
+    esac
+    exec systemd-run --user --scope --quiet --collect --expand-environment=no --slice="$pc_tools_slice" \
+      --property="Description=pc-tool owner=$$" \
+      --setenv="PC_TOOL_OWNER=$$" \
+      --unit="pc-tool-$$-RANDOM" -- "$BASH" "$@"
+  fi
 fi
 # Darwin: no cgroups and no user systemd, so containment is impossible -- there is nothing
 # to charge a tool command's memory to. Best effort at victim selection only: drop this
