@@ -107,9 +107,14 @@
 #   PC_TSH_HOME_ADMIN      the home that carries the admin cluster (default ~/.tsh)
 #   PC_TSH_HOME_CONTROL    the home that carries the control cluster
 #                          (default ~/.local/state/tsh-control/.tsh)
-#   PC_TSH_HEADLESS_PROXY  the one proxy the headless ceremony may name
-#                          (default teleport-admin.piercloud.net)
-#   PC_TSH_HEADLESS_USER   the one user it may run as, the owner's break-glass
+#   PC_TSH_HEADLESS_PROXY  the one proxy the headless ceremony may name (NO DEFAULT: unset means this
+#                          machine recognises no headless ceremony at all, which is the safe answer on
+#                          a machine whose cluster is not ours — owner ruling 2026-12-23, row 6 of
+#                          "what stays off a piercloud": "making them configurable with env vars so
+#                          the config stays usable by everyone but the env difference puts the people
+#                          specific config")
+#                          (see above: no default, the environment names it)
+#   PC_TSH_HEADLESS_USER   the one user it may run as, the owner's break-glass (NO DEFAULT, same rule)
 #                          identity (default pc-admin-recovery; both are test knobs)
 #   PC_TSH_GUARD_LOG       refusal log (default ~/.local/state/tsh-refusals.log)
 #   PC_TSH_WRAPPER_DEBUG=1 print the final argv on stderr
@@ -137,8 +142,12 @@ ADMIN_HOME="${PC_TSH_HOME_ADMIN:-$SHARED_HOME}"
 CONTROL_HOME="${PC_TSH_HOME_CONTROL:-$HOME/.local/state/tsh-control/.tsh}"
 # The owner's headless ceremony: one proxy, one user (see the header). Both are
 # overridable only for the tests; a real call carries the defaults.
-HEADLESS_PROXY="${PC_TSH_HEADLESS_PROXY:-teleport-admin.piercloud.net}"
-HEADLESS_USER="${PC_TSH_HEADLESS_USER:-pc-admin-recovery}"
+# BOTH FROM THE ENVIRONMENT AND NOTHING ELSE (owner ruling 2026-12-23, row 6): an empty value means
+# this machine recognises no headless ceremony, so a headless login is refused like every other
+# un-opted login. On the owner's laptop these two are set in his shell, which is exactly the
+# "the env difference puts the people specific config" he asked for.
+HEADLESS_PROXY="${PC_TSH_HEADLESS_PROXY:-}"
+HEADLESS_USER="${PC_TSH_HEADLESS_USER:-}"
 
 REAL="$(real_client)" || {
   printf 'tsh: no real Teleport client found — expected %s/tsh-real (an upgrade that overwrote the wrapper must land there; see ~/.pi/agent/scripts/tsh)\n' \
@@ -395,8 +404,10 @@ headless_login() {
   proxy="${proxy#http://}"
   proxy="${proxy%%/*}"
   proxy="${proxy%%:*}"
+  [ -n "$HEADLESS_PROXY" ] || return 1
   [ "$proxy" = "$HEADLESS_PROXY" ] || return 1
   user="$(flag_value --user)"
+  [ -n "$HEADLESS_USER" ] || return 1
   [ "$user" = "$HEADLESS_USER" ] || return 1
   auth="$(flag_value --auth)"
   [ -z "$auth" ] || [ "$auth" = "headless" ] || return 1
