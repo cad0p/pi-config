@@ -19,10 +19,13 @@
 [Unit]
 Description=pi agent tool commands (bounded, killed before the session)
 
+# THE MEMORY NUMBERS COME FROM scripts/pc-memory-budget (owner ruling 2026-12-23, row 5 of "what
+# stays off a piercloud") and pc-harness-install writes them into pc-tools.slice.d/10-budget.conf.
+# They were 12G/10G/2G here, measured on this 31 GiB box; the rule lands on exactly those numbers
+# here and on the machine's own numbers anywhere else. The reasoning that produced 12G is kept
+# above because it is the reasoning the percentages encode: one work leaf may not take more than
+# ~two fifths of the RAM, so the person's VM and desktop keep their room.
 [Slice]
-MemoryHigh=10G
-MemoryMax=12G
-MemorySwapMax=2G
 ManagedOOMSwap=kill
 ManagedOOMMemoryPressure=kill
 ManagedOOMMemoryPressureLimit=60%

@@ -21,6 +21,7 @@ Description=pi harness (interactive sessions; never an oomd candidate)
 CPUWeight=1000
 IOWeight=1000
 # Reclaim protection, bounded by the ancestors' effective memory.low (memory_recursiveprot):
-# user@1001.service has MemoryLow=768M from Omarchy, so until Pier raises the chain
-# (/data/tmp/oom-never-again/PIER-COMMANDS.md) this claims all of that 768M for pi first.
-MemoryLow=3G
+# user@1001.service has MemoryLow=768M from Omarchy, so until the chain is raised this claims all
+# of that 768M for pi first. THE NUMBER (3G on the 31 GiB laptop) comes from scripts/pc-memory-budget
+# through harness.slice.d/10-budget.conf: 10% of RAM, floored to 256M, one rule for every machine.
+
