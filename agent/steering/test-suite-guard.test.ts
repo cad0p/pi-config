@@ -45,6 +45,20 @@ describe("test-suite-guard", () => {
 			},
 		);
 	});
+	it("the message says there is no bounded form in day mode (2026-12-23)", async () => {
+		// The incident: this rule refused `timeout 900 npm test` in a day lane,
+		// the lane read the "Run it as: pc-test …" line as its cure, and the
+		// suite ran in a cgroup. The day rule owns that judgement, so the
+		// message has to name it where it teaches the allowed form.
+		await expectBlocks(
+			harness,
+			{ command: "timeout 900 npm test" },
+			{
+				rule: "test-suite-needs-a-cgroup-bound",
+				reason: /IN DAY MODE \(a dev or day\/<slug> checkout\) NOT AT ALL/,
+			},
+		);
+	});
 	it("GREEN: the same suite under pc-test is allowed", async () => {
 		await expectAllows(harness, {
 			command:
