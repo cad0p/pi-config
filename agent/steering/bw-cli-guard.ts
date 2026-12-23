@@ -770,6 +770,7 @@ const HELPER_REASON =
 export const bwCliGuardRules = [
 	{
 		name: "no-bw-session-mint",
+		where: "both" as const,
 		tool: "bash" as const,
 		command: ["bw", "bwbio"] as const,
 		when: { bwMintsSession: true },
@@ -784,6 +785,7 @@ export const bwCliGuardRules = [
 	},
 	{
 		name: "no-bw-secret-print",
+		where: "both" as const,
 		tool: "bash" as const,
 		command: ["bw", "bwbio"] as const,
 		when: { bwPrintsSecret: true },
@@ -792,6 +794,7 @@ export const bwCliGuardRules = [
 	{
 		// Tonight's first leak, in one rule: the payload was in argv, and an ERROR echoed it.
 		name: "no-bw-payload-in-argv",
+		where: "both" as const,
 		tool: "bash" as const,
 		command: ["bw", "bwbio"] as const,
 		when: { bwPayloadInArgv: true },
@@ -806,6 +809,7 @@ export const bwCliGuardRules = [
 		// `python3 …` and NOT as `./…`, which is the bypass this closes). The
 		// predicate answers false for every ref that runs no script file.
 		name: "no-bw-read-in-helper",
+		where: "both" as const,
 		tool: "bash" as const,
 		command: { any: true } as const,
 		when: { bwReadInHelper: true },
@@ -813,6 +817,7 @@ export const bwCliGuardRules = [
 	},
 	{
 		name: "no-bw-session-echo",
+		where: "both" as const,
 		tool: "bash" as const,
 		command: ["echo", "printf"] as const,
 		when: { echoesBwSession: true },
