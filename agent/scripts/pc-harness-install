@@ -38,9 +38,20 @@ dst=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
 state=${XDG_STATE_HOME:-$HOME/.local/state}/pc-harness-install
 mkdir -p "$dst" "$state"
 
+# 0. --vm-mib N: the RAM of the person's own VM on this machine. It is recorded, so a later run
+# without the flag keeps the room the VM needs (pc-memory-budget reads the same file).
+vm_file=${XDG_CONFIG_HOME:-$HOME/.config}/pc-memory-budget/vm-mib
+vm_new=""
+case "${1:-}" in
+  '') ;;
+  --vm-mib) vm_new=${2:-}
+    case "$vm_new" in ''|*[!0-9]*) echo "pc-harness-install: --vm-mib takes a whole number of MiB" >&2; exit 2 ;; esac ;;
+  *) echo "usage: pc-harness-install [--vm-mib N]" >&2; exit 2 ;;
+esac
+
 # 1. THE BUDGETS, from this machine's own RAM. A machine whose memory cannot be read is a refusal
 # and not a silent fallback: an unbounded tool scope is the thing the envelope exists to prevent.
-budget=$("$bin/pc-memory-budget" --format env) || {
+budget=$("$bin/pc-memory-budget" --format env ${vm_new:+--vm-mib "$vm_new"}) || {
   echo "pc-harness-install: pc-memory-budget could not size this machine, so nothing was changed" >&2
   echo "(the slices keep whatever numbers they already have)" >&2
   exit 1
@@ -58,6 +69,12 @@ for v in "$total" "$env_max" "$env_high" "$env_swap" "$leaf_max" "$leaf_high" "$
   case "$v" in ''|*[!0-9]*) echo "pc-harness-install: the rule answered an incomplete budget; nothing was changed" >&2; exit 1 ;; esac
 done
 
+if [ -n "$vm_new" ]; then
+  mkdir -p "$(dirname -- "$vm_file")"
+  printf '%s\n' "$vm_new" > "$vm_file"
+fi
+vm=$(budget_value PC_VM_MIB)
+
 # 2. THE DROP-INS FIRST, so the numbers are on disk before any unit file stops carrying them.
 write_budget() {  # write_budget SLICE HEADER-LINE... ; the [Slice] keys arrive on stdin
   local slice=$1
@@ -73,7 +90,7 @@ write_budget() {  # write_budget SLICE HEADER-LINE... ; the [Slice] keys arrive 
   } > "$dst/$slice.d/10-budget.conf"
 }
 printf 'MemoryHigh=%sM\nMemoryMax=%sM\nMemorySwapMax=%sM\n' "$env_high" "$env_max" "$env_swap" |
-  write_budget pc.slice "The envelope: 55% of RAM. The rest is the person's own work."
+  write_budget pc.slice "The envelope: at most 55% of RAM, less when the person's own VM ($vm MiB) needs the room."
 printf 'MemoryHigh=%sM\nMemoryMax=%sM\nMemorySwapMax=%sM\n' "$leaf_high" "$leaf_max" "$leaf_swap" |
   write_budget pc-tools.slice "One work leaf of the envelope: every tool command."
 printf 'MemoryHigh=%sM\nMemoryMax=%sM\nMemorySwapMax=%sM\n' "$leaf_high" "$leaf_max" "$leaf_swap" |
@@ -111,4 +128,4 @@ if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -S "${XDG_RUNTIME_DIR}/systemd/private" ];
   fi
   printf '%s\n' "$watch_sum" > "$state/harness-watch.sha256"
 fi
-echo "pc-harness-install: budgets from $total MiB of RAM written into $dst, units linked, one reload"
+echo "pc-harness-install: budgets from $total MiB of RAM (own VM: $vm MiB) written into $dst, units linked, one reload"

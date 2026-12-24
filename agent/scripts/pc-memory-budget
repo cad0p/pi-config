@@ -31,6 +31,15 @@
 # On the 31 GiB laptop the rule reproduces today's numbers EXACTLY (17G/15G/3G, 12G/10G/2G, 3G);
 # scripts/test/pc-memory-budget.test.mjs holds that and prints the 2, 8 and 31 GiB rows.
 #
+# THE PERSON'S OWN VM (2026-12-24). A machine can also run the person's piercloud as a VM whose RAM
+# is held for good (MemorySwapMax=0, outside the envelope). The 55% above was measured beside a
+# 3 GiB guest, so a bigger guest has to come out of the agents' share and not out of the desktop's:
+#   envelope Max    the smaller of 55% of total and total - VM - 35% of total
+# On the 31 GiB laptop a 3 GiB guest leaves 17G/15G as it was, and 6 GiB makes it 14G/12G. A leaf
+# keeps its own numbers as long as they fit, so one big build still gets what it had; what shrinks
+# is how much runs beside it. The VM's size is a fact of the machine: --vm-mib, or the one number in
+# ${XDG_CONFIG_HOME:-~/.config}/pc-memory-budget/vm-mib, which pc-harness-install --vm-mib writes.
+#
 # WHERE THE NUMBERS GO. Nothing here writes to systemd: this prints and the caller decides.
 #   --format env      KEY=VALUE lines (what a role or a unit generator reads)
 #   --format systemd  the four [Slice] drop-in bodies pc-harness-install writes
@@ -46,15 +55,19 @@ SWAP_PCT=18
 HIGH_DELTA_MIB=2048
 HIGH_MIN_PCT=75
 HARNESS_LOW_PCT=10
+REST_PCT=35   # desktop + harness + kernel, what a VM's growth must not eat
+VM_FILE=${XDG_CONFIG_HOME:-$HOME/.config}/pc-memory-budget/vm-mib
 
 die() { printf 'pc-memory-budget: %s\n' "$*" >&2; exit 2; }
 
 usage() {
   cat <<'USAGE'
-usage: pc-memory-budget [--memtotal-mib N] [--format env|systemd|table]
+usage: pc-memory-budget [--memtotal-mib N] [--vm-mib N] [--format env|systemd|table]
 
 Prints the memory envelope for agent work on THIS machine, from this machine's own RAM.
   --memtotal-mib N   size it for N MiB instead of reading /proc/meminfo
+  --vm-mib N         RAM of the person's own VM on this machine (default: the recorded
+                     number when sizing this machine, otherwise 0)
   --format env       KEY=VALUE (default)
   --format systemd   the four [Slice] drop-in bodies pc-harness-install writes
   --format table     the arithmetic as a table
@@ -101,11 +114,14 @@ human() {  # human MIB -> 17G / 768M / 4.25G
 }
 
 total=""
+vm=""
 format=env
 while [ $# -gt 0 ]; do
   case "$1" in
     --memtotal-mib)   [ $# -ge 2 ] || die "--memtotal-mib needs a value"; total=$2; shift 2 ;;
     --memtotal-mib=*) total=$(printf '%s' "$1" | cut -d= -f2-); shift ;;
+    --vm-mib)         [ $# -ge 2 ] || die "--vm-mib needs a value"; vm=$2; shift 2 ;;
+    --vm-mib=*)       vm=$(printf '%s' "$1" | cut -d= -f2-); shift ;;
     --format)         [ $# -ge 2 ] || die "--format needs a value"; format=$2; shift 2 ;;
     --format=*)       format=$(printf '%s' "$1" | cut -d= -f2-); shift ;;
     -h|--help)        usage; exit 0 ;;
@@ -116,11 +132,21 @@ done
 if [ -n "$total" ]; then
   case "$total" in ''|*[!0-9]*) die "--memtotal-mib takes a positive integer in MiB, got: $total" ;; esac
 else
+  # The recorded VM belongs to THIS machine, so it is read only when this machine is being sized.
+  if [ -z "$vm" ] && [ -r "$VM_FILE" ]; then vm=$(tr -d '[:space:]' < "$VM_FILE"); fi
   total=$(memtotal_mib) || die "cannot read this machine's memory: no readable /proc/meminfo and no usable hw.memsize. Pass --memtotal-mib."
 fi
 [ "$total" -gt 0 ] || die "this machine reports $total MiB of memory, which cannot hold an envelope"
 
-envelope_max=$(floor_step "$(pct "$total" "$ENVELOPE_PCT")")
+vm=${vm:-0}
+case "$vm" in *[!0-9]*) die "the VM's memory must be a whole number of MiB, got: $vm" ;; esac
+vm=$((10#$vm))
+[ "$vm" -lt "$total" ] || die "a VM of $vm MiB does not fit a machine of $total MiB"
+
+envelope=$(pct "$total" "$ENVELOPE_PCT")
+beside_vm=$(( total - vm - $(pct "$total" "$REST_PCT") ))
+if [ "$vm" -gt 0 ] && [ "$beside_vm" -lt "$envelope" ]; then envelope=$beside_vm; fi
+envelope_max=$(floor_step "$envelope")
 leaf_max=$(floor_step "$(pct "$total" "$LEAF_PCT")")
 harness_low=$(floor_step "$(pct "$total" "$HARNESS_LOW_PCT")")
 # The leaves live INSIDE the envelope: one leaf can never claim more than the envelope has.
@@ -134,6 +160,7 @@ case "$format" in
   env)
     printf '%s\n' "# pc-memory-budget: the anchor the percentages are of, then the four budgets."
     printf 'PC_MEM_TOTAL_MIB=%s\n' "$total"
+    printf 'PC_VM_MIB=%s\n' "$vm"
     printf 'PC_ENVELOPE_MAX_MIB=%s\n' "$envelope_max"
     printf 'PC_ENVELOPE_HIGH_MIB=%s\n' "$envelope_high"
     printf 'PC_ENVELOPE_SWAP_MIB=%s\n' "$envelope_swap"

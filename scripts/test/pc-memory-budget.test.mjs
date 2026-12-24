@@ -50,6 +50,20 @@ test("the 31 GiB laptop lands on exactly the numbers the slice files carried", (
   assert.equal(b.PC_HARNESS_LOW_MIB, 3 * G);
 });
 
+test("a bigger VM of the person's own comes out of the envelope, not out of the leaves", () => {
+  const at = (vm) => {
+    const r = spawnSync("bash", [script, "--memtotal-mib", "31771", "--vm-mib", String(vm)], { encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    return Object.fromEntries([...r.stdout.matchAll(/^([A-Z_]+)=(\d+)$/gm)].map((m) => [m[1], Number(m[2])]));
+  };
+  const three = at(3072);
+  assert.deepEqual([three.PC_ENVELOPE_MAX_MIB, three.PC_ENVELOPE_HIGH_MIB], [17 * G, 15 * G]);
+  const six = at(6144);
+  assert.deepEqual([six.PC_ENVELOPE_MAX_MIB, six.PC_ENVELOPE_HIGH_MIB], [14 * G, 12 * G]);
+  assert.deepEqual([six.PC_LEAF_MAX_MIB, six.PC_LEAF_HIGH_MIB], [12 * G, 10 * G]);
+  assert.notEqual(spawnSync("bash", [script, "--memtotal-mib", "4096", "--vm-mib", "4096"]).status, 0);
+});
+
 test("the small machines get their own numbers, and they are printed", () => {
   const rows = [];
   for (const mib of [2048, 8192, 31771, 65536]) {
