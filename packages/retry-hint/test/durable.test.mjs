@@ -5,12 +5,14 @@ import { test } from "node:test";
 import create from "../durable/index.js";
 import { HINT, hintMs } from "../shared/hint.js";
 
-const api = { conversationId: 1 };
+const settings = { retry: { enabled: true, maxRetries: 3 }, toolExecution: "parallel" };
+const newApi = () => ({ conversationId: 1, get settings() { return settings; } });
 const failed = (errorMessage) => ({ stopReason: "error", errorMessage });
 
 /** How long the next request is held after a reply, in ms. */
 async function held(reply, { stop, ended } = {}) {
   const { afterResponse, beforeRequest, onRunEnd } = create().hooks[0].handlers;
+  const api = newApi();
   afterResponse(reply, api);
   if (ended) onRunEnd({}, api);
   const from = Date.now();
@@ -29,6 +31,21 @@ test("nothing else waits: an answer, an error without a time, a wait past pi's c
   assert.ok((await held(failed("Your limit will reset in ~3 hours"))) < 100);
   assert.ok((await held(failed("retry in 30s"), { stop: AbortSignal.timeout(20) })) < 500);
   assert.ok((await held(failed("retry in 30s"), { ended: true })) < 100);
+});
+
+test("a wait past pi's ceiling isn't retried, for that answer alone, and a retry all the same is reported", () => {
+  const { afterResponse, onRunEnd } = create().hooks[0].handlers;
+  const long = failed("Your limit will reset in ~3 hours");
+  const api = newApi();
+  afterResponse(long, api);
+  assert.deepEqual(api.settings, { retry: { enabled: false, maxRetries: 3 }, toolExecution: "parallel" });
+  assert.equal(newApi().settings.retry.enabled, true);
+  onRunEnd({}, api);
+  const next = newApi();
+  afterResponse(failed("retry in 5s"), next);
+  assert.equal(next.settings.retry.enabled, true);
+  afterResponse(long, newApi());
+  assert.throws(() => afterResponse({ stopReason: "stop" }, newApi()), /no longer reads the settings/);
 });
 
 test("the times it reads are the CLI's patch's", () => {
