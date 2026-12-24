@@ -90,8 +90,8 @@ test("the small machines get their own numbers, and they are printed", () => {
   }
 });
 
-// The shape needs TWO 256 MiB steps of every budget (High below Max, both on the step), and the
-// leaf is the binding budget at 39% of total: 1313 MiB is the first size whose leaf still gets 512.
+// Each Max needs TWO 256 MiB steps (a High sits below it, and both are multiples of the step), and
+// the leaf is the binding one at 39% of total: 1313 MiB is the first size whose leaf still gets 512.
 // Below it the rule refuses instead of guessing, which the next test pins.
 const FLOOR_MIB = 1313;
 
@@ -157,12 +157,12 @@ test("a machine that cannot hold an envelope is refused, not guessed", () => {
     const r = spawnSync("bash", [script, "--memtotal-mib", bad], { encoding: "utf8" });
     assert.notEqual(r.status, 0, `--memtotal-mib '${bad}' was accepted`);
   }
-  // The step floor: a machine too small for two steps in every budget gets a refusal
+  // The step floor: a machine too small for a Max with a step under it gets a refusal
   // naming what the shape needs, not a 256 MiB cap systemd would have to enforce.
   for (const tiny of ["256", "1024", String(FLOOR_MIB - 1)]) {
     const r = spawnSync("bash", [script, "--memtotal-mib", tiny], { encoding: "utf8" });
     assert.notEqual(r.status, 0, `--memtotal-mib ${tiny} was accepted`);
-    assert.match(r.stderr, /shape needs ${FLOOR_MIB} MiB/, `--memtotal-mib ${tiny} did not say what it needs`);
+    assert.match(r.stderr, new RegExp(`shape needs ${FLOOR_MIB} MiB`), `--memtotal-mib ${tiny} did not say what it needs`);
   }
   // A VM that eats the room the envelope needed is the same refusal, with its own words.
   const greedy = spawnSync("bash", [script, "--memtotal-mib", "4096", "--vm-mib", "2560"], { encoding: "utf8" });
