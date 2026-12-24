@@ -4,6 +4,7 @@
   "dependencies": {
     "@cad0p/pi-background-work": "0.0.2",
     "@cad0p/pi-bash-timeout": "0.1.0-20261211.0",
+    "@cad0p/pi-context-view": "^0.10.0",
     "@cad0p/pi-deepinfra-provider": "0.1.5-20261020.7",
     "@cad0p/pi-fallback-provider": "0.2.0-20261223.4",
     "@cad0p/pi-heartbeat": "0.0.1-20261211.0",
@@ -17,7 +18,6 @@
     "@cad0p/pi-tree-navigator": "0.3.0-20261217.0",
     "@cad0p/pi-usage": "^0.11.6-20261223.0",
     "@getpipher/vision": "^0.5.3",
-    "mitsupi": "github:mitsuhiko/agent-stuff",
-    "pi-context-view": "^0.10.0"
+    "mitsupi": "github:mitsuhiko/agent-stuff"
   }
 }
