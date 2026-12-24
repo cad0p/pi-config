@@ -79,6 +79,8 @@ HOST_IPS=" $(hostname -I 2>/dev/null || true) "
 is_this_host() {
 	local h=${1:-}
 	[ -z "$h" ] && return 0
+	# A FQDN with the root dot ("alarm.") is the same machine as "alarm".
+	h=${h%.}
 	case "$h" in
 		localhost|127.0.0.1|::1|"[::1]"|"$HERE"|"$HERE_SHORT") return 0 ;;
 	esac
@@ -188,9 +190,24 @@ case "$REPLACED_BY" in
 		if [ -f "$ARCHIVE" ] && [ -r "$ARCHIVE" ]; then
 			GOT=$(sha256sum "$ARCHIVE" 2>/dev/null | cut -d' ' -f1)
 			[ "$GOT" = "$HEX" ] || refuse "$ARCHIVE hashes to $GOT, not $HEX: that archive is not the replacement you named"
-			tar -tf "$ARCHIVE" 2>/dev/null | grep -qx 'manifest.json' \
-				|| refuse "$ARCHIVE has that checksum but is not a docker image archive (no manifest.json inside): \"docker save\" writes one"
-			NEWKIND="archive here, sha256 verified and a docker archive"
+			# The archive says what it holds: a tag of the family being retired, and the
+			# config digest (that IS the image ID). Read once, no pipe: the manifest is
+			# small, and a pipe into head would SIGPIPE tar under pipefail.
+			MANIFEST=$(tar -xOf "$ARCHIVE" manifest.json 2>/dev/null || true)
+			[ -n "$MANIFEST" ] \
+				|| refuse "$ARCHIVE has that checksum but is not a docker image archive (no readable manifest.json inside): \"docker save\" writes one"
+			case "$MANIFEST" in
+				*"\"$OLD_REPO:"*) : ;;
+				*) refuse "$ARCHIVE holds no tag of $OLD_REPO, so it does not replace this image. Save it by its tag (docker save $OLD_REPO:<tag>), not by ID" ;;
+			esac
+			# Same BUILD? Under the containerd store the image ID is the manifest
+			# digest, so an archive of this very image carries a blob entry named
+			# with it. Read the member list, no pipe (head would SIGPIPE tar).
+			MEMBERS=$(tar -tf "$ARCHIVE" 2>/dev/null || true)
+			case "$MEMBERS" in
+				*"${ID#sha256:}"*) refuse "$ARCHIVE IS an archive of the image being retired (a member is named with its ID ${ID#sha256:}): the same build replaces nothing" ;;
+			esac
+			NEWKIND="archive here, sha256 verified, a docker archive with a tag of $OLD_REPO"
 		else
 			case "${ARCHIVE##*/}" in
 				*"$HEX"*) : ;;
@@ -237,12 +254,13 @@ if [ -n "$NEW_ID" ]; then
 	if [ -n "$NEW_CREATED" ]; then
 		OLD_EPOCH=$(epoch_of "$CREATED")
 		NEW_EPOCH=$(epoch_of "$NEW_CREATED")
-		if [ -n "$OLD_EPOCH" ] && [ -n "$NEW_EPOCH" ]; then
-			[ "$NEW_EPOCH" -ge "$OLD_EPOCH" ] \
-				|| refuse "the replacement was built $NEW_CREATED and the image you would delete $CREATED: an older build replaces nothing"
-		elif [[ "${NEW_CREATED:0:19}" < "${CREATED:0:19}" ]]; then
-			refuse "the replacement was built $NEW_CREATED and the image you would delete $CREATED: an older build replaces nothing"
+		# No text fallback: comparing "15:00+01:00" with "14:30Z" as strings says the
+		# older build is newer, and that is the one thing this check is for.
+		if [ -z "$OLD_EPOCH" ] || [ -z "$NEW_EPOCH" ]; then
+			refuse "this machine date cannot read a build time ($CREATED / $NEW_CREATED), so which one is newer cannot be shown"
 		fi
+		[ "$NEW_EPOCH" -ge "$OLD_EPOCH" ] \
+			|| refuse "the replacement was built $NEW_CREATED and the image you would delete $CREATED: an older build replaces nothing"
 	fi
 fi
 
@@ -258,16 +276,18 @@ else
 	echo "  frees:       the image itself, $HUMAN"
 fi
 
+# A decision-only run needs nothing writable: it decides, it says what it would
+# do, and it has already refused anything it would refuse for real.
+if [ "$DRY" = 1 ]; then
+	echo "  dry run: nothing deleted"
+	exit 0
+fi
+
 # 3. THE LOG IS A PRECONDITION: an unrecorded retire does not happen.
 STATE=${XDG_STATE_HOME:-$HOME/.local/state}/pc
 LOG=$STATE/image-retire.log
 mkdir -p "$STATE" 2>/dev/null || refuse "cannot create $STATE: a retire is logged, so it cannot happen without a log"
 : >> "$LOG" 2>/dev/null || refuse "cannot write $LOG: a retire is logged, so it cannot happen without a log"
-
-if [ "$DRY" = 1 ]; then
-	echo "  dry run: nothing deleted"
-	exit 0
-fi
 
 NOPRUNE=
 if "$ENGINE" rmi --help 2>/dev/null | grep -q -- '--no-prune'; then
@@ -286,7 +306,10 @@ else
 	RESULT="image gone"
 fi
 
-printf '%s retired %s (%s, %s bytes, %s, tag(s) %s) replacement=%s verified=%s result=%s\n' \
-	"$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$REF" "$ID" "$SIZE" "$HUMAN" "$TAGS" "$REPLACED_BY" "$NEWKIND" "$RESULT" >> "$LOG"
+if ! printf '%s retired %s (%s, %s bytes, %s, tag(s) %s) replacement=%s verified=%s result=%s\n' \
+	"$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$REF" "$ID" "$SIZE" "$HUMAN" "$TAGS" "$REPLACED_BY" "$NEWKIND" "$RESULT" >> "$LOG"; then
+	echo "pc-image-retire: DELETED $REF BUT NOT LOGGED ($LOG is unwritable now) - say so when you report" >&2
+	exit 75
+fi
 echo "  logged:      $LOG"
 echo "pc-image-retire: $RESULT"
