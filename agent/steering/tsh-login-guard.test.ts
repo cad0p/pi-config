@@ -323,6 +323,14 @@ function runEntry(args: string[], env: Record<string, string> = {}): EntryRun {
 			PC_TSH_REAL: f.stub,
 			PC_TSH_PIN_FILE: join(f.dir, 'ca-pins'),
 			PC_TSH_GUARD_LOG: join(f.dir, 'refusals.log'),
+			// A MACHINE THAT RECOGNISES THE OWNER'S HEADLESS CEREMONY NAMES IT. The entry point
+			// takes both names from the environment and has NO DEFAULT on purpose: a machine
+			// that names none recognises no headless ceremony and refuses one like any other
+			// login (39e35de6 moved them out of the script; a runner sets neither, which is how
+			// these cases went red on 2026-12-23). The refusal for a machine that names nothing
+			// is pinned in the describe below.
+			PC_TSH_HEADLESS_PROXY: 'teleport-admin.piercloud.net',
+			PC_TSH_HEADLESS_USER: 'pc-admin-recovery',
 			...env,
 		},
 	});
@@ -505,6 +513,15 @@ describe('the entry point: the owner headless ceremony', { skip: entrySkip }, ()
 			assert.equal(r.status, 78, args.join(' '));
 			assert.equal(r.client, null, args.join(' '));
 		}
+	});
+
+	it('refuses the same ceremony on a machine that names none', () => {
+		// The safe answer when PC_TSH_HEADLESS_PROXY / PC_TSH_HEADLESS_USER are unset: no
+		// ceremony is recognised, so the flags are just a login and the client never runs.
+		const r = runEntry(shape, { PC_TSH_HEADLESS_PROXY: '', PC_TSH_HEADLESS_USER: '' });
+		assert.equal(r.status, 78);
+		assert.equal(r.client, null);
+		assert.match(r.stderr, /names no headless ceremony/);
 	});
 
 	it('teaches the allowed shape in the refusal', () => {
