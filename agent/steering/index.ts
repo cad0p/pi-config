@@ -478,6 +478,9 @@ import {
 } from "./no-bare-citation.ts";
 import { homedir } from "node:os";
 import { dirname, join, sep } from "node:path";
+// The one copy of an agent definition the owner allows OUT of ~/.pi/agent/agents
+// (owner answer 2026-12-24 16:09Z), and nothing else.
+import { isSandboxAgentCopy } from "./agent-config-copy-out.ts";
 
 declare global {
 	/**
@@ -564,7 +567,19 @@ const agentConfigGuardPlugin = {
 				return true;
 			return false;
 		},
+		// Owner answer 2026-12-24 16:09Z ("yes sure. eventually agents will use
+		// tutto's exec env to try these things out"): a plain cp of agent files into
+		// a Roam sandbox's own folder is allowed, and nothing else is.
+		// ./agent-config-copy-out.ts decides; its header lists every refusal.
+		sandboxAgentCopy: isSandboxAgentCopy,
 	},
+	exemptions: [
+		// Narrower than the rule: the SAME ref must be a plain cp out of the agents
+		// dir into /data/tmp/roam-sandbox/<lane>/ (tools/roam-sandbox). A sed, a
+		// tee, a flag, a `..`, a symlink, an unresolved variable, or a second
+		// command on the line all keep the refusal.
+		{ rule: "no-agent-config-bash-mutation", when: { sandboxAgentCopy: true } },
+	],
 };
 
 const baseConfig = defineConfig({
@@ -663,7 +678,7 @@ const baseConfig = defineConfig({
 			],
 			when: { touchesAgentConfig: true },
 			reason:
-				"Do not mutate agent definitions or settings.json via shell — they control model selection and guardrails. Stop and ask the user: show the exact change to settings.json or the agent file and why, then wait. Do not get the same effect another way (importing new code from an extension that is already enabled, wrappers, env). A new global extension needs no settings change: put it in ~/.pi/agent/extensions/, which pi loads on its own.",
+				"Do not mutate agent definitions or settings.json via shell — they control model selection and guardrails. Stop and ask the user: show the exact change to settings.json or the agent file and why, then wait. Do not get the same effect another way (importing new code from an extension that is already enabled, wrappers, env). A new global extension needs no settings change: put it in ~/.pi/agent/extensions/, which pi loads on its own. ALLOWED AS IT IS: a plain cp of an agent file into a Roam sandbox's own folder — sources directly in ~/.pi/agent/agents/, destination under /data/tmp/roam-sandbox/<lane>/ — unchanged, no flags, no second command; that tree is throwaway and this rule does not protect it.",
 		},
 		...devShmRules,
 		// A cache wipe an upcoming build relies on (owner lesson 2026-12-10).
