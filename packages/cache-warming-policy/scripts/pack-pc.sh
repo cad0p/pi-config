@@ -2,7 +2,7 @@
 # Build the piercloud archive: pi-cache-warming-policy-<version>-pc.tar.gz and its .sha256.
 #
 # The archive's root (no top directory) is the folder Pi Roam loads as its plugin pc.cachewarming: plugin.json,
-# plugin.ts, worker.ts, rule.ts (the CLI's own rule, from agent/extensions/lib), package.json and LICENSE. Reproducible: sorted names, fixed
+# plugin.ts, worker.ts, rule.ts (the CLI's own rule, from agent/extensions/lib), durable/ (bb's half), package.json and LICENSE. Reproducible: sorted names, fixed
 # owner, mode and mtime, gzip without a name or a time, so CI and a local pack agree byte for byte.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -11,6 +11,7 @@ version=${2:-$(node -p "require('$root/plugin.json').version")}
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]] || { echo "pack-pc: '$version' is not a version" >&2; exit 2; }
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
+cp -r "$root/durable" "$stage/"
 cp "$root/LICENSE" "$root/plugin.json" "$root/plugin.ts" "$root/worker.ts" "$stage/"
 cp "$root/../../agent/extensions/lib/cache-warming-rule.ts" "$stage/rule.ts"
 node -e '
