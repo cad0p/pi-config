@@ -391,6 +391,7 @@ describe("secret-file-read-guard", () => {
 
 	for (const command of [
 		"sudo cat /etc/pc-tenant/*",
+		"cd /etc/pc-tenant && cut -d= -f1 gate-cookie-secret",
 		"grep -f .env notes.txt",
 		"cut -d= -f2 .env",
 		"cut -d= -f1 /etc/pc-tenant/gate-cookie-secret",
@@ -435,6 +436,17 @@ describe("secret-file-read-guard", () => {
 
 	for (const command of [
 		"ssh root@box 'cat /etc/pc-tenant/*'",
+		"ssh root@box 'for f in /etc/pc-tenant/*; do echo \"== $f\"; cut -d= -f1 \"$f\"; done'",
+		"find /etc/pc-tenant -type f -exec cut -d= -f1 {} +",
+		"ssh root@box 'find /etc/pc-tenant -type f | xargs cut -d= -f1'",
+		"incus exec box -- sh -c '{ cat /etc/pc-tenant/x; }'",
+		"timeout 20 ssh root@box 'runuser -u pc -- cat /etc/pc-tenant/x'",
+		"timeout 20 ssh root@box 'some-wrapper cat /etc/pc-tenant/x'",
+		"docker exec box sh -c 'gosu postgres cat /run/secrets/db'",
+		"docker exec box sh -c 'setsid cat /run/secrets/db'",
+		"docker exec box sh -c 'flock /tmp/l cat /run/secrets/db'",
+		"docker exec box sh -c 'timeout -s KILL 5 cat /run/secrets/db'",
+		"docker exec box sh -c 'stdbuf -o L cat /run/secrets/db'",
 		"ssh root@box 'T=$(cat /etc/pc-tenant/x); echo \"token=$T\"'",
 		"ssh root@box 'T=$(cat /etc/pc-tenant/x); echo \"$T\" | head -c 6'",
 		"ssh root@box 'T=$(cat /etc/pc-tenant/x); printf %s \"$T\" | tr -d a'",

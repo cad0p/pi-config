@@ -373,8 +373,11 @@ function ddPrints(operands: readonly string[]): boolean {
 function cutPrints(operands: readonly string[]): boolean {
 	const flags = operands.join(" ");
 	const namesOnly = /(?:^| )-d ?['"]?=/.test(flags) && /(?:^| )-f ?1(?: |$)/.test(flags);
-	const secrets = operands.filter((op) => isSecretPath(op));
-	return !namesOnly || !secrets.every((op) => /(?:^|\/)(?:\.env(?:\.[^/]*)?|[^/]*\.env)$/.test(op));
+	const files = operands.filter((op, i) => !op.startsWith("-") && !/^-[df]$/.test(operands[i - 1] ?? ""));
+	// Spelled out, each of them: `$f`, `{}` or no file at all (xargs) is unknown.
+	const envFiles = files.length > 0 &&
+		files.every((op) => !/[$`{*?[]/.test(op) && /(?:^|\/)(?:\.env(?:\.[^/]*)?|[^/]*\.env)$/.test(op));
+	return !namesOnly || !envFiles;
 }
 
 /** Would this consumer ref print the secret anyway? */
@@ -629,6 +632,14 @@ const LOCAL_CARRIERS = new Set([
 	"xargs", "bash", "sh", "zsh", "dash", "ksh", "watch", "script", "find", "fd",
 ]);
 
+/** Wrappers whose arguments end in the command they run (`gosu USER cat F`). */
+const WRAPPERS = new Set([
+	"su", "runuser", "run0", "gosu", "su-exec", "setpriv", "setsid", "flock", "chpst", "xargs", "strace",
+]);
+
+/** Leaders that take values this scan does not know (`timeout -s KILL 5`). */
+const LEADERS_WITH_VALUES = new Set(["sudo", "doas", "timeout", "stdbuf", "nice", "ionice", "env"]);
+
 /** Carriers that join their words with spaces before the other side reads them. */
 const JOINING_CARRIERS = new Set(["ssh", "tsh", "tssh", "autossh", "mosh", "sshpass"]);
 
@@ -783,7 +794,7 @@ function patternSeeksSecret(basename: string, operands: readonly string[]): bool
 function commandIndex(words: readonly string[]): number {
 	for (let i = 0; i < words.length; i += 1) {
 		const w = words[i] ?? "";
-		if (LEADERS.has(commandName(w)) || w.startsWith("-")) continue;
+		if (LEADERS.has(w) || LEADERS.has(commandName(w)) || w.startsWith("-")) continue;
 		if (/^\w+=/.test(w) || /^\d+[smhd]?$/.test(w)) continue;
 		// `sudo -u root cat`: a flag's value stands before the command.
 		if (i > 0 && /^-[ugpCDnk]$/.test(words[i - 1] ?? "") && isConsumer(words[i + 1] ?? "")) continue;
@@ -929,7 +940,8 @@ export function payloadPrintsSecret(
 				if (asText ? !/\$\(|`/.test(w) : !/\s/.test(w)) continue;
 				const inner = takesPaths ? w.replace(/\{\}|"?\$[@*0-9]"?/g, SOME_SECRET) : w;
 				// Strict: what an unknown command is given may be prose (a prompt).
-				if (payloadPrintsSecret(inner, true, cwd, depth + 1, { paths, values })) return true;
+				// What ssh is given is a command line, also behind a timeout.
+				if (payloadPrintsSecret(inner, !JOINING_CARRIERS.has(command), cwd, depth + 1, { paths, values })) return true;
 			}
 		}
 
@@ -938,8 +950,8 @@ export function payloadPrintsSecret(
 		else if (at === -1 && command === "xargs") at = plain.findIndex((w, i) => i > first && isConsumer(w));
 		else if (at === -1 && !TEXT_TAKERS.has(command)) {
 			const seesThrough =
-				!strict || REMOTE_CARRIERS.has(command) ||
-				plain.slice(0, first).some((w) => ["sudo", "doas"].includes(commandName(w)));
+				!strict || REMOTE_CARRIERS.has(command) || WRAPPERS.has(command) ||
+				plain.slice(0, first).some((w) => LEADERS_WITH_VALUES.has(commandName(w)));
 			if (seesThrough) at = plain.findIndex(isConsumer);
 		}
 		const digested =
