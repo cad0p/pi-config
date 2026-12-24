@@ -1,0 +1,7 @@
+{
+  "$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+  "name": "pc.cachewarming",
+  "version": "0.1.0",
+  "title": "Cache warming",
+  "description": "Keeps a chat's prompt cache warm by the same rule as the pi CLI: when it is likely to save at least one cent."
+}

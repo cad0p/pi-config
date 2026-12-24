@@ -1,0 +1,13 @@
+{
+  "name": "giteditor",
+  "version": "0.1.0",
+  "durable": "durable/index.ts",
+  "tools": [],
+  "ops": [],
+  "authority": {
+    "network": "none",
+    "filesystem": "none",
+    "secrets": "none"
+  },
+  "disclosure": "Sets GIT_EDITOR and GIT_SEQUENCE_EDITOR to `true` in front of the agent's own shell commands, unless they are set. It reads no file, sends nothing and holds no key."
+}

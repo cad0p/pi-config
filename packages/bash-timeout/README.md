@@ -46,12 +46,9 @@ const builtinBash = createBashToolDefinition(process.cwd());
 pi.registerTool({
   ...builtinBash,
   name: "bash",
-  description: `${builtinBash.description} (default timeout: ${DEFAULT_TIMEOUT_SECONDS}s when omitted)`,
+  description: describe(builtinBash.description), // shared/timeout.js
   async execute(toolCallId, params, signal, onUpdate, ctx) {
-    const effectiveParams = {
-      ...params,
-      timeout: params.timeout ?? DEFAULT_TIMEOUT_SECONDS,
-    };
+    const effectiveParams = withDefault(params); // shared/timeout.js
     const bashTool = createBashToolDefinition(ctx.cwd, resolveShellOptions(pi));
     return bashTool.execute(toolCallId, effectiveParams, signal, onUpdate, ctx);
   },
@@ -66,6 +63,15 @@ Key points:
 - `ToolDefinition.execute` takes 5 params (including `ctx`), unlike `AgentTool.execute` which takes 4 — we pass `ctx` through.
 - Because re-registering `bash` **replaces** the built-in definition, the shell options pi's own session builds must be re-created too: `resolveShellOptions()` reads `pi.getSettings()` on every call and passes `shellPath` (with `~` expanded, as `SettingsManager.getShellPath()` does) and `commandPrefix` (from `shellCommandPrefix`) to `createBashToolDefinition()`. Without that the user's `shellPath` — for example a scoped shell wrapper — and `shellCommandPrefix` are silently ignored.
 
+## Where it runs
+
+| Part | What it is |
+|---|---|
+| `shared/timeout.js` | The rule: the 120 seconds, the words in the description, an explicit timeout wins. |
+| `extensions/bash-timeout.ts` | The pi CLI. |
+| `durable/index.js` | Any pi-durable host: a wrap around that host's own `bash` tool. |
+| `plugin.json`, `plugin.ts`, `worker.ts` | Pi Roam: the durable part in every chat and every helper. `npm run pack:pc` builds the plugin's folder as one archive. |
+
 ## Requirements
 
 - **pi 0.99+** with at least one model provider configured (needed for `pi.getSettings()`).
@@ -75,7 +81,7 @@ Key points:
 
 ## Configuration
 
-The default timeout is hardcoded to 120 seconds. To change it, edit `DEFAULT_TIMEOUT_SECONDS` in `extensions/pi-bash-timeout/index.ts` and rebuild/reinstall.
+The default timeout is hardcoded to 120 seconds. To change it, edit `DEFAULT_TIMEOUT_SECONDS` in `shared/timeout.js`.
 
 `shellPath` and `shellCommandPrefix` from `settings.json` are honoured exactly like the built-in bash tool honours them, and are re-read on every command, so a `/settings` change applies without a restart.
 
