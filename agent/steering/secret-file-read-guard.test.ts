@@ -29,6 +29,7 @@ import {
 import config from "./index.ts";
 
 const RULE = "no-secret-file-print";
+const PAYLOAD_RULE = "no-secret-file-print-in-payload";
 const REASON = /masked view with the tool that reads it \(sed -E/;
 
 let FIX = "";
@@ -384,5 +385,129 @@ describe("secret-file-read-guard", () => {
 	it("still blocks an mcp-auth.json glob", async () => {
 		await expectBlocks(harness, { command: "cat ~/.pi/agent/mcp-auth*" }, { rule: RULE });
 	});
+
+	// ---- whole system folders (2026-12-24: a root cat over one of them) ----
+
+	for (const command of [
+		"sudo cat /etc/pc-tenant/*",
+		"cat /etc/pc-tenant/gate-client-secret",
+		"sudo head -c 20 /etc/pc-tenant/any-new-name",
+		"tail -n1 /etc/pc-tenant/pocket-id-oidc-home.json",
+		"less /etc/pc-tenant/restic.env",
+		"grep -r secret /etc/pc-tenant",
+		"sudo grep -n . /etc/pc-tenant/gate-cookie-secret",
+		"cat /etc/pc-*/*",
+		"cat /run/credentials/x.service/cookie-secret",
+		"cd /etc/pc-tenant && cat gate-client-secret",
+		"cd /etc/pc-tenant && cat *",
+		"cat /etc/pc-tenant/doors.d/../gate-client-secret",
+		"sudo python3 -c 'print(open(\"/etc/pc-tenant/gate-client-secret\").read())'",
+		"sudo bash -c 'cat /etc/pc-tenant/*'",
+		"sed -n -e 1p /etc/pc-tenant/gate-client-secret",
+	]) {
+		it("blocks here: " + command, async () => {
+			await expectBlocks(harness, { command }, { rule: RULE });
+		});
+	}
+
+	// ---- the same command line, carried somewhere else ----
+
+	for (const command of [
+		"ssh root@box 'cat /etc/pc-tenant/*'",
+		"sudo find /etc/pc-tenant -type f -exec cat {} +",
+		"find /etc/pc-tenant -type f -exec cat {} +",
+		"ssh root@box \"sudo cat /etc/pc-tenant/gate-client-secret\"",
+		"ssh -F ~/.x/ssh_config root@box cat /etc/pc-tenant/gate-client-secret",
+		"ssh root@box 'cat /home/x/.npmrc'",
+		"tsh --proxy=p.example ssh root@box 'head -c 40 /etc/pc-tenant/any-new-name'",
+		"incus exec box -- cat /etc/pc-tenant/gate-client-secret",
+		"incus exec box -- sh -c 'tail -n +1 /etc/pc-tenant/*'",
+		"docker exec box sh -c \"grep -r . /etc/pc-tenant\"",
+		"podman exec -it box less /etc/pc-tenant/restic.env",
+		"timeout 20 ssh root@box 'cat /etc/pc-tenant/*'",
+		"ssh root@box 'sudo sh -c \"cat /etc/pc-tenant/*\"'",
+		"ssh a \"ssh b 'cat /etc/pc-tenant/x'\"",
+		"ssh root@box 'cd /etc/pc-tenant && cat *'",
+		"ssh root@box 'for f in /etc/pc-tenant/*; do echo \"== $f\"; cat \"$f\"; done'",
+		"ssh root@box 'for f in $(ls /etc/pc-tenant/*); do head -5 $f; done'",
+		"ssh root@box 'D=/etc/pc-tenant; cat $D/gate-client-secret'",
+		"ssh root@box 'find /etc/pc-tenant -type f -exec cat {} \\;'",
+		"ssh root@box 'find /etc/pc-tenant -type f | xargs cat'",
+		"ssh root@box 'ls /etc/pc-tenant/* | while read f; do cat $f; done'",
+		"ssh root@box 'grep -rn client /etc'",
+		"ssh root@box 'cat /etc/pc-tenant/x 2>/dev/null'",
+		"ssh root@box 'cat /etc/pc-tenant/x > /dev/stderr'",
+		"ssh root@box 'cat < /etc/pc-tenant/x'",
+		"ssh root@box 'cat /etc/pc-tenant/x | head -c 5'",
+		"ssh root@box 'echo ok; stat /etc/pc-tenant/x; base64 /etc/pc-tenant/x'",
+		"ssh root@box \"python3 -c 'print(open(\\\"/etc/pc-tenant/x\\\").read())'\"",
+		"incus file pull box/etc/pc-tenant/x -",
+		"pc-on-slice box 'cat /etc/pc-tenant/*'",
+		"pc-on-slice box -- cat /etc/pc-tenant/x",
+		"ssh root@box 'echo \"$(cat /etc/pc-tenant/x)\"'",
+		"ssh root@box 'jq . /etc/pc-tenant/pocket-id-oidc-home.json'",
+		"ssh root@box 'true && /usr/bin/cat /etc/pc-tenant/x'",
+		"ssh root@box \"awk '{print $1}' /etc/pc-tenant/x\"",
+	]) {
+		it("blocks in a payload: " + command, async () => {
+			await expectBlocks(harness, { command }, { rule: PAYLOAD_RULE, reason: /names and rights/ });
+		});
+	}
+
+	// ---- the harmless ways, and commands that only speak of such a path ----
+
+	for (const command of [
+		"sudo ls -l /etc/pc-tenant",
+		"sudo stat -c '%a %n' /etc/pc-tenant/*",
+		"sudo sha256sum /etc/pc-tenant/*",
+		"sudo grep -c . /etc/pc-tenant/gate-client-secret",
+		"sudo grep -rl oauth /etc/pc-tenant",
+		"cat /etc/pc-tenant/doors.d/*",
+		"cat /etc/pc-tenant/site-names.d/home",
+		"grep -rn \"/etc/pc-tenant/gate-client-secret\" docs/",
+		"grep -rn -A 3 \"/etc/pc-tenant\" ansible/roles",
+		"rg -n /etc/pc-tenant/gate-client-secret ansible",
+		"grep -rn foo /etc/systemd",
+		"sed 's#/etc/pc-tenant/x#y#' notes.txt",
+		"sudo jq keys /etc/pc-tenant/pocket-id-oidc-home.json",
+		"cat /etc/pc-tenants-list",
+		"ssh root@box 'ls -l /etc/pc-tenant; stat /etc/pc-tenant/*'",
+		"ssh root@box 'sha256sum /etc/pc-tenant/*'",
+		"ssh root@box 'for f in /etc/pc-tenant/*; do sha256sum $f; done'",
+		"ssh root@box 'cat /etc/pc-tenant/x | sha256sum'",
+		"ssh root@box 'cat /etc/pc-tenant/x > /root/copy'",
+		"ssh root@box 'grep -c . /etc/pc-tenant/gate-client-secret'",
+		"ssh root@box 'jq keys /etc/pc-tenant/pocket-id-oidc-home.json'",
+		"ssh root@box \"sed -E 's/(=|: ).*/\\1<redacted>/' /etc/pc-tenant/restic.env\"",
+		"ssh root@box 'journalctl -u pc-docs-gate | tail -20'",
+		"ssh root@box 'cat /etc/os-release'",
+		"ssh root@box 'ls /etc/pc-tenant | head'",
+		"ssh root@box 'cd /etc/pc-tenant && ls -l'",
+		"ssh root@box 'cd /etc/pc-tenant && cat /etc/os-release'",
+		"ssh root@box 'grep -rn /etc/pc-tenant /etc/systemd/system'",
+		"ssh root@box 'cat /etc/pc-tenant/doors.d/home'",
+		"incus exec box -- systemctl cat pc-docs-gate",
+		"incus exec box -- pc-door-secret check",
+		"ssh root@box 'python3 -c \"import os;print(os.listdir(\\\"/etc/pc-tenant\\\"))\"'",
+		"git log --grep 'cat /etc/pc-tenant/x'",
+		"some-notes-tool \"refuse a cat /etc/pc-tenant/* on a slice\" src:a.md",
+		"echo 'cat /etc/pc-tenant/*'",
+		"ssh root@box 'cp -a /etc/pc-tenant/x /root/keep'",
+	]) {
+		it("allows: " + command, async () => {
+			await expectAllows(harness, { command });
+		});
+	}
+
+	// ---- known gaps (see the header) ----
+
+	for (const command of [
+		"ssh root@box bash <<'EOF'\ncat /etc/pc-tenant/x\nEOF",
+		"for f in /etc/pc-tenant/*; do cat \"$f\"; done",
+	]) {
+		it("known gap, not seen: " + command, async () => {
+			await expectAllows(harness, { command });
+		});
+	}
 });
 

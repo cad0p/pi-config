@@ -31,6 +31,19 @@
  *   `fixture` is exempt: ansible/secrets.manifest.json is the checked-in
  *   map of secret NAMES ("No value ever appears here") and is read all day.
  *
+ *   every file in a system folder that holds secrets (SECRET_FOLDERS in the
+ *   shared list), whatever it is called: a root `cat` over such a folder
+ *   brought out four live sign-in secrets on 2026-12-24.
+ *
+ * TWO RULES, ONE JUDGEMENT. `no-secret-file-print` judges a command that runs
+ * here. `no-secret-file-print-in-payload` judges the command line a command
+ * CARRIES (ssh HOST '…', a container client's exec, su -c, a wrapper script):
+ * the engine sees that as one plain argument, and it is how the incident
+ * above went past the first rule. There the text is whole, so more can be
+ * seen than on a ref: a redirect into a file or a pipe into a digest clears
+ * the read, and a path that arrives through cd, a loop, a variable, find or
+ * xargs is followed.
+ *
  * Refused: a printing consumer whose operand is one of those files —
  *   (or a GLOB that could name one — see globCouldMatchSecret in
  *   ../extensions/lib/secret-paths.ts, which the READ tool's guard shares);
@@ -66,6 +79,10 @@
  * retry; a missed print costs a rotation.
  *
  * Known gaps (pinned in the test file):
+ *   - a here-document (`ssh HOST bash <<EOF`), a script that is copied over and
+ *     then run, and `tar c FOLDER` over ssh: no text to judge, or not a
+ *     printing consumer. A loop on THIS machine (`for f in FOLDER/*; do cat
+ *     $f`) is only seen as `cat $f`.
  *   - the READ tool is guarded by an EXTENSION, not by this config:
  *     pi-steering 0.2.0 gates only bash / write / edit (Rule.tool union),
  *     so ../extensions/secret-read-guard.ts refuses `read` on the same
@@ -99,10 +116,12 @@ import type {
 // (only extensions/** reaches a slice), so the shared half has to live there.
 import {
 	globCouldMatchSecret,
+	isAboveSecretFolder,
 	isSecretPath,
 	mentionsSecretPath,
 	SECRET_BASENAMES,
 	SECRET_DATA_EXT,
+	SECRET_FOLDERS,
 	SECRET_NAME,
 	SECRET_NAMES_ONLY,
 	SECRET_SUFFIXES,
@@ -119,6 +138,12 @@ declare global {
 		 * consumer whose operand is a known secret file. Boolean leaf.
 		 */
 		printsSecretFile: PredicateShape<boolean>;
+		/**
+		 * `when.printsSecretFileInPayload` — this bash ref hands a command
+		 * line to another machine, container or user, and that line would
+		 * print a secret file. Boolean leaf.
+		 */
+		printsSecretFileInPayload: PredicateShape<boolean>;
 	}
 }
 
@@ -376,9 +401,16 @@ export const printsSecretFile = definePredicate<BooleanLeafArgs>(
 		if (basename === undefined) return false;
 		const words = ctx.input.args ?? [];
 		const operands = words.map(wordValue).filter((w) => w !== "");
-		const secretOperands = operands.filter(
+		// `cd FOLDER && cat *`: the engine follows the cd, so a relative
+		// operand is judged where it will be read.
+		const cwd = ctx.walkerState?.cwd;
+		const inCwd = (op: string): boolean =>
+			typeof cwd === "string" && cwd.startsWith("/") && !/^[-/~$]/.test(op) &&
+			isSecretPath(cwd + "/" + op);
+		const secretOperands = fileOperands(basename, operands).filter(
 			(op) =>
 				isSecretPath(op) ||
+				inCwd(op) ||
 				(op.startsWith("if=") && isSecretPath(op.slice(3))),
 		);
 		if (isInterpreter(basename)) {
@@ -395,9 +427,346 @@ export const printsSecretFile = definePredicate<BooleanLeafArgs>(
 	},
 );
 
+/** Flags whose VALUE is the next word, for the tools that take a pattern first. */
+const PATTERN_VALUE_FLAGS: Readonly<Record<string, RegExp>> = {
+	grep: /^(?:-[a-zA-Z]*[ABCmDd]|--(?:include|exclude|exclude-dir|max-count|context|after-context|before-context|color))$/,
+	rg: /^(?:-[a-zA-Z]*[ABCmgtTjMr]|--(?:glob|iglob|type|type-not|max-count|context|after-context|before-context|color|replace|sort))$/,
+	sed: /^(?:-[a-zA-Z]*l|--line-length)$/,
+	awk: /^(?:-F|-v|--assign|--field-separator)$/,
+};
+
+/** Flags that carry the pattern or program themselves, so no operand is one. */
+const PATTERN_FLAGS: Readonly<Record<string, RegExp>> = {
+	grep: /^(?:-[a-zA-Z]*[ef]|--(?:regexp|file))$/,
+	rg: /^(?:-[a-zA-Z]*[ef]|--(?:regexp|file))$/,
+	sed: /^(?:-[a-zA-Z]*[ef]|--(?:expression|file))$/,
+	awk: /^(?:-f|--file)$/,
+};
+
+/**
+ * The operands a consumer READS. For grep, rg, sed and awk the first one is a
+ * pattern or a program: `grep -rn /etc/x/secret docs/` searches for a path
+ * and opens no secret, and it is what an agent types all day.
+ */
+export function fileOperands(basename: string, operands: readonly string[]): string[] {
+	const valueFlags = PATTERN_VALUE_FLAGS[basename];
+	const patternFlags = PATTERN_FLAGS[basename];
+	if (valueFlags === undefined || patternFlags === undefined) return [...operands];
+	const files: string[] = [];
+	// `--files` has no pattern; an attached -eX / --regexp=X is one already.
+	let patternSeen = operands.some(
+		(op) => /^--(?:regexp|expression|file)=/.test(op) || (basename === "rg" && op === "--files"),
+	);
+	let onlyOperands = false;
+	for (let i = 0; i < operands.length; i += 1) {
+		const op = operands[i] ?? "";
+		if (!onlyOperands && op === "--") {
+			onlyOperands = true;
+			continue;
+		}
+		if (!onlyOperands && op.startsWith("-") && op !== "-") {
+			if (patternFlags.test(op)) {
+				patternSeen = true;
+				i += 1;
+			} else if (valueFlags.test(op)) {
+				i += 1;
+			}
+			continue;
+		}
+		files.push(op);
+	}
+	return patternSeen || operands.some((op, i) => patternFlags.test(op) && i < operands.length - 1)
+		? files
+		: files.slice(1);
+}
+
+/** Binaries that run the text they are given somewhere this layer cannot see. */
+const REMOTE_CARRIERS = new Set([
+	"ssh", "tsh", "tssh", "mosh", "autossh", "sshpass",
+	"incus", "lxc", "docker", "podman", "kubectl", "machinectl", "nsenter", "chroot", "unshare",
+	"systemd-run", "su", "runuser", "doas", "timeout", "watch", "parallel", "script",
+	"ansible", "tmux", "screen",
+]);
+
+/** Commands whose quoted words are prose or a pattern, never a command line. */
+const TEXT_TAKERS = new Set([
+	"echo", "printf", "git", "gh", "napkin", "test", "[", "[[", "ls", "stat", "find", "fd",
+]);
+
+/** Commands that read a secret and give out nothing of it. */
+const DIGESTS = new Set(["sha256sum", "sha512sum", "sha1sum", "md5sum", "b2sum", "cksum", "wc"]);
+
+/** Words that stand in front of the command itself. */
+const LEADERS = new Set([
+	"sudo", "doas", "do", "then", "else", "if", "while", "until", "time", "nohup", "exec",
+	"command", "env", "nice", "ionice", "timeout", "stdbuf", "{", "!",
+]);
+
+/** One simple command of a payload, and what separates it from the next. */
+interface Segment {
+	words: string[];
+	/** The operator that ended it: "|", ";", "$(", ")" … */
+	end: string;
+}
+
+/**
+ * Split a shell text into its simple commands, quotes respected. This is not a
+ * shell: a text it cannot follow yields more commands, never fewer, which is
+ * the refusing side.
+ */
+function segmentsOf(text: string): Segment[] {
+	const out: Segment[] = [];
+	let words: string[] = [];
+	let word = "";
+	let open = false;
+	let quote = "";
+	const endWord = (): void => {
+		if (open) words.push(word);
+		word = "";
+		open = false;
+	};
+	const endSegment = (end: string): void => {
+		endWord();
+		if (words.length > 0) out.push({ words, end });
+		words = [];
+	};
+	for (let i = 0; i < text.length; i += 1) {
+		const ch = text[i] ?? "";
+		if (quote !== "") {
+			if (ch === quote) quote = "";
+			else if (ch === "\\" && quote === '"' && i + 1 < text.length) {
+				i += 1;
+				word += text[i] ?? "";
+			} else word += ch;
+			continue;
+		}
+		if (ch === "'" || ch === '"') {
+			quote = ch;
+			open = true;
+		} else if (ch === "\\" && i + 1 < text.length) {
+			i += 1;
+			// An escaped operator (`find -exec … \;`, `ssh h cat f \| head`) still
+			// ends a command for whoever runs the text.
+			if (/[;|&]/.test(text[i] ?? "")) endSegment(text[i] ?? ";");
+			else if (text[i] !== "\n") {
+				word += text[i] ?? "";
+				open = true;
+			}
+		} else if (/\s/.test(ch)) {
+			if (ch === "\n") endSegment(";");
+			else endWord();
+		} else if (ch === "$" && text[i + 1] === "(") {
+			i += 1;
+			endSegment("$(");
+		} else if (ch === "&" && (text[i + 1] === ">" || /[<>]$/.test(word))) {
+			word += ch;
+			open = true;
+		} else if (/[;|&()`]/.test(ch)) {
+			if (text[i + 1] === ch && ch !== "(" && ch !== ")") {
+				i += 1;
+				endSegment(";");
+			} else endSegment(ch === "&" ? ";" : ch);
+		} else {
+			word += ch;
+			open = true;
+		}
+	}
+	endSegment("");
+	return out;
+}
+
+/** The name a word would run as, or "" when it is not a plain command word. */
+function commandName(word: string): string {
+	const m = /^(?:(?:\/usr)?(?:\/local)?\/s?bin\/)?([\w.[-]+)$/.exec(word);
+	return m?.[1] ?? "";
+}
+
+function isConsumer(word: string): boolean {
+	const name = commandName(word);
+	return (SECRET_PRINT_CONSUMERS as readonly string[]).includes(name) || isInterpreter(name);
+}
+
+/** Index of the command word: past sudo, its flags, assignments, `timeout 5`. */
+function commandIndex(words: readonly string[]): number {
+	for (let i = 0; i < words.length; i += 1) {
+		const w = words[i] ?? "";
+		if (LEADERS.has(commandName(w)) || w.startsWith("-")) continue;
+		if (/^\w+=/.test(w) || /^\d+[smhd]?$/.test(w)) continue;
+		// `sudo -u root cat`: a flag's value stands before the command.
+		if (i > 0 && /^-[ugpCDnk]$/.test(words[i - 1] ?? "") && isConsumer(words[i + 1] ?? "")) continue;
+		return i;
+	}
+	return words.length;
+}
+
+/** Take the redirects out of a command's words: what is read, where stdout goes. */
+function splitRedirects(words: readonly string[]): { plain: string[]; inputs: string[]; toFile: boolean } {
+	const plain: string[] = [];
+	const inputs: string[] = [];
+	let toFile = false;
+	for (let i = 0; i < words.length; i += 1) {
+		const w = words[i] ?? "";
+		const m = /^(&|\d*)(<<<|<<-?|<|>&|>\||>>|>)(.*)$/.exec(w);
+		if (m === null) {
+			plain.push(w);
+			continue;
+		}
+		const fd = m[1] ?? "";
+		const op = m[2] ?? "";
+		let target = m[3] ?? "";
+		if (target === "") {
+			i += 1;
+			target = words[i] ?? "";
+		}
+		if (op === "<") inputs.push(target);
+		else if (op.startsWith(">") && op !== ">&" && (fd === "" || fd === "1" || fd === "&")) {
+			// `> f` keeps the bytes out of the transcript; `> /dev/stderr` does not.
+			toFile = target !== "" && !target.startsWith("&") && !STDOUT_TARGETS.has(target);
+		}
+	}
+	return { plain, inputs, toFile };
+}
+
+/** Does grep or rg walk directories here? */
+function readsRecursively(basename: string, operands: readonly string[]): boolean {
+	if (basename === "rg") return true;
+	if (basename !== "grep") return false;
+	return operands.some((op) => /^-[a-zA-Z]*[rR]/.test(op) || /^--(?:dereference-)?recursive$/.test(op));
+}
+
+/**
+ * Would running this shell text somewhere else print a secret file?
+ *
+ * `strict` asks for the consumer at the command position; without it the first
+ * consumer word of a command counts, because what stands before it is the
+ * carrier's own argument list (`exec NAME -- cat F`).
+ */
+export function payloadPrintsSecret(text: string, strict = false, depth = 0): boolean {
+	const segments = segmentsOf(text);
+	/** Shell variables that hold a secret path, and where a `cd` went. */
+	const tainted = new Set<string>();
+	let cwd = "";
+	let loopVariable = "";
+	/** The commands piped into this one named a secret path. */
+	let pipedPaths = false;
+
+	const isTainted = (op: string): boolean => {
+		const name = /^\$\{?(\w+)/.exec(op)?.[1];
+		return name !== undefined && tainted.has(name);
+	};
+	const names = (op: string): boolean => {
+		if (isSecretPath(op) || isTainted(op)) return true;
+		return cwd !== "" && !/^[-/~$]/.test(op) && isSecretPath(cwd + "/" + op);
+	};
+
+	for (let s = 0; s < segments.length; s += 1) {
+		const segment = segments[s] ?? { words: [], end: "" };
+		const { plain, inputs, toFile } = splitRedirects(segment.words);
+		const fromPipe: boolean = pipedPaths;
+		const mention = plain.some(names);
+		pipedPaths = (segment.end === "|" && (mention || fromPipe)) || (fromPipe && segment.end !== "");
+
+		const first = commandIndex(plain);
+		const command = commandName(plain[first] ?? "");
+
+		// Where the paths come from: cd, a loop, an assignment, a listing.
+		if (command === "cd" || command === "pushd") {
+			const to = plain[first + 1] ?? "";
+			cwd = isTainted(to) ? "/run/secrets" : to.startsWith("/") || cwd === "" ? to : cwd + "/" + to;
+			continue;
+		}
+		if (command === "for") {
+			loopVariable = plain[first + 1] ?? "";
+			if (mention) tainted.add(loopVariable);
+			continue;
+		}
+		if (plain.some((w) => commandName(w) === "do")) loopVariable = "";
+		else if (loopVariable !== "" && mention) tainted.add(loopVariable);
+		for (const w of plain.slice(0, first)) {
+			const m = /^(\w+)=(.*)$/.exec(w);
+			if (m !== null && names(m[2] ?? "")) tainted.add(m[1] ?? "");
+		}
+		if (command === "read" && fromPipe) {
+			for (const w of plain.slice(first + 1)) if (!w.startsWith("-")) tainted.add(w);
+			continue;
+		}
+
+		// A command line inside a command line: sh -c "…", ssh h '…'.
+		if (depth < 5 && !TEXT_TAKERS.has(command) && !isConsumer(plain[first] ?? "")) {
+			if (plain.some((w) => /\s/.test(w) && payloadPrintsSecret(w, false, depth + 1))) return true;
+		} else if (depth < 5 && plain.some((w) => /\$\(|`/.test(w) && payloadPrintsSecret(w, true, depth + 1))) {
+			return true;
+		}
+
+		let at = isConsumer(plain[first] ?? "") ? first : -1;
+		const viaFind = (command === "find" || command === "fd") && plain.findIndex((w) => /^(?:-exec|-execdir|-ok|-x|-X)$/.test(w));
+		if (typeof viaFind === "number" && viaFind >= 0) at = isConsumer(plain[viaFind + 1] ?? "") ? viaFind + 1 : -1;
+		else if (at === -1 && command === "xargs") at = plain.findIndex((w, i) => i > first && isConsumer(w));
+		else if (at === -1 && !strict && !TEXT_TAKERS.has(command)) at = plain.findIndex(isConsumer);
+		if (at === -1) {
+			// `file pull NAME/etc/x/y -`: the carrier's own way to print a file.
+			if (plain.includes("pull") && plain.some(names) && plain.some((w) => STDOUT_TARGETS.has(w))) return true;
+			continue;
+		}
+		if (toFile) continue;
+		if (segment.end === "|") {
+			const next = segments[s + 1]?.words ?? [];
+			if (DIGESTS.has(commandName(next[commandIndex(next)] ?? ""))) continue;
+		}
+
+		const basename = commandName(plain[at] ?? "");
+		const operands = plain.slice(at + 1);
+		if (isInterpreter(basename)) {
+			if (operands.some((op) => mentionsSecretPath(op))) return true;
+			continue;
+		}
+		const files = [...fileOperands(basename, operands), ...inputs];
+		const reaches =
+			files.some((op) => names(op) || (op.startsWith("if=") && names(op.slice(3)))) ||
+			((command === "find" || command === "fd") && mention) ||
+			(plain.slice(0, at).some((w) => commandName(w) === "xargs") && fromPipe) ||
+			(readsRecursively(basename, operands) &&
+				(files.some(isAboveSecretFolder) || (files.length === 0 && cwd !== "" && isSecretPath(cwd))));
+		if (reaches && consumerPrints(basename, operands)) return true;
+	}
+	return false;
+}
+
+/**
+ * `when.printsSecretFileInPayload` — the ref carries a command line to another
+ * machine, container or user, and that line would print a secret file here.
+ */
+export const printsSecretFileInPayload = definePredicate<BooleanLeafArgs>(
+	(args, ctx) => {
+		const expected = unwrapBooleanLeafArg(args);
+		if (expected === undefined) return false;
+		if (ctx.input?.tool !== "bash") return false;
+		const basename = ctx.input.basename;
+		const listing = basename === "find" || basename === "fd";
+		if (basename === undefined || (TEXT_TAKERS.has(basename) && !listing) || isConsumer(basename)) {
+			return false === expected;
+		}
+		const words = (ctx.input.args ?? []).map(wordValue).filter((w) => w !== "");
+		const carrier = REMOTE_CARRIERS.has(basename);
+		const quoted = words.filter((w) => /\s/.test(w));
+		// An unknown tool may take prose (a commit message, a prompt), so there
+		// the text must BE a command line, not merely speak of one.
+		const hit =
+			quoted.some((w) => payloadPrintsSecret(w, !carrier)) ||
+			((carrier || quoted.length === 0) && payloadPrintsSecret([basename, ...words].join(" ")));
+		return hit === expected;
+	},
+);
+
 /** Agent-facing message: what happened, and the non-printing ways. */
 const REASON =
-	"This command would print a known secret file (.npmrc, .netrc, .pypirc, .docker/config.json, .config/gh/hosts.yml, .aws/credentials, .git-credentials, *.env/.env*, *.pem/*.key, ~/.ssh/id_*, rclone.conf, restic password, pi's own sign-in files ~/.pi/agent/auth.json and mcp-auth.json (the basename counts anywhere), or a *secret*/\"secrets\" data file such as .local/mail-secrets.yml — and a GLOB that could name one of them counts as one: `~/.pi/agent/*.json` is the incident shape) into the session transcript — a printed token is a token that must be rotated (incidents: a live npm auth token from `cat ~/.npmrc`; every mailbox password from a line-range `sed` over a secrets YAML; pi's own provider tokens from `cat ~/.pi/agent/*.json | head`). Ask for NAMES, not contents: `jq keys FILE` (or keys_unsorted/length/type) prints no value, hash it (sha256sum FILE), compare silently (cmp -s FILE OTHER), check existence/permissions (test -f, stat, ls -l), count matches (grep -c), or print a masked view with the tool that reads it (sed -E 's/(=|: ).*/\\1<redacted>/' FILE). For the Bitwarden session, read it into the environment (BW_SESSION=\"$(cat ~/.bw-session)\") and never echo it. The read tool on one of these paths is refused too (agent/extensions/secret-read-guard.ts), so use the same NAMES-only commands with it.";
+	"This command would print a known secret file (.npmrc, .netrc, .pypirc, .docker/config.json, .config/gh/hosts.yml, .aws/credentials, .git-credentials, *.env/.env*, *.pem/*.key, ~/.ssh/id_*, rclone.conf, restic password, pi's own sign-in files ~/.pi/agent/auth.json and mcp-auth.json (the basename counts anywhere), a *secret*/\"secrets\" data file such as .local/mail-secrets.yml, or any file in a system folder that holds only secrets, such as /run/credentials and a service's own folder under /etc — and a GLOB that could name one of them counts as one: `~/.pi/agent/*.json` is the incident shape) into the session transcript — a printed token is a token that must be rotated (incidents: a live npm auth token from `cat ~/.npmrc`; every mailbox password from a line-range `sed` over a secrets YAML; pi's own provider tokens from `cat ~/.pi/agent/*.json | head`). Ask for NAMES, not contents: `jq keys FILE` (or keys_unsorted/length/type) prints no value, hash it (sha256sum FILE), compare silently (cmp -s FILE OTHER), check existence/permissions (test -f, stat, ls -l), count matches (grep -c), or print a masked view with the tool that reads it (sed -E 's/(=|: ).*/\\1<redacted>/' FILE). For the Bitwarden session, read it into the environment (BW_SESSION=\"$(cat ~/.bw-session)\") and never echo it. The read tool on one of these paths is refused too (agent/extensions/secret-read-guard.ts), so use the same NAMES-only commands with it.";
+
+/** The same for a command line that runs somewhere else. */
+const PAYLOAD_REASON =
+	"The command line this hands to another machine, container or user would print a known secret file, and what it prints lands in this transcript: a printed secret is a secret that must be replaced (incident: a root `cat` over every file of a service's folder under /etc brought out four live sign-in secrets). Whole system folders count, whatever a file in them is called: " +
+	SECRET_FOLDERS.join(", ") +
+	"; so does every file `cat` is refused on here. Ask for what you need without the value: names and rights (`ls -l`, `stat`), whether two are the same (`sha256sum`, `cmp -s`), whether a line is there (`grep -c`, `grep -l`), the keys of a JSON file (`jq keys FILE`), a masked view made by the reading tool (`sed -E 's/(=|: ).*/\\1<redacted>/' FILE`). A program over there that needs the value reads the file itself; a copy goes into a file over there (`> FILE` inside the quotes).";
 
 export const secretFileReadGuardRules = [
 	{
@@ -407,6 +776,17 @@ export const secretFileReadGuardRules = [
 		command: [...SECRET_PRINT_CONSUMERS],
 		when: { printsSecretFile: true },
 		reason: REASON,
+	},
+	{
+		name: "no-secret-file-print-in-payload",
+		where: "both" as const,
+		tool: "bash" as const,
+		// Match-all arm: the carrier may be any program (ssh, a container
+		// client, a wrapper script), and a list of basenames that forgets one
+		// is a rail that silently never fires.
+		command: { any: true } as const,
+		when: { printsSecretFileInPayload: true },
+		reason: PAYLOAD_REASON,
 	},
 ] as const satisfies readonly Rule[];
 
@@ -447,5 +827,5 @@ export const secretFileReadGuardPlugin = {
 		deno: {},
 		ruby: {},
 	},
-	predicates: { printsSecretFile },
+	predicates: { printsSecretFile, printsSecretFileInPayload },
 } as const satisfies Plugin;

@@ -19,6 +19,12 @@
  * consumer would have stopped a plain `cat` of it either. Bearer credentials
  * are the class a guard must never be one edit behind on.
  *
+ * It grew again the same day: a helper ran a root `cat` over every file of a
+ * service's own folder under /etc, and four live sign-in secrets came out. The
+ * files there are named after what they are for, not after a known suffix, so
+ * no list of names could have caught it. SECRET_FOLDERS below is the answer: a
+ * folder counts as a whole, and only names known to be harmless are let out.
+ *
  * Three shapes are judged here:
  *   - a plain path (isSecretPath), the original contract;
  *   - a GLOB that could name one (globCouldMatchSecret) — the incident shape;
@@ -133,6 +139,80 @@ function agentDirGlobReachesSignIn(p: string): boolean {
 	return PI_SIGNIN_BASENAMES.some((name) => re.test(name));
 }
 
+/**
+ * System folders whose every file counts as a secret, whatever it is called:
+ * what a piercloud (and systemd, and OpenBao) keeps its sign-in secrets, keys
+ * and stores in. Unlike SECRET_DIRS this needs no glob: `cat FOLDER/any-name`
+ * is refused too, because a new secret arrives there under a new name and a
+ * guard must not be one edit behind it.
+ */
+export const SECRET_FOLDERS = [
+	"/etc/pc-tenant",
+	"/etc/pc-passport",
+	"/etc/pc-private-ca",
+	"/etc/pc-witness-key",
+	"/etc/credstore",
+	"/etc/credstore.encrypted",
+	"/run/credentials",
+	"/run/secrets",
+	"/run/openbao",
+	"/run/pc-secrets",
+	"/var/lib/openbao",
+	"/var/lib/openbao-init",
+	"/var/lib/pc-passport",
+	"/var/lib/pc-passwords",
+	"/var/lib/pc-slice/openbao-held",
+	"/var/lib/pc-slice/passkey-tokens",
+	"/var/lib/teleport/door-keypairs",
+] as const;
+
+/**
+ * What may be read inside those folders: lists of names and web server
+ * fragments, checked in as templates and holding no value. Everything else is
+ * refused, a new name included.
+ */
+const FOLDER_HARMLESS =
+	/^(?:(?:doors|site-names|infra-fragments|restore-import)\.d(?:\/.*)?|restore-import\.apps|vaultwarden-hosts|[^/]*\.nft)$/;
+
+/**
+ * Is this cleaned path (or glob) inside one of SECRET_FOLDERS, or the folder
+ * itself? The folder may stand behind a prefix, because the same file is also
+ * reached as `<container>:/etc/…`, `<name>/etc/…` or `/proc/1/root/etc/…`;
+ * and the leading slash may be missing (`cd / && cat etc/…`).
+ */
+function inSecretFolder(p: string): boolean {
+	const path = p.replace(/\/\.(?=\/|$)/g, "").replace(/\/$/, "");
+	for (const folder of SECRET_FOLDERS) {
+		const bare = folder.slice(1);
+		for (let at = path.indexOf(bare); at !== -1; at = path.indexOf(bare, at + 1)) {
+			if (at > 0 && !"/:=@".includes(path[at - 1] ?? "")) continue;
+			const rest = path.slice(at + bare.length);
+			if (rest === "") return true;
+			if (!rest.startsWith("/")) continue;
+			// `..` can leave a harmless folder again: no exemption then.
+			if (rest.includes("..") || !FOLDER_HARMLESS.test(rest.slice(1))) return true;
+		}
+		// The folder's own name spelled with a glob: /etc/pc-*/x, /etc/*/*.
+		if (isGlob(path) && path.startsWith("/")) {
+			const depth = folder.split("/").length;
+			const parts = path.split("/");
+			const head = parts.slice(0, depth).join("/");
+			const tail = parts.slice(depth).join("/");
+			if (isGlob(head) && tail !== "" && globToRegExp(head).test(folder)) {
+				if (!FOLDER_HARMLESS.test(tail)) return true;
+			}
+		}
+	}
+	return false;
+}
+
+/** Is this directory above a secret folder, so a recursive read reaches it? */
+export function isAboveSecretFolder(candidate: string): boolean {
+	const p = candidate.trim().replace(/\/+$/, "") + "/";
+	if (!p.startsWith("/")) return false;
+	return SECRET_FOLDERS.some((folder) => folder.startsWith(p));
+}
+
 /** Expand the home spellings the walker may leave unresolved. */
 export function expandHome(p: string, home: string = HOME): string {
 	return p
@@ -242,6 +322,7 @@ export function globCouldMatchSecret(pattern: string, home: string = HOME): bool
 	const p = cleanPath(pattern, home);
 	if (p === "") return false;
 	if (!isGlob(p)) return isSecretPath(p, home);
+	if (inSecretFolder(p)) return true;
 	if (SECRET_DIRS.some((dir) => p.includes("/" + dir + "/"))) return true;
 	if (agentDirGlobReachesSignIn(p)) return true;
 	const base = p.slice(p.lastIndexOf("/") + 1);
@@ -258,6 +339,7 @@ export function isSecretPath(candidate: string, home: string = HOME): boolean {
 	if (isGlob(raw)) return globCouldMatchSecret(raw, home);
 	const p = cleanPath(raw, home);
 	if (p === "") return false;
+	if (inSecretFolder(p)) return true;
 	const base = p.slice(p.lastIndexOf("/") + 1);
 	if (SECRET_SUFFIXES.some((s) => p === s || p.endsWith("/" + s))) {
 		return true;
@@ -283,6 +365,12 @@ export function isSecretPath(candidate: string, home: string = HOME): boolean {
  */
 export function mentionsSecretPath(text: string, home: string = HOME): boolean {
 	const t = text.replace(/\\(.)/g, "$1");
+	// A system folder counts only in a program that also reads something: a
+	// listing or a stat of the folder is the harmless way and stays open.
+	if (/\b(?:open|cat|slurp|read(?!dir|link))/i.test(t)) {
+		const words = t.match(/[\w@%+.:*?/-]*\/[\w@%+.:*?/-]*/g) ?? [];
+		if (words.some(inSecretFolder)) return true;
+	}
 	for (const suffix of SECRET_SUFFIXES) {
 		if (t.includes(suffix)) return true;
 	}
