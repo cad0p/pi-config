@@ -15,7 +15,14 @@
     "WHY openrouter IS NOT A ROW: its :batch and :tee variants must stay exactly as the CLI has them (the",
     "2026-12-24 ruling that also keeps DeepSeek V4 Pro, xai's Grok and Claude Mythos where they are), and",
     "a family row would lower the :batch variants he did not ask for. Add 'openrouter' to a family's",
-    "providers the day a normal variant should follow it."
+    "providers the day a normal variant should follow it.",
+    "",
+    "THE WORKER FAMILIES (2026-12-24, second pass, the owner's own words name them: '400k for cheaper",
+    "worker models like deepseek'): deepseek's flash line and zai's GLM flash line, at the 400000 he set",
+    "by hand on every row that carries one. The provider lists are exactly the rows agent/models.json",
+    "already has that number on (openrouter left out by the ruling above), so a row gains a family the day",
+    "he sets the number there. A capitalised spelling is its own pattern because matching is case",
+    "sensitive on both sides (pc-model-limits' fnmatchcase and this check's RegExp)."
   ],
   "version": 1,
   "families": [
@@ -38,6 +45,16 @@
       "providers": ["anthropic", "opencode-go"],
       "models": ["*claude-fable-*"],
       "contextWindow": 200000
+    },
+    {
+      "providers": ["commandcode", "deepinfra", "deepseek", "fireworks", "mistral", "opencode-go", "qwen-token-plan", "qwen-token-plan-cn", "vercel-ai-gateway"],
+      "models": ["*deepseek-*flash*", "*DeepSeek-*Flash*"],
+      "contextWindow": 400000
+    },
+    {
+      "providers": ["cloudflare-ai-gateway", "cloudflare-workers-ai", "commandcode", "mistral", "opencode-go", "vercel-ai-gateway", "zai", "zai-coding-cn"],
+      "models": ["*glm-*flash*", "*GLM-*Flash*"],
+      "contextWindow": 400000
     }
   ]
 }
