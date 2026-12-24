@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0
+
+- Pi Roam gets the same repair: the piercloud archive also carries the plugin `pc.systemprompt`, which runs the durable half in every chat and every helper.
+- A name with a colon in it, such as `pi:pi-roam`, is left alone. "pi:" at the end of a phrase is still repaired.
+
 ## 0.1.0
 
 - `shared/replace.js`: the one rule. A standalone "pi" becomes "Pi"; paths, package names and identifiers are left exactly as they are. Only system messages are read, and a repaired list is handed back only when there was something to repair.
