@@ -19,6 +19,12 @@
  * consumer would have stopped a plain `cat` of it either. Bearer credentials
  * are the class a guard must never be one edit behind on.
  *
+ * It grew again the same day: a helper ran a root `cat` over every file of a
+ * service's own folder under /etc, and four live sign-in secrets came out. The
+ * files there are named after what they are for, not after a known suffix, so
+ * no list of names could have caught it. SECRET_FOLDERS below is the answer: a
+ * folder counts as a whole, and only names known to be harmless are let out.
+ *
  * Three shapes are judged here:
  *   - a plain path (isSecretPath), the original contract;
  *   - a GLOB that could name one (globCouldMatchSecret) — the incident shape;
@@ -115,7 +121,7 @@ export const SECRET_DIRS = [
  *   allowed: `~/.pi/agent/sessions/*.jsonl`, `~/.pi/agent/agents/*.md`,
  *            `~/.pi/agent/npm/**` — a subdirectory glob cannot reach a file at
  *            the top level, and `**` is matched with shell globstar spelling
- *            (see globToRegExp), so `**` then `/*.jsonl` needs a segment too.
+ *            (see globMatches), so `**` then `/*.jsonl` needs a segment too.
  */
 export const PI_AGENT_DIR = ".pi/agent";
 
@@ -129,8 +135,81 @@ const PI_SIGNIN_BASENAMES = ["auth.json", "mcp-auth.json"] as const;
 function agentDirGlobReachesSignIn(p: string): boolean {
 	const rest = PI_AGENT_REST.exec(p)?.[1] ?? "";
 	if (rest === "" || !isGlob(rest)) return false;
-	const re = globToRegExp(rest);
-	return PI_SIGNIN_BASENAMES.some((name) => re.test(name));
+	return PI_SIGNIN_BASENAMES.some((name) => globMatches(rest, name));
+}
+
+/**
+ * System folders whose every file counts as a secret, whatever it is called:
+ * what a piercloud (and systemd, and OpenBao) keeps its sign-in secrets, keys
+ * and stores in. Unlike SECRET_DIRS this needs no glob: `cat FOLDER/any-name`
+ * is refused too, because a new secret arrives there under a new name and a
+ * guard must not be one edit behind it.
+ */
+export const SECRET_FOLDERS = [
+	"/etc/pc-tenant",
+	"/etc/pc-passport",
+	"/etc/pc-private-ca",
+	"/etc/pc-witness-key",
+	"/etc/credstore",
+	"/etc/credstore.encrypted",
+	"/run/credentials",
+	"/run/secrets",
+	"/run/openbao",
+	"/run/pc-secrets",
+	"/var/lib/openbao",
+	"/var/lib/openbao-init",
+	"/var/lib/pc-passport",
+	"/var/lib/pc-passwords",
+	"/var/lib/pc-slice/openbao-held",
+	"/var/lib/pc-slice/passkey-tokens",
+	"/var/lib/teleport/door-keypairs",
+] as const;
+
+/**
+ * What may be read inside those folders: lists of names and web server
+ * fragments, checked in as templates and holding no value. Everything else is
+ * refused, a new name included.
+ */
+const FOLDER_HARMLESS =
+	/^(?:(?:doors|doors-access|site-names|infra-fragments|restore-import)\.d(?:\/.*)?|gates\.yaml|site\.caddyfile|restore-import\.apps|vaultwarden-hosts|[^/]*\.nft)$/;
+
+/**
+ * Is this cleaned path (or glob) inside one of SECRET_FOLDERS, or the folder
+ * itself? The folder may stand behind a prefix, because the same file is also
+ * reached as `<container>:/etc/…`, `<name>/etc/…` or `/proc/1/root/etc/…`;
+ * and the leading slash may be missing (`cd / && cat etc/…`).
+ */
+function inSecretFolder(p: string): boolean {
+	const path = p.replace(/\/\.(?=\/|$)/g, "").replace(/\/$/, "");
+	for (const folder of SECRET_FOLDERS) {
+		const bare = folder.slice(1);
+		for (let at = path.indexOf(bare); at !== -1; at = path.indexOf(bare, at + 1)) {
+			if (at > 0 && !"/:=@".includes(path[at - 1] ?? "")) continue;
+			const rest = path.slice(at + bare.length);
+			if (rest === "") return true;
+			if (!rest.startsWith("/")) continue;
+			// `..` can leave a harmless folder again: no exemption then.
+			if (rest.includes("..") || !FOLDER_HARMLESS.test(rest.slice(1))) return true;
+		}
+		// The folder's own name spelled with a glob: /etc/pc-*/x, /etc/*/*.
+		if (isGlob(path) && path.startsWith("/")) {
+			const depth = folder.split("/").length;
+			const parts = path.split("/");
+			const head = parts.slice(0, depth).join("/");
+			const tail = parts.slice(depth).join("/");
+			if (isGlob(head) && tail !== "" && globMatches(head, folder)) {
+				if (!FOLDER_HARMLESS.test(tail)) return true;
+			}
+		}
+	}
+	return false;
+}
+
+/** Is this directory above a secret folder, so a recursive read reaches it? */
+export function isAboveSecretFolder(candidate: string): boolean {
+	const p = candidate.trim().replace(/\/+$/, "") + "/";
+	if (!p.startsWith("/")) return false;
+	return SECRET_FOLDERS.some((folder) => folder.startsWith(p));
 }
 
 /** Expand the home spellings the walker may leave unresolved. */
@@ -155,48 +234,92 @@ export function isGlob(p: string): boolean {
 	return /[*?[]/.test(p);
 }
 
-/**
- * A shell glob as a regular expression: `*` is any run inside one path
- * segment, `**` spans segments the way shell globstar does (a `**` followed
- * by "/" is no directory or several), `?` one character, `[abc]` a class (kept
- * as written), and every other character is literal.
- */
-export function globToRegExp(glob: string): RegExp {
-	let out = "^";
+/** One piece of a shell glob: a test for one character, or a run. */
+type GlobPiece = ((ch: string) => boolean) | "run" | "deep-run" | "directories";
+
+function globPieces(glob: string): GlobPiece[] {
+	const out: GlobPiece[] = [];
+	const add = (piece: GlobPiece): void => {
+		if (piece !== out[out.length - 1] || typeof piece === "function") out.push(piece);
+	};
 	for (let i = 0; i < glob.length; i += 1) {
 		const ch = glob[i] ?? "";
-		if (glob.startsWith("**/", i)) {
-			out += "(?:[^/]+/)*";
-			i += 2;
-			continue;
-		}
-		if (glob.startsWith("**", i)) {
-			out += ".*";
-			i += 1;
-			continue;
-		}
 		if (ch === "*") {
-			out += "[^/]*";
-			continue;
-		}
-		if (ch === "?") {
-			out += "[^/]";
-			continue;
-		}
-		if (ch === "[") {
-			const close = glob.indexOf("]", i + 1);
-			if (close === -1) {
-				out += "\\[";
-				continue;
-			}
-			out += glob.slice(i, close + 1);
+			let end = i;
+			while (glob[end] === "*") end += 1;
+			if (end - i === 1) add("run");
+			else if (glob[end] === "/") {
+				add("directories");
+				end += 1;
+			} else add("deep-run");
+			i = end - 1;
+		} else if (ch === "?") {
+			add((c) => c !== "/");
+		} else if (ch === "[" && glob.indexOf("]", i + 2) !== -1) {
+			const close = glob.indexOf("]", i + 2);
+			const body = glob.slice(i + 1, close);
+			const not = /^[!^]/.test(body);
+			const members = not ? body.slice(1) : body;
+			add((c) => c !== "/" && inClass(members, c) !== not);
 			i = close;
-			continue;
+		} else {
+			add((c) => c === ch);
 		}
-		out += ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 	}
-	return new RegExp(out + "$");
+	return out;
 }
+
+/** Is `c` in the inside of a `[…]`? A range that runs backwards holds nothing, as in a shell. */
+function inClass(members: string, c: string): boolean {
+	for (let i = 0; i < members.length; i += 1) {
+		if (members[i + 1] === "-" && i + 2 < members.length) {
+			if (c >= (members[i] ?? "") && c <= (members[i + 2] ?? "")) return true;
+			i += 2;
+		} else if (members[i] === c) return true;
+	}
+	return false;
+}
+
+/**
+ * Does a shell glob name this path? `*` is any run inside one path segment,
+ * `**` spans segments the way shell globstar does (a `**` followed by "/" is
+ * no directory or several), `?` one character, `[abc]` a class, and every
+ * other character is literal.
+ *
+ * Its own matcher and not a RegExp on purpose. This judges every word of every
+ * command, prose included: `[pi-config]` is no valid RegExp class and threw,
+ * and a banner of thirty asterisks took twelve seconds of backtracking. This
+ * one can do neither: its work is the glob's length times the path's.
+ */
+export function globMatches(glob: string, path: string): boolean {
+	let at = new Set<number>([0]);
+	for (const piece of globPieces(glob)) {
+		const next = new Set<number>();
+		if (typeof piece === "function") {
+			for (const i of at) if (i < path.length && piece(path[i] ?? "")) next.add(i + 1);
+		} else {
+			let from = path.length + 1;
+			for (const i of at) from = Math.min(from, i);
+			let reach = false;
+			for (let i = from; i <= path.length; i += 1) {
+				if (at.has(i)) {
+					reach = true;
+					next.add(i);
+				}
+				if (!reach) continue;
+				if (piece !== "directories") next.add(i);
+				else if (path[i - 1] === "/" && i > from) next.add(i);
+				if (piece === "run" && path[i] === "/") reach = false;
+			}
+		}
+		if (next.size === 0) return false;
+		at = next;
+	}
+	return at.has(path.length);
+}
+
+/** Longer than any path the kernel takes: prose or a program, not a file. */
+const PATH_MAX = 4096;
 
 /** Names a glob must be judged against: what it must not be allowed to name. */
 const SECRET_GLOB_PROBES = [
@@ -240,24 +363,25 @@ const BENIGN_GLOB_PROBES = [
  */
 export function globCouldMatchSecret(pattern: string, home: string = HOME): boolean {
 	const p = cleanPath(pattern, home);
-	if (p === "") return false;
+	if (p === "" || p.length > PATH_MAX) return false;
 	if (!isGlob(p)) return isSecretPath(p, home);
+	if (inSecretFolder(p)) return true;
 	if (SECRET_DIRS.some((dir) => p.includes("/" + dir + "/"))) return true;
 	if (agentDirGlobReachesSignIn(p)) return true;
 	const base = p.slice(p.lastIndexOf("/") + 1);
-	const re = globToRegExp(base);
-	const names = SECRET_GLOB_PROBES.some((probe) => re.test(probe));
-	const benign = BENIGN_GLOB_PROBES.some((probe) => re.test(probe));
+	const names = SECRET_GLOB_PROBES.some((probe) => globMatches(base, probe));
+	const benign = BENIGN_GLOB_PROBES.some((probe) => globMatches(base, probe));
 	return names && !benign;
 }
 
 /** Is this operand one of the known secret files (glob-aware)? */
 export function isSecretPath(candidate: string, home: string = HOME): boolean {
 	const raw = candidate.trim();
-	if (raw === "" || raw.startsWith("-")) return false;
+	if (raw === "" || raw.startsWith("-") || raw.length > PATH_MAX) return false;
 	if (isGlob(raw)) return globCouldMatchSecret(raw, home);
 	const p = cleanPath(raw, home);
 	if (p === "") return false;
+	if (inSecretFolder(p)) return true;
 	const base = p.slice(p.lastIndexOf("/") + 1);
 	if (SECRET_SUFFIXES.some((s) => p === s || p.endsWith("/" + s))) {
 		return true;
@@ -283,6 +407,12 @@ export function isSecretPath(candidate: string, home: string = HOME): boolean {
  */
 export function mentionsSecretPath(text: string, home: string = HOME): boolean {
 	const t = text.replace(/\\(.)/g, "$1");
+	// A system folder counts only in a program that also reads something: a
+	// listing or a stat of the folder is the harmless way and stays open.
+	if (/\b(?:open|cat|slurp|read(?!dir|link))/i.test(t)) {
+		const words = t.split(/[^\w@%+.:*?/-]+/);
+		if (words.some((w) => w.includes("/") && w.length <= PATH_MAX && inSecretFolder(w))) return true;
+	}
 	for (const suffix of SECRET_SUFFIXES) {
 		if (t.includes(suffix)) return true;
 	}

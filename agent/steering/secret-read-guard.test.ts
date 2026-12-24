@@ -71,6 +71,8 @@ describe("secret-read-guard (read tool)", () => {
 		"/srv/cfg/auth.json",
 		FIX + "/.pi/agent/auth.json",
 		FIX + "/.npmrc",
+		"/etc/pc-tenant/any-new-name",
+		"/run/credentials/x.service/cookie-secret",
 	]) {
 		it("blocks read of " + path, async () => {
 			assert.equal(await verdict(path), "block", path);
@@ -85,6 +87,7 @@ describe("secret-read-guard (read tool)", () => {
 		homedir() + "/.pi/agent/agents/reviewer.md",
 		homedir() + "/.pi/agent/npm/package.json",
 		FIX + "/notes.txt",
+		"/etc/pc-tenant/doors.d/home",
 	]) {
 		it("allows read of " + path, async () => {
 			assert.equal(await verdict(path), "allow", path);

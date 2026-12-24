@@ -62,7 +62,7 @@ const SLICE = {
     "no-write-shrink-truncated-file",
   ],
   "shared-stash-pop-guard.ts": ["stash-pop-needs-explicit-ref", "no-foreign-stash-pop"],
-  "secret-file-read-guard.ts": ["no-secret-file-print"],
+  "secret-file-read-guard.ts": ["no-secret-file-print", "no-secret-file-print-in-payload"],
   "secret-echo-guard.ts": ["no-secret-echo-into-shell"],
   "secret-stdout-guard.ts": ["no-secret-mint-to-terminal", "no-session-cookie-to-terminal"],
   // 2026-12-23 (owner ruling, row 8 of "what stays off a piercloud"): the identity these two rules
