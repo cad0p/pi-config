@@ -399,6 +399,12 @@ import {
 	sharedStashPopGuardPlugin,
 	sharedStashPopGuardRules,
 } from "./shared-stash-pop-guard.ts";
+// 2026-12-24: a depth fetch in one worktree cuts the history of the store ALL
+// worktrees of that repository share.
+import {
+	sharedShallowGuardPlugin,
+	sharedShallowGuardRules,
+} from "./shared-shallow-guard.ts";
 // 2026-12-14: a command that re-executes a secret FILE (`eval`, `export`,
 // `set -a` over a substitution) prints it into the transcript — a
 // `grep | sed s/^/export /` fed to eval printed PC_WAITLIST_INTAKE_SECRET
@@ -577,6 +583,7 @@ const baseConfig = defineConfig({
 		rmRelativeGuardPlugin,
 		goldmineSharedGuardPlugin,
 		sharedStashPopGuardPlugin,
+		sharedShallowGuardPlugin,
 		secretEchoGuardPlugin,
 		secretFileReadGuardPlugin,
 		bwCliGuardPlugin,
@@ -690,6 +697,8 @@ const baseConfig = defineConfig({
 		// duplicate its name.
 		// refs/stash is the repository's, not the worktree's.
 		...sharedStashPopGuardRules,
+		// .git/shallow is the store's, not the worktree's.
+		...sharedShallowGuardRules,
 		// BEFORE the print rail (first-wins): when the file's bytes are being
 		// re-executed by eval / export / set, "this loads a secret" is the
 		// accurate diagnosis and its cure is the loader — a plain print
