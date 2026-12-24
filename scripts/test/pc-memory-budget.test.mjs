@@ -10,9 +10,12 @@
 //      them.
 //   2. THE SMALL MACHINES: the 8 GiB and 2 GiB rows, printed here so a person can see what a slice
 //      or a small box gets instead of inheriting 17G it does not have.
-//   3. THE INVARIANTS, swept over every size from 256 MiB to 64 GiB: High below Max (systemd
-//      refuses otherwise), nothing below one step, the leaves inside the envelope, and every value
-//      a multiple of the step.
+//   3. THE INVARIANTS, swept over every size from 1313 MiB (two steps of the binding leaf, the
+//      smallest machine the shape holds on) to 64 GiB, and again with the person's VM taking its
+//      RAM out: High below Max (systemd refuses otherwise), each Max two steps so a High fits
+//      under it, nothing below one step, the leaves inside the envelope, and every value a
+//      multiple of the step. Below the floor the rule refuses rather than writing a cap the box
+//      cannot spare.
 //   4. THE READING: with no flag it reads this machine's MemTotal, and --format systemd writes the
 //      four [Slice] bodies pc-harness-install installs.
 import test from "node:test";
@@ -23,9 +26,10 @@ import { join } from "node:path";
 
 const script = join(import.meta.dirname, "..", "..", "agent", "scripts", "pc-memory-budget");
 
-function budget(mib) {
+function budget(mib, vm) {
   const args = [script];
   if (mib !== undefined) args.push("--memtotal-mib", String(mib));
+  if (vm !== undefined) args.push("--vm-mib", String(vm));
   const r = spawnSync("bash", args, { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   const out = {};
@@ -86,18 +90,44 @@ test("the small machines get their own numbers, and they are printed", () => {
   }
 });
 
+// The shape needs TWO 256 MiB steps of every budget (High below Max, both on the step), and the
+// leaf is the binding budget at 39% of total: 1313 MiB is the first size whose leaf still gets 512.
+// Below it the rule refuses instead of guessing, which the next test pins.
+const FLOOR_MIB = 1313;
+
+function assertShape(b, mib, vm) {
+  const where = `${mib}M${vm ? ` with a ${vm}M VM` : ""}`;
+  for (const [key, value] of Object.entries(b)) {
+    // PC_MEM_TOTAL_MIB and PC_VM_MIB are the machine's own facts echoed back for the
+    // reader, not budgets this rule chooses: 0 (no VM) is a correct answer, not a cap.
+    if (key === "PC_MEM_TOTAL_MIB" || key === "PC_VM_MIB") continue;
+    assert.ok(value >= 256, `${key} is below one step at ${where}`);
+    assert.equal(value % 256, 0, `${key} is not a multiple of 256 at ${where}`);
+  }
+  // A Max needs TWO steps: High sits below it, and both are multiples of the step. (Swap and
+  // the harness floor have no High beside them, so one step is their correct answer.)
+  assert.ok(b.PC_ENVELOPE_MAX_MIB >= 512, `the envelope Max has no step below it at ${where}`);
+  assert.ok(b.PC_LEAF_MAX_MIB >= 512, `the leaf Max has no step below it at ${where}`);
+  assert.ok(b.PC_ENVELOPE_HIGH_MIB < b.PC_ENVELOPE_MAX_MIB, `envelope High is not below Max at ${where}`);
+  assert.ok(b.PC_LEAF_HIGH_MIB < b.PC_LEAF_MAX_MIB, `leaf High is not below Max at ${where}`);
+  assert.ok(b.PC_LEAF_MAX_MIB <= b.PC_ENVELOPE_MAX_MIB, `a leaf claims more than the envelope at ${where}`);
+  assert.ok(b.PC_ENVELOPE_MAX_MIB <= mib, `the envelope claims more than the machine has at ${where}`);
+  assert.equal(b.PC_VM_MIB, vm ?? 0, `the VM is not echoed back as asked at ${where}`);
+}
+
 test("the invariants hold at every size, not only at the anchors", () => {
-  for (let mib = 256; mib <= 64 * G; mib += 256) {
-    const b = budget(mib);
-    for (const [key, value] of Object.entries(b)) {
-      if (key === "PC_MEM_TOTAL_MIB") continue;
-      assert.ok(value >= 256, `${key} is below one step at ${mib}M`);
-      assert.equal(value % 256, 0, `${key} is not a multiple of 256 at ${mib}M`);
-    }
-    assert.ok(b.PC_ENVELOPE_HIGH_MIB < b.PC_ENVELOPE_MAX_MIB, `envelope High is not below Max at ${mib}M`);
-    assert.ok(b.PC_LEAF_HIGH_MIB < b.PC_LEAF_MAX_MIB, `leaf High is not below Max at ${mib}M`);
-    assert.ok(b.PC_LEAF_MAX_MIB <= b.PC_ENVELOPE_MAX_MIB, `a leaf claims more than the envelope at ${mib}M`);
-    assert.ok(b.PC_ENVELOPE_MAX_MIB <= mib, `the envelope claims more than the machine has at ${mib}M`);
+  for (let mib = FLOOR_MIB; mib <= 64 * G; mib += 256) {
+    assertShape(budget(mib), mib);
+  }
+  // ...and they hold with the person's own VM taking its RAM out of the envelope: what
+  // shrinks is the envelope around the work, never a budget below the two steps it needs.
+  for (const [mib, vm] of [
+    [8192, 2048],
+    [31771, 3072],
+    [31771, 6144],
+    [65536, 16384],
+  ]) {
+    assertShape(budget(mib, vm), mib, vm);
   }
 });
 
@@ -126,6 +156,22 @@ test("a machine that cannot hold an envelope is refused, not guessed", () => {
   for (const bad of ["0", "-1", "abc", ""]) {
     const r = spawnSync("bash", [script, "--memtotal-mib", bad], { encoding: "utf8" });
     assert.notEqual(r.status, 0, `--memtotal-mib '${bad}' was accepted`);
+  }
+  // The step floor: a machine too small for two steps in every budget gets a refusal
+  // naming what the shape needs, not a 256 MiB cap systemd would have to enforce.
+  for (const tiny of ["256", "1024", String(FLOOR_MIB - 1)]) {
+    const r = spawnSync("bash", [script, "--memtotal-mib", tiny], { encoding: "utf8" });
+    assert.notEqual(r.status, 0, `--memtotal-mib ${tiny} was accepted`);
+    assert.match(r.stderr, /shape needs ${FLOOR_MIB} MiB/, `--memtotal-mib ${tiny} did not say what it needs`);
+  }
+  // A VM that eats the room the envelope needed is the same refusal, with its own words.
+  const greedy = spawnSync("bash", [script, "--memtotal-mib", "4096", "--vm-mib", "2560"], { encoding: "utf8" });
+  assert.notEqual(greedy.status, 0, "a VM leaving less than the shape needs was accepted");
+  assert.match(greedy.stderr, /the shape needs 512 MiB/);
+  // A VM size that was given but says nothing is a caller mistake, not "no VM".
+  for (const bad of ["", "abc"]) {
+    const r = spawnSync("bash", [script, "--memtotal-mib", "31771", "--vm-mib", bad], { encoding: "utf8" });
+    assert.notEqual(r.status, 0, `--vm-mib '${bad}' was accepted`);
   }
   const unknown = spawnSync("bash", [script, "--format", "yaml"], { encoding: "utf8" });
   assert.notEqual(unknown.status, 0);
