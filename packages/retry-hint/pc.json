@@ -1,0 +1,13 @@
+{
+  "name": "retryhint",
+  "version": "0.1.0",
+  "durable": "durable/index.js",
+  "tools": [],
+  "ops": [],
+  "authority": {
+    "network": "none",
+    "filesystem": "none",
+    "secrets": "none"
+  },
+  "disclosure": "Reads the text of a provider's error for the wait it asks for, and holds the next attempt until then, a minute at most. It sends nothing and holds no key."
+}
