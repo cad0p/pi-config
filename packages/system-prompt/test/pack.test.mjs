@@ -19,7 +19,7 @@ test("two packs of the same tree are the same bytes, and the archive is the dura
   const members = execFileSync("tar", ["-tzf", one], { encoding: "utf8" }).trim().split("\n").sort();
   assert.deepEqual(members, [
     "./", "./LICENSE", "./durable/", "./durable/index.js", "./package.json", "./pc.json", "./plugin.json",
-    "./plugin.ts", "./shared/", "./shared/replace.js", "./worker.ts",
+    "./plugin.ts", "./shared/", "./shared/pi-lines.js", "./shared/replace.js", "./worker.ts",
   ]);
   const manifest = JSON.parse(execFileSync("tar", ["-xzOf", one, "./pc.json"], { encoding: "utf8" }));
   assert.equal(manifest.version, "9.8.7-20261219.1");

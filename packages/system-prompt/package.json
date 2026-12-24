@@ -1,6 +1,6 @@
 {
   "name": "@cad0p/pi-system-prompt",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "description": "Name the harness \"Pi\" in the system prompt every provider receives, on pi, in a piercloud's durable agent and in Pi Roam.",
   "engines": {

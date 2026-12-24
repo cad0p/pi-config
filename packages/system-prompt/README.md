@@ -15,6 +15,8 @@ All call `shared/replace.js`, so a laptop and a piercloud rewrite exactly the sa
 - Only **system** messages are read. A person's own words and a model's own words are never rewritten.
 - The text is **repaired**, never regenerated: the preamble, the sections, and everything a later extension added are kept byte for byte apart from the word itself.
 
+In Pi Roam the durable half also writes two lines pi has in its own prompt and Pi Roam doesn't: "Be concise in your responses" (in `rules`, after what other extensions put there) and the model's name (`model`). They are `shared/pi-lines.js`, a copy, because pi doesn't export them; `test/pi-lines.test.mjs` compares it with the installed pi. bb writes its own model line, and the pi CLI has the original.
+
 A request with nothing to repair is handed back as `undefined` — the harness's own request is used — so a prompt that never needed the repair pays nothing and the cached prefix holds.
 
 ## The pi half's choice of event
