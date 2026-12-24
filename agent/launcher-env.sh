@@ -1,6 +1,39 @@
 # Sourced by ~/.pi/agent/bin/pi (the managed launcher, gitignored) right before exec. On a new
 # machine or a regenerated launcher, add this line above the PI_MANAGED_INSTALL_ROOT export:
 #   [ -r "$pi_agent_dir/launcher-env.sh" ] && . "$pi_agent_dir/launcher-env.sh"
+#
+# "pi update" BRINGS THE STEERING RULES TOO (cad0p/pi-steering#50), once it is switched on with
+# "pi-steering update --auto on". pi has no hook for its update command and loads no extension there;
+# this file is the one of ours that runs first. pi-steering tests the newest rules, and the packages
+# they run on, in a private copy and puts them in place only when they pass. Exit 3 means it refused
+# them: then the other packages stay as they are too (the old rules were tested with the old ones) and
+# only pi itself is updated. Any other failure (no node, a crash) leaves "pi update" as it always was.
+# No other pi command does more here than compare one word. A single named package
+# ("pi update npm:x") and the model lists go straight to pi. PI_STEERING_UPDATING is set by
+# pi-steering for its own "pi update" inside the copy, which must not come back here.
+pi_steering_dist=$pi_agent_dir/npm/node_modules/@cad0p/pi-steering/dist
+if [ "${1:-}" = update ] && [ -z "${PI_STEERING_UPDATING:-}" ] && [ -r "$pi_steering_dist/update.js" ]; then
+  pi_update_rules=1 pi_update_self=1 pi_update_packages=
+  for pi_arg in "$@"; do
+    case $pi_arg in
+      update|--force|-a|--approve|-na|--no-approve) ;;
+      --self|self|pi) pi_update_self=asked ;;
+      --all) pi_update_packages=1 ;;
+      --extensions) pi_update_packages=1; [ "$pi_update_self" = asked ] || pi_update_self= ;;
+      *) pi_update_rules= ;;
+    esac
+  done
+  pi_rules_exit=0
+  [ -z "$pi_update_rules" ] || node "$pi_steering_dist/bin/pi-steering.js" update --if-auto || pi_rules_exit=$?
+  if [ "$pi_rules_exit" = 3 ] && [ -n "$pi_update_packages" ]; then
+    echo "Your other pi packages were not updated either, because the rules run on some of them." >&2
+    [ -n "$pi_update_self" ] || exit 1
+    set -- update --self
+  fi
+  unset pi_update_rules pi_update_self pi_update_packages pi_rules_exit pi_arg
+fi
+unset pi_steering_dist
+
 # glibc allocator tuning for pi's node process only. Measured 2026-12-03 on the H4 session
 # (587 MB file, all extensions): native memory (RSS minus V8 heap) 241 -> 132 MB, settled RSS
 # 1441 -> 1320 MB. MALLOC_ARENA_MAX alone gave nothing; the mmap threshold alone gave -60..-75 MB.
