@@ -17,7 +17,8 @@
  * How it works:
  * - createBashToolDefinition() returns the full ToolDefinition pi uses internally,
  *   including the renderers that produce the stock bash UI.
- * - We spread it and override only `execute` to inject `params.timeout ?? 120`.
+ * - We spread it and override only `execute` to inject the default timeout
+ *   (shared/timeout.js, the rule the durable half applies in Pi Roam too).
  * - pi.registerTool() with name "bash" replaces the built-in entry in the tool
  *   registry (extension tools win by name), so our wrapped execute is the one the
  *   agent calls, while every other field stays the built-in default.
@@ -47,8 +48,7 @@ import type {
   ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
 import { createBashToolDefinition } from "@earendil-works/pi-coding-agent";
-
-const DEFAULT_TIMEOUT_SECONDS = 120;
+import { describe, withDefault } from "../shared/timeout.js";
 
 type SettingsReader = Pick<ExtensionAPI, "getSettings">;
 
@@ -95,14 +95,11 @@ export default function (pi: ExtensionAPI) {
     name: "bash", // same name → overrides the built-in bash tool in the registry
     // Append a short note about the default so the LLM knows the fallback when
     // it omits the timeout param. The rest of the description is the built-in's.
-    description: `${builtinBash.description} (default timeout: ${DEFAULT_TIMEOUT_SECONDS}s when omitted)`,
+    description: describe(builtinBash.description),
 
     async execute(toolCallId, params, signal, onUpdate, ctx) {
       // Apply default timeout if none specified; explicit timeout always wins.
-      const effectiveParams = {
-        ...params,
-        timeout: params.timeout ?? DEFAULT_TIMEOUT_SECONDS,
-      };
+      const effectiveParams = withDefault(params);
 
       // Delegate to the built-in bash implementation, scoped to ctx.cwd so we
       // execute in the correct project directory regardless of where pi was
