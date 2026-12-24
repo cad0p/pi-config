@@ -24,6 +24,10 @@
 #   envelope Max    55% of total                          (31 GiB -> 17G)
 #   envelope High   Max - 2G, never below 75% of Max      (31 GiB -> 15G)
 #   envelope swap   18% of Max, floor one step            (31 GiB -> 3G)
+# EVERY BUDGET IS AT LEAST TWO STEPS (512 MiB): High sits below Max and both are multiples of the
+# step, so a one-step Max has no High under it. A machine below that floor — 1313 MiB, the point
+# where 39% of total is still 512 MiB — is refused, not sized (see the refusal in the arithmetic),
+# and so is a machine whose own VM leaves less than that.
 #   leaf Max        39% of total, capped at the envelope  (31 GiB -> 12G)
 #   leaf High       Max - 2G, never below 75% of Max      (31 GiB -> 10G)
 #   leaf swap       18% of Max, floor one step            (31 GiB -> 2G)
@@ -66,6 +70,7 @@ usage: pc-memory-budget [--memtotal-mib N] [--vm-mib N] [--format env|systemd|ta
 
 Prints the memory envelope for agent work on THIS machine, from this machine's own RAM.
   --memtotal-mib N   size it for N MiB instead of reading /proc/meminfo
+                     (below 1313 MiB the shape does not fit and the run is refused)
   --vm-mib N         RAM of the person's own VM on this machine (default: the recorded
                      number when sizing this machine, otherwise 0)
   --format env       KEY=VALUE (default)
@@ -116,12 +121,17 @@ human() {  # human MIB -> 17G / 768M / 4.25G
 total=""
 vm=""
 format=env
+# A flag that was GIVEN is not the same as one that was not: an empty
+# `--memtotal-mib ''` is a caller mistake, not "size this machine" (it used to fall
+# through to the /proc/meminfo reading and answer 0, which is how a test caught it).
+total_given=0
+vm_given=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --memtotal-mib)   [ $# -ge 2 ] || die "--memtotal-mib needs a value"; total=$2; shift 2 ;;
-    --memtotal-mib=*) total=$(printf '%s' "$1" | cut -d= -f2-); shift ;;
-    --vm-mib)         [ $# -ge 2 ] || die "--vm-mib needs a value"; vm=$2; shift 2 ;;
-    --vm-mib=*)       vm=$(printf '%s' "$1" | cut -d= -f2-); shift ;;
+    --memtotal-mib)   [ $# -ge 2 ] || die "--memtotal-mib needs a value"; total=$2; total_given=1; shift 2 ;;
+    --memtotal-mib=*) total=$(printf '%s' "$1" | cut -d= -f2-); total_given=1; shift ;;
+    --vm-mib)         [ $# -ge 2 ] || die "--vm-mib needs a value"; vm=$2; vm_given=1; shift 2 ;;
+    --vm-mib=*)       vm=$(printf '%s' "$1" | cut -d= -f2-); vm_given=1; shift ;;
     --format)         [ $# -ge 2 ] || die "--format needs a value"; format=$2; shift 2 ;;
     --format=*)       format=$(printf '%s' "$1" | cut -d= -f2-); shift ;;
     -h|--help)        usage; exit 0 ;;
@@ -129,8 +139,17 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-if [ -n "$total" ]; then
-  case "$total" in ''|*[!0-9]*) die "--memtotal-mib takes a positive integer in MiB, got: $total" ;; esac
+# Validated BEFORE the recorded VM is read: a given-but-empty value is a caller mistake even on
+# a machine whose vm-mib file would have filled it in.
+if [ "$vm_given" -eq 1 ] && [ -z "$vm" ]; then
+  die "the VM's memory must be a whole number of MiB, got an empty value"
+fi
+
+if [ "$total_given" -eq 1 ]; then
+  case "$total" in
+    '') die "--memtotal-mib takes a positive integer in MiB, got an empty value" ;;
+    *[!0-9]*) die "--memtotal-mib takes a positive integer in MiB, got: $total" ;;
+  esac
 else
   # The recorded VM belongs to THIS machine, so it is read only when this machine is being sized.
   if [ -z "$vm" ] && [ -r "$VM_FILE" ]; then vm=$(tr -d '[:space:]' < "$VM_FILE"); fi
@@ -151,6 +170,21 @@ leaf_max=$(floor_step "$(pct "$total" "$LEAF_PCT")")
 harness_low=$(floor_step "$(pct "$total" "$HARNESS_LOW_PCT")")
 # The leaves live INSIDE the envelope: one leaf can never claim more than the envelope has.
 [ "$leaf_max" -gt "$envelope_max" ] && leaf_max=$envelope_max
+
+# THE SHAPE NEEDS TWO STEPS OF EVERY BUDGET. High sits BELOW Max and both are multiples of the
+# step, so a Max of one step has no High under it at all — and that pair is exactly what systemd
+# refuses. A machine (or a machine less the person's VM) too small for that is REFUSED here, never
+# guessed: a MemoryMax a box cannot spare is a promise systemd keeps by killing whoever is closest,
+# which is worse than no bound (see the header). The leaf is the binding budget at 39% of total, so
+# the floor is the smallest total whose leaf still gets its two steps.
+two_steps=$(( 2 * STEP_MIB ))
+SHAPE_FLOOR_MIB=$(( (two_steps * 100 + LEAF_PCT - 1) / LEAF_PCT ))
+if [ "$envelope_max" -lt "$two_steps" ] || [ "$leaf_max" -lt "$two_steps" ]; then
+  if [ "$vm" -gt 0 ]; then
+    die "a VM of $vm MiB leaves $envelope_max MiB of this $total MiB machine for agent work, and the shape needs $two_steps MiB: give the VM less, or size the machine bigger"
+  fi
+  die "this machine reports $total MiB and the shape needs $SHAPE_FLOOR_MIB MiB (39% of total must still be two ${STEP_MIB} MiB steps, so MemoryHigh has room below MemoryMax): refusing rather than writing a $envelope_max MiB cap this box cannot spare"
+fi
 envelope_high=$(high_of "$envelope_max")
 leaf_high=$(high_of "$leaf_max")
 envelope_swap=$(swap_of "$envelope_max")
