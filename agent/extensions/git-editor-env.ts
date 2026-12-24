@@ -14,8 +14,8 @@
  * Precedence: only set when not already present, so `GIT_EDITOR=nvim pi` wins.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { GIT_EDITORS } from "./lib/git-editor.ts";
 
 export default function (_pi: ExtensionAPI): void {
-  process.env.GIT_EDITOR ??= "true";
-  process.env.GIT_SEQUENCE_EDITOR ??= "true";
+  for (const [name, value] of Object.entries(GIT_EDITORS)) process.env[name] ??= value;
 }
