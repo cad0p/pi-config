@@ -632,3 +632,30 @@ describe("no-agent-login-control-plane: what still runs", () => {
 	});
 });
 
+
+describe("no-agent-login-control-plane: a login held in a variable", () => {
+	// 2026-12-23 20:18Z: the login sat in T and the command ran through it.
+	it("blocks the 2026-12-23 shape (the whole login in T, run through timeout)", async () => {
+		await expectBlocks(harness, {
+			cwd: CWD,
+			command:
+				'T="tsh --proxy=teleport-control.piercloud.net:443 ssh --user=pier deploy@pc-control"; timeout 30 $T "sudo -n pc-control admin test-mark patch show"',
+		});
+	});
+	it("blocks an export and a bare run", async () => {
+		await expectBlocks(harness, {
+			cwd: CWD,
+			command: 'export T="tsh --proxy=teleport-control.piercloud.net:443 ssh deploy@pc-control"; $T "sudo -n true"',
+		});
+	});
+	it("blocks a variable holding only the binary", async () => {
+		await expectBlocks(harness, { cwd: CWD, command: "T=ssh; $T deploy@pc-control true" });
+	});
+	it("blocks a variable holding the whole command", async () => {
+		await expectBlocks(harness, { cwd: CWD, command: 'T="ssh deploy@pc-control"; $T true' });
+	});
+	it("still reads a login that is only printed through a variable", async () => {
+		await expectAllows(harness, { cwd: CWD, command: 'C="ssh deploy@pc-control"; echo "$C"' });
+	});
+});
+
