@@ -506,10 +506,34 @@ function loginTarget(toks: string[]): string | null {
 	return null;
 }
 
+/**
+ * One level of variable expansion, because a login can be held in a variable:
+ * `T="tsh --proxy=… ssh deploy@pc-control"; timeout 30 $T …` (2026-12-23 20:18Z,
+ * the owner's own test-mark patch show/delete on the control guest, where the
+ * login sat in `T`). The walker resolves a variable used as an OPERAND, but a
+ * variable used as the COMMAND is not a binary it knows, so the ref arrives as
+ * `$T`. The assignment is in the walker's env; expanding it puts the login
+ * back in the words this predicate reads.
+ */
+function expandVars(toks: string[], env?: ReadonlyMap<string, string>): string[] {
+	if (!env) return toks;
+	const out: string[] = [];
+	for (const tok of toks) {
+		const m = /^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$/.exec(tok);
+		const value = m ? env.get(m[1] ?? "") : undefined;
+		if (m !== null && typeof value === "string" && value.trim() !== "") {
+			out.push(...value.trim().split(/\s+/));
+		} else {
+			out.push(tok);
+		}
+	}
+	return out;
+}
+
 /** Does this ref log in to the control plane? */
 function logsIntoControlPlane(ctx: BashCtx): boolean {
 	if (ctx?.input?.tool !== "bash") return false;
-	return loginTarget(refWords(ctx)) !== null;
+	return loginTarget(expandVars(refWords(ctx), ctx?.walkerState?.env)) !== null;
 }
 
 /**
