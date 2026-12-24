@@ -1,6 +1,6 @@
 {
   "name": "systemprompt",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "label": "both",
   "durable": "durable/index.js",
   "tools": [],

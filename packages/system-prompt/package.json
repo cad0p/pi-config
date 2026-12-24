@@ -1,8 +1,8 @@
 {
   "name": "@cad0p/pi-system-prompt",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "type": "module",
-  "description": "Name the harness \"Pi\" in the system prompt every provider receives, on pi and in a piercloud's durable agent.",
+  "description": "Name the harness \"Pi\" in the system prompt every provider receives, on pi, in a piercloud's durable agent and in Pi Roam.",
   "engines": {
     "node": ">=22.19.0"
   },
@@ -11,10 +11,21 @@
     "shared",
     "durable",
     "pc.json",
+    "plugin.json",
+    "plugin.ts",
+    "worker.ts",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"
   ],
+  "peerDependencies": {
+    "@earendil-works/pi-roam": "^1.10.0"
+  },
+  "peerDependenciesMeta": {
+    "@earendil-works/pi-roam": {
+      "optional": true
+    }
+  },
   "keywords": [
     "pi-package",
     "pi",
