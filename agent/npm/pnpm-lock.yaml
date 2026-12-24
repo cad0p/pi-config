@@ -14,6 +14,9 @@ importers:
       '@cad0p/pi-bash-timeout':
         specifier: 0.1.0-20261211.0
         version: 0.1.0-20261211.0(typebox@1.3.37)
+      '@cad0p/pi-context-view':
+        specifier: ^0.10.0
+        version: 0.10.0
       '@cad0p/pi-deepinfra-provider':
         specifier: 0.1.5-20261020.7
         version: 0.1.5-20261020.7
@@ -56,9 +59,6 @@ importers:
       mitsupi:
         specifier: github:mitsuhiko/agent-stuff
         version: https://codeload.github.com/mitsuhiko/agent-stuff/tar.gz/0865c849befd2021490679f96a8dee58c84ac857
-      pi-context-view:
-        specifier: ^0.10.0
-        version: 0.10.0
 
 packages:
 
@@ -92,6 +92,15 @@ packages:
     peerDependencies:
       '@earendil-works/pi-coding-agent': '>=0.99.0'
       typebox: ^1.0.0
+
+  '@cad0p/pi-context-view@0.10.0':
+    resolution: {integrity: sha512-xKZKJHA34OesalHXkyy+GkIxaN6bzf3Wxtc8cy7SijFCrhPOQm+SO00F8rHzS7sNIHauHhRl25M1I8PSNn4Qew==}
+    engines: {node: '>=22.19.0'}
+    peerDependencies:
+      '@earendil-works/pi-agent-core': '*'
+      '@earendil-works/pi-ai': '*'
+      '@earendil-works/pi-coding-agent': '*'
+      '@earendil-works/pi-tui': '*'
 
   '@cad0p/pi-deepinfra-provider@0.1.5-20261020.7':
     resolution: {integrity: sha512-Aj9dQYM4cl1iJyD4OAM8O1XC1rlZm7cTojlp9L3lhrbDAnplg5KeeURm0cpfgkTVpTHjvYoroSMpQ8btUelrWA==}
@@ -282,15 +291,6 @@ packages:
     engines: {node: ^18 || >=20}
     hasBin: true
 
-  pi-context-view@0.10.0:
-    resolution: {integrity: sha512-Sbp4k0IaA9uhEB5VoLYXbg6ExpKaEadMM/9dXDnDmsyYu81FIH1gjCQQCWmy1VrWMPkb29JveO9BlUiQsEn3ng==}
-    engines: {node: '>=22.19.0'}
-    peerDependencies:
-      '@earendil-works/pi-agent-core': '*'
-      '@earendil-works/pi-ai': '*'
-      '@earendil-works/pi-coding-agent': '*'
-      '@earendil-works/pi-tui': '*'
-
   section-matter@1.0.0:
     resolution: {integrity: sha512-vfD3pmTzGpufjScBh50YHKzEu2lxBWhVEHsNGoEXmCmn2hKGfeNLYMzCJpe8cD7gqX7TJluOVpBkAequ6dgMmA==}
     engines: {node: '>=4'}
@@ -354,6 +354,8 @@ snapshots:
   '@cad0p/pi-bash-timeout@0.1.0-20261211.0(typebox@1.3.37)':
     dependencies:
       typebox: 1.3.37
+
+  '@cad0p/pi-context-view@0.10.0': {}
 
   '@cad0p/pi-deepinfra-provider@0.1.5-20261020.7': {}
 
@@ -483,8 +485,6 @@ snapshots:
       typebox: 1.3.37
 
   nanoid@5.1.16: {}
-
-  pi-context-view@0.10.0: {}
 
   section-matter@1.0.0:
     dependencies:
