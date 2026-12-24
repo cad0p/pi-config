@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+- Pi Roam gets the two lines pi's own prompt has and Pi Roam's lacks: "Be concise in your responses" and the model's name (`shared/pi-lines.js`). pi doesn't export them, so they are a copy that a test holds to the installed pi. bb and the pi CLI send what they sent before.
+
 ## 0.2.0
 
 - Pi Roam gets the same repair: the piercloud archive also carries the plugin `pc.systemprompt`, which runs the durable half in every chat and every helper.
