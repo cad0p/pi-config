@@ -8,6 +8,7 @@ test("a standalone word is replaced wherever it appears in a sentence", () => {
   assert.equal(replaceWord("pi"), "Pi");
   assert.equal(replaceWord("pi pi pi"), "Pi Pi Pi");
   assert.equal(replaceWord("(pi)"), "(Pi)");
+  assert.equal(replaceWord("About pi: a harness. pi:"), "About Pi: a harness. Pi:");
 });
 
 test("paths, package names and identifiers are left exactly as they are", () => {
@@ -20,6 +21,7 @@ test("paths, package names and identifiers are left exactly as they are", () => 
     "spi",
     "epic",
     "pi_agent",
+    "pi:pi-roam",
   ]) {
     assert.equal(replaceWord(text), text, text);
   }

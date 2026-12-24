@@ -7,7 +7,7 @@
 //   - ONLY a standalone word is replaced. Paths and package names such as
 //     /home/.../.pi/ and @earendil-works/pi-coding-agent stay intact, because
 //     the agent reads files at those paths and a rewritten path is a broken
-//     path;
+//     path. So does a name with a colon in it, such as the docs' pi:pi-roam;
 //   - the text is REPAIRED, never regenerated: the preamble, the sections and
 //     everything a later extension added are kept byte for byte apart from the
 //     word itself.
@@ -23,7 +23,7 @@ export const TO = "Pi";
 export function replaceWord(text, word = FROM, replacement = TO) {
   if (typeof text !== "string" || text === "") return text;
   const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return text.replace(new RegExp("(?<![\\w./@-])" + escaped + "(?![\\w/-]|\\.[\\w/])", "g"), () => replacement);
+  return text.replace(new RegExp("(?<![\\w./@-])" + escaped + "(?![\\w/-]|\\.[\\w/]|:[\\w@/])", "g"), () => replacement);
 }
 
 /** A system message's content is a string or content parts; repair both. */
