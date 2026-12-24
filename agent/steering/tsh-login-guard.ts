@@ -42,6 +42,23 @@
  * live in. That is the trade the owner accepted: he wants the tap, not the
  * workflow.
  *
+ * THE CONTROL PLANE IS NOT AN EXECUTION ENVIRONMENT (owner ruling
+ * 2026-12-23T16:37Z: "no it's a no, when we run on piercloud it will be a
+ * request you give to me to connect to another machine as execution env,
+ * teleport backed"). An agent has no login on pc-control or pc-admin, not even
+ * to read: the connection to another machine is the owner's to grant, as a
+ * request, when someone has to run something there. The rail below refuses the
+ * ACT — an ssh, tsh ssh, scp, tsh scp or rsync whose destination is one of
+ * those two hosts, any user, interactive or carrying a command — through the
+ * wrappers this engine descends (timeout, env, sudo, bash -c). What it does NOT
+ * touch is a tool's own transport: the console deploy (tools/deploy-dev.sh)
+ * and the converge tools ride one tsh ssh per run by design, and the agent
+ * types their PATH, never the ssh. Measured 2026-12-24: three lanes were on the
+ * control guest inside eight hours and the last one arrived there from a vault
+ * guide — it copied the command block and read the ban sentence above it
+ * afterwards (roll-0242-b, 08:36Z). A sentence in a guide does not hold; this
+ * does.
+ *
  * The allow is deliberately one shape and nothing near it: the headless flag
  * itself (never a plain login), the admin proxy pinned, the owner's break-glass
  * user pinned, and --browser=none so the URL comes back to the feed instead of
@@ -68,6 +85,7 @@ declare global {
 	interface PiSteeringPredicates {
 		tshLoginNotDeliberate: PredicateShape<boolean>;
 		tshHeadlessLoginNotPinned: PredicateShape<boolean>;
+		controlPlaneLoginAttempted: PredicateShape<boolean>;
 	}
 }
 
@@ -261,6 +279,8 @@ export const tshLoginGuardPlugin = {
 			!optedIn(ctx) &&
 			namesHeadless(ctx) &&
 			headlessDefect(ctx) !== null,
+		controlPlaneLoginAttempted: (args: unknown, ctx: BashCtx) =>
+			args === true && logsIntoControlPlane(ctx),
 	},
 };
 
@@ -285,6 +305,224 @@ const headlessReason = (ctx: BashCtx): string =>
 	" --browser=none — the URL comes back to the caller, the owner taps his passkey on it, and Teleport issues a ONE-MINUTE mfa-verified certificate (so run the one command you need immediately, in the same turn). " +
 	"Nothing on this machine authenticates: if you need a first login, that is `pc-agent-tsh-login <alias>` or the owner.";
 
+// ---------------------------------------------------------------------------
+// NO AGENT LOGIN ON THE CONTROL PLANE (owner ruling 2026-12-23T16:37Z)
+// ---------------------------------------------------------------------------
+
+/**
+ * The hosts no agent logs into, any user: the control plane's guest and its
+ * admin guest. Matched on the DESTINATION of a login, never on a substring —
+ * `pc-control-dev` is a checkout, `/var/lib/pc-control` is a directory, and
+ * neither is a place an agent's session lands.
+ */
+const NO_LOGIN_HOSTS = [/^pc-control(?:\.|$)/, /^pc-admin(?:\.|$)/];
+
+/** The binaries whose first operand is a machine to land on. */
+const LOGIN_BINARIES = new Set(["ssh", "scp", "rsync"]);
+
+/** ssh short flags that consume the word after them (`-p 22`; `-p22` does not). */
+const SSH_VALUE_FLAGS = new Set([
+	"-B",
+	"-b",
+	"-c",
+	"-D",
+	"-E",
+	"-e",
+	"-F",
+	"-I",
+	"-i",
+	"-J",
+	"-L",
+	"-l",
+	"-m",
+	"-O",
+	"-o",
+	"-p",
+	"-Q",
+	"-R",
+	"-S",
+	"-W",
+	"-w",
+]);
+
+/**
+ * Words that RUN the word after them. The walker resolves the common wrappers
+ * into their own ref (`timeout 30 tsh ssh …` reads as the tsh ref), and this
+ * list is the second half of the same statement: a word in front of `ssh` that
+ * is NOT here — grep, echo, cat, printf, git — is a command that reads or
+ * prints the text of a login, not one that runs it, so `grep 'ssh
+ * deploy@pc-control' docs/` stays allowed.
+ */
+const EXECUTOR_WORDS = new Set([
+	"bash",
+	"chrt",
+	"command",
+	"dash",
+	"doas",
+	"env",
+	"exec",
+	"gtimeout",
+	"ionice",
+	"ksh",
+	"nice",
+	"nohup",
+	"pkexec",
+	"rsync",
+	"runuser",
+	"scp",
+	"script",
+	"setsid",
+	"sh",
+	"ssh",
+	"sshpass",
+	"stdbuf",
+	"strace",
+	"su",
+	"sudo",
+	"systemd-run",
+	"taskset",
+	"timeout",
+	"tsh",
+	"watch",
+	"xargs",
+	"zsh",
+]);
+
+/** The path-stripped word, as the walk registry spells a binary. */
+function binOf(word: string): string {
+	return word.split("/").pop() ?? word;
+}
+
+/**
+ * Does this option word consume the next one? `--flag=v` never does, an
+ * attached short flag (`-p22`, `-oX=1`) never does, a bare one does when it is
+ * a flag that takes a value.
+ */
+function consumesNext(word: string, valueFlags: ReadonlySet<string>): boolean {
+	if (!word.startsWith("-")) return false;
+	if (word.startsWith("--")) return !word.includes("=");
+	if (word.length > 2) return false;
+	return valueFlags.has(word);
+}
+
+/** The first word after `from` that is neither a flag nor a flag's value. */
+function firstOperand(
+	toks: string[],
+	from: number,
+	valueFlags: ReadonlySet<string>,
+): { index: number; word: string } | null {
+	for (let i = from; i < toks.length; i += 1) {
+		const word = toks[i] ?? "";
+		if (word.startsWith("-")) {
+			if (consumesNext(word, valueFlags)) i += 1;
+			continue;
+		}
+		return { index: i, word };
+	}
+	return null;
+}
+
+/**
+ * Is the login word a thing an agent RUNS, rather than text it reads? Every word
+ * before it must be an executor, that executor's own option, a duration
+ * (`timeout 30`), or an environment assignment (`PC_X=1 ssh …`).
+ */
+function reachedByExecutor(toks: string[], upto: number): boolean {
+	if (upto === 0) return true;
+	for (let i = 0; i < upto; i += 1) {
+		const word = toks[i] ?? "";
+		if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) continue;
+		if (/^\d+[smhd]?$/.test(word)) continue;
+		if (word.startsWith("-")) continue;
+		if (!EXECUTOR_WORDS.has(binOf(word))) return false;
+	}
+	return true;
+}
+
+/** `deploy@pc-control:/srv/x` → `pc-control`; null when the word is no host. */
+function hostOf(word: string): string | null {
+	const at = word.lastIndexOf("@");
+	let rest = at >= 0 ? word.slice(at + 1) : word;
+	const colon = rest.indexOf(":");
+	if (colon >= 0) rest = rest.slice(0, colon);
+	rest = rest.toLowerCase();
+	if (rest === "" || rest.includes("/")) return null;
+	return rest;
+}
+
+/** Is this host word one no agent logs into? */
+function isNoLoginHost(word: string): boolean {
+	const host = hostOf(word);
+	return host !== null && NO_LOGIN_HOSTS.some((re) => re.test(host ?? ""));
+}
+
+/** The tsh flags this file already knows, plus ssh's own once the subcommand is ssh. */
+const TSH_SSH_VALUE_FLAGS: ReadonlySet<string> = new Set([...TSH_VALUE_FLAGS, ...SSH_VALUE_FLAGS]);
+
+/**
+ * The host this ref lands an agent's session on, or null. `ssh`/`scp`/`rsync`
+ * take the machine as their first operand; `tsh ssh` takes it after the
+ * subcommand, and `tsh scp` puts it in the remote spec. A tsh subcommand that is
+ * not ssh/scp (`ls`, `status`, `apps`) reads the cluster and stays allowed.
+ */
+function loginTarget(toks: string[]): string | null {
+	for (let i = 0; i < toks.length; i += 1) {
+		const bin = binOf(toks[i] ?? "");
+		if (bin === "tsh") {
+			if (!reachedByExecutor(toks, i)) return null;
+			const sub = firstOperand(toks, i + 1, TSH_VALUE_FLAGS);
+			if (sub === null) return null;
+			const verb = binOf(sub.word);
+			if (verb !== "ssh" && verb !== "scp") return null;
+			if (verb === "ssh") {
+				const dest = firstOperand(toks, sub.index + 1, TSH_SSH_VALUE_FLAGS);
+				if (dest !== null && isNoLoginHost(dest.word)) return dest.word;
+				continue;
+			}
+			for (let j = sub.index + 1; j < toks.length; j += 1) {
+				if (isNoLoginHost(toks[j] ?? "")) return toks[j] ?? "";
+			}
+			continue;
+		}
+		if (!LOGIN_BINARIES.has(bin)) continue;
+		if (!reachedByExecutor(toks, i)) return null;
+		if (bin === "ssh") {
+			const dest = firstOperand(toks, i + 1, SSH_VALUE_FLAGS);
+			if (dest !== null && isNoLoginHost(dest.word)) return dest.word;
+			continue;
+		}
+		// scp and rsync name the machine in one of their operands, with a
+		// remote spec: a local directory that happens to be called pc-control
+		// carries a slash, and hostOf refuses every path.
+		for (let j = i + 1; j < toks.length; j += 1) {
+			const word = toks[j] ?? "";
+			if (word.startsWith("-")) {
+				if (consumesNext(word, SSH_VALUE_FLAGS)) j += 1;
+				continue;
+			}
+			if (isNoLoginHost(word)) return word;
+		}
+	}
+	return null;
+}
+
+/** Does this ref log in to the control plane? */
+function logsIntoControlPlane(ctx: BashCtx): boolean {
+	if (ctx?.input?.tool !== "bash") return false;
+	return loginTarget(refWords(ctx)) !== null;
+}
+
+/**
+ * The refusal. It has to survive being read by a lane that is holding a command
+ * it found in a guide, so it says what the ruling is, what to use instead, and
+ * what still runs.
+ */
+const controlPlaneReason =
+	"Pier ruled on 2026-12-23 that agents have no login on pc-control or pc-admin — not even to read. A connection to another machine is his to grant as a request (Teleport-backed), not something an agent takes for itself. " +
+	"What to use instead: the console's own pages and the answers they publish (the version it serves, its health, the releases and their rows), the alerts those pages feed, or a question to main — main can ask for the connection. " +
+	"Still allowed: a tool that holds the transport itself — ~/personal/github/pc-control-dev/tools/deploy-dev.sh (the console deploy) and the converge tools ride one tsh ssh per run by design. Type the tool's path, not the ssh. " +
+	"Behind timeout, env, sudo or bash -c it is the same act, and is refused the same way; a grep, a cat or a git log that merely PRINTS one of these commands is not a login and stays allowed.";
+
 export const tshLoginRules = [
 	{
 		name: "no-agent-tsh-login",
@@ -306,5 +544,15 @@ export const tshLoginRules = [
 		command: { any: true } as const,
 		when: { tshHeadlessLoginNotPinned: true },
 		reason: headlessReason,
+	},
+	{
+		name: "no-agent-login-control-plane",
+		tool: "bash" as const,
+		// The match-all arm again, for the reason in the header: the predicate
+		// decides, so ssh behind a wrapper (timeout, env, sudo, bash -c) and a
+		// path spelling this file never listed are read the same way.
+		command: { any: true } as const,
+		when: { controlPlaneLoginAttempted: true },
+		reason: controlPlaneReason,
 	},
 ];
