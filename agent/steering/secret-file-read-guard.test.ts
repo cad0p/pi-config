@@ -8,11 +8,15 @@
 // steering verdict.
 //
 // The headline case is the incident shape (a live npm token from
-// cat ~/.npmrc). The read-tool half of the brief is NOT gateable
-// with pi-steering 0.2.0 (rules are bash/write/edit only) and is
-// pinned as a KNOWN GAP at the end.
+// cat ~/.npmrc). The read-tool half of the brief is not gateable with
+// pi-steering 0.2.0 (rules are bash/write/edit only), so it is an EXTENSION and
+// its own file here: ./secret-read-guard.test.ts. It is deliberately NOT one of
+// the files this tsconfig project typechecks — it imports agent/extensions/**
+// for pi's ExtensionAPI types, and those resolve from agent/steering but not
+// from agent/extensions (measured on CI: TS2307 in secret-read-guard.ts).
+// uv-tree-guard.test.ts, the other extension-driving test in this folder, is
+// kept out of the include list for the same reason.
 
-import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -334,44 +338,51 @@ describe("secret-file-read-guard", () => {
 	it("allows a python one-liner that names nothing secret", async () => {
 		await expectAllows(harness, { command: "python3 -c 'print(1)'" });
 	});
+
+	// ---- the agent dir is not one of the secret-only directories ----
+	//
+	// ~/.pi/agent holds auth.json and mcp-auth.json at its top level, but it is
+	// also where every lane reads its own work: its session transcripts, the
+	// subagent briefs, the packages pi installed. A glob there is refused only
+	// when it could name one of the two sign-in files (NARROWING, 2026-12-24:
+	// the first version refused every glob under the directory, which took the
+	// daily reads with it).
+
+	it("allows grep in the sessions folder by glob (read all day)", async () => {
+		await expectAllows(harness, { command: "grep -n assistant ~/.pi/agent/sessions/*.jsonl" });
+	});
+	it("allows grep -c in the sessions folder", async () => {
+		await expectAllows(harness, { command: "grep -c toolCall ~/.pi/agent/sessions/*.jsonl" });
+	});
+	it("allows cat of a session transcript by glob", async () => {
+		await expectAllows(harness, { command: "cat ~/.pi/agent/sessions/*.jsonl" });
+	});
+	it("allows head of a subagent brief by glob", async () => {
+		await expectAllows(harness, { command: "head -20 ~/.pi/agent/agents/*.md" });
+	});
+	it("allows a glob over the installed packages", async () => {
+		await expectAllows(harness, { command: "cat ~/.pi/agent/npm/**" });
+	});
+	it("allows a recursive glob that needs a segment (cannot reach the top level)", async () => {
+		await expectAllows(harness, { command: "cat ~/.pi/agent/**/*.jsonl" });
+	});
+	it("allows ls of the sessions folder", async () => {
+		await expectAllows(harness, { command: "ls -la ~/.pi/agent/sessions" });
+	});
+	it("allows ls of the agent dir itself", async () => {
+		await expectAllows(harness, { command: "ls ~/.pi/agent" });
+	});
+	it("allows cat of a package manifest under the agent dir", async () => {
+		await expectAllows(harness, { command: "cat ~/.pi/agent/npm/package.json" });
+	});
+	it("still blocks the globstar at the top level (~/.pi/agent/**)", async () => {
+		await expectBlocks(harness, { command: "cat ~/.pi/agent/**" }, { rule: RULE });
+	});
+	it("still blocks auth.json inside a subdirectory glob", async () => {
+		await expectBlocks(harness, { command: "cat ~/.pi/agent/sessions/*/auth.json" }, { rule: RULE });
+	});
+	it("still blocks an mcp-auth.json glob", async () => {
+		await expectBlocks(harness, { command: "cat ~/.pi/agent/mcp-auth*" }, { rule: RULE });
+	});
 });
 
-// The read tool half is an EXTENSION (rules cannot see it): judged here by
-// calling the handler the extension registers, the same way
-// uv-tree-guard.test.ts drives its extension.
-describe("secret-read-guard extension", () => {
-	let handler: ((event: unknown) => Promise<unknown>) | undefined;
-	before(async () => {
-		const mod = await import("../extensions/secret-read-guard.ts");
-		mod.default({
-			on: (name: string, fn: (event: unknown) => Promise<unknown>) => {
-				if (name === "tool_call") handler = fn;
-			},
-		} as never);
-	});
-	const verdict = async (path: string) => {
-		const v = (await handler?.({ toolName: "read", input: { path } })) as
-			| { block?: boolean }
-			| undefined;
-		return v?.block === true ? "block" : "allow";
-	};
-	for (const path of [
-		"" + homedir() + "/.pi/agent/auth.json",
-		"" + homedir() + "/.pi/agent/mcp-auth.json",
-		"~/.pi/agent/auth.json",
-		"/srv/cfg/auth.json",
-		"" + FIX + "/.npmrc",
-	]) {
-		it("blocks read of " + path, async () => {
-			assert.equal(await verdict(path), "block", path);
-		});
-	}
-	for (const path of [
-		"" + homedir() + "/.pi/agent/settings.json",
-		"" + FIX + "/notes.txt",
-	]) {
-		it("allows read of " + path, async () => {
-			assert.equal(await verdict(path), "allow", path);
-		});
-	}
-});

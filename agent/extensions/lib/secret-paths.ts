@@ -83,18 +83,55 @@ export const SECRET_NAMES_ONLY =
 	/(?:^|[._-])(?:manifest|example|samples?|template|tpl|dist|schema|fixture)s?(?:[._-]|$)/i;
 
 /**
- * Directories that HOLD secret files. A glob inside one is refused even when
- * the glob's own tail says nothing: `~/.pi/agent/*.json` is the incident, and
- * `~/.pi/agent/*` is the same read spelled shorter.
+ * Directories that hold nothing BUT secret files. A glob inside one is refused
+ * even when the glob's own tail says nothing: `~/.config/gh/hosts.yml` is one
+ * file per account, so `~/.config/gh/*` is a print of it spelled shorter.
+ *
+ * `.pi/agent` was here and was WRONG here (2026-12-24). pi writes the agent's
+ * sign-in files at its top level, but the same directory is where every lane
+ * reads its own work all day — `sessions/*.jsonl`, `agents/*.md`, `npm/**`, and
+ * an `ls` or a `grep` of those folders. A directory-wide refusal took all of
+ * that with it, and a guard that refuses the daily reads is a guard that gets
+ * routed around. What is judged there now is narrow and lives in
+ * `agentDirGlobReachesSignIn`: could this glob print one of the two files.
  */
 export const SECRET_DIRS = [
-	".pi/agent",
 	".docker",
 	".aws",
 	".config/gh",
 	".config/rclone",
 	".config/restic",
 ] as const;
+
+/**
+ * pi's own agent dir, judged apart from SECRET_DIRS above.
+ *
+ * `auth.json` and `mcp-auth.json` sit at its top level, beside sessions,
+ * subagent briefs and installed packages. So the question is not "is this glob
+ * under the dir" but "could it name one of the two": the path relative to the
+ * agent dir, matched as a glob, against those two names.
+ *   refused: `~/.pi/agent/*.json` (the incident), `~/.pi/agent/*`,
+ *            `~/.pi/agent/**`, `~/.pi/agent/auth*`;
+ *   allowed: `~/.pi/agent/sessions/*.jsonl`, `~/.pi/agent/agents/*.md`,
+ *            `~/.pi/agent/npm/**` — a subdirectory glob cannot reach a file at
+ *            the top level, and `**` is matched with shell globstar spelling
+ *            (see globToRegExp), so `**` then `/*.jsonl` needs a segment too.
+ */
+export const PI_AGENT_DIR = ".pi/agent";
+
+/** Everything after `~/.pi/agent/`, for a path already through cleanPath. */
+const PI_AGENT_REST = /(?:^|\/)\.pi\/agent\/(.*)$/;
+
+/** The two files under the agent dir that a glob must not be able to name. */
+const PI_SIGNIN_BASENAMES = ["auth.json", "mcp-auth.json"] as const;
+
+/** Could this cleaned glob reach auth.json or mcp-auth.json? */
+function agentDirGlobReachesSignIn(p: string): boolean {
+	const rest = PI_AGENT_REST.exec(p)?.[1] ?? "";
+	if (rest === "" || !isGlob(rest)) return false;
+	const re = globToRegExp(rest);
+	return PI_SIGNIN_BASENAMES.some((name) => re.test(name));
+}
 
 /** Expand the home spellings the walker may leave unresolved. */
 export function expandHome(p: string, home: string = HOME): string {
@@ -120,13 +157,24 @@ export function isGlob(p: string): boolean {
 
 /**
  * A shell glob as a regular expression: `*` is any run inside one path
- * segment, `?` one character, `[abc]` a class (kept as written), and every
- * other character is literal.
+ * segment, `**` spans segments the way shell globstar does (a `**` followed
+ * by "/" is no directory or several), `?` one character, `[abc]` a class (kept
+ * as written), and every other character is literal.
  */
 export function globToRegExp(glob: string): RegExp {
 	let out = "^";
 	for (let i = 0; i < glob.length; i += 1) {
 		const ch = glob[i] ?? "";
+		if (glob.startsWith("**/", i)) {
+			out += "(?:[^/]+/)*";
+			i += 2;
+			continue;
+		}
+		if (glob.startsWith("**", i)) {
+			out += ".*";
+			i += 1;
+			continue;
+		}
 		if (ch === "*") {
 			out += "[^/]*";
 			continue;
@@ -195,6 +243,7 @@ export function globCouldMatchSecret(pattern: string, home: string = HOME): bool
 	if (p === "") return false;
 	if (!isGlob(p)) return isSecretPath(p, home);
 	if (SECRET_DIRS.some((dir) => p.includes("/" + dir + "/"))) return true;
+	if (agentDirGlobReachesSignIn(p)) return true;
 	const base = p.slice(p.lastIndexOf("/") + 1);
 	const re = globToRegExp(base);
 	const names = SECRET_GLOB_PROBES.some((probe) => re.test(probe));

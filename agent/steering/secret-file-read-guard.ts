@@ -439,7 +439,7 @@ export const secretFileReadGuardPlugin = {
 		diff: {},
 		cmp: {},
 		grep: {},
-rg: {},
+		rg: {},
 		// The three interpreters no other plugin declares (the engine refuses a
 		// rule on an undeclared basename, #150); python/node/perl/bun come from
 		// another plugin's table already.
