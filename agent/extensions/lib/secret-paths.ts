@@ -1,0 +1,313 @@
+// SPDX-License-Identifier: MIT
+/**
+ * secret-paths — what counts as a secret file, and which path word names one.
+ *
+ * WHY THIS IS A SEPARATE, PURE MODULE. Two surfaces must agree on the same
+ * list: the bash rule that refuses a PRINT of a secret file
+ * (../steering/secret-file-read-guard.ts) and the extension that refuses the
+ * READ tool on one (./secret-read-guard.ts). pi-steering rules cannot see the
+ * read tool at all (rules are bash/write/edit), so the read half can only be
+ * an extension, and an extension may not import from agent/steering (the
+ * release delivers agent/extensions/** only — agent/checks/delivered-extensions
+ * holds that line). A copy that drifts is a guard that stops guarding, so the
+ * list lives here, imports nothing but node builtins, and both surfaces read it.
+ *
+ * Incident this file grew a new member for (2026-12-24): a helper ran
+ * `cat /home/pier/.pi/agent/*.json | head`, and pi's OWN sign-in file
+ * (~/.pi/agent/auth.json — provider tokens) came out in the transcript. The
+ * glob carried it past every path in the list, and neither the list nor any
+ * consumer would have stopped a plain `cat` of it either. Bearer credentials
+ * are the class a guard must never be one edit behind on.
+ *
+ * Three shapes are judged here:
+ *   - a plain path (isSecretPath), the original contract;
+ *   - a GLOB that could name one (globCouldMatchSecret) — the incident shape;
+ *   - a program text that mentions one (mentionsSecretPath), for
+ *     `python -c 'print(open(".../auth.json").read())'` and its cousins,
+ *     where the path is inside a quoted program and never an operand.
+ */
+import { homedir } from "node:os";
+
+/** process.env.HOME, else the OS user's home — read once, like ./local-helpers.ts. */
+export const HOME: string = (() => {
+	const fromEnv = process.env.HOME;
+	return fromEnv !== undefined && fromEnv !== "" ? fromEnv : homedir();
+})();
+
+/** Fixed relative path suffixes that are always secret material. */
+export const SECRET_SUFFIXES = [
+	".npmrc",
+	".netrc",
+	".pypirc",
+	".git-credentials",
+	".docker/config.json",
+	".config/gh/hosts.yml",
+	".aws/credentials",
+	".config/rclone/rclone.conf",
+	".config/restic/password",
+	"restic/password",
+	// pi's own sign-in files (2026-12-24). Suffix form so an absolute path, a
+	// ~ path and a relative one all count; the basename form below is what
+	// catches a relocated agent dir (PI_CODING_AGENT_DIR).
+	".pi/agent/auth.json",
+	".pi/agent/mcp-auth.json",
+] as const;
+
+/**
+ * Basenames that are secret WHEREVER they sit: pi's sign-in files. A moved
+ * agent dir (PI_CODING_AGENT_DIR, a slice's release copy) puts auth.json
+ * somewhere else, and the name is specific enough to mean one thing. The trade
+ * is the class's usual one: a false refusal costs a retry, a printed bearer
+ * token costs a rotation.
+ */
+export const SECRET_BASENAMES = ["auth.json", "mcp-auth.json"] as const;
+
+/**
+ * #93: a base name with a `secret`/`secrets` component — the incident was
+ * .local/mail-secrets.yml, read with a line-range `sed` to learn which
+ * mailboxes it carried. The name said "secrets" and the class had no member
+ * for it, so nothing refused the read.
+ */
+export const SECRET_NAME = /(?:^|[._-])secrets?(?:$|[._-])/i;
+
+/** Extensions a secrets file realistically uses. */
+export const SECRET_DATA_EXT = /\.(?:ya?ml|json|toml|ini|conf|cfg|txt)$/i;
+
+/**
+ * A name that is NOT the secret itself: a manifest OF secret names
+ * (ansible/secrets.manifest.json, "No value ever appears here"), a checked-in
+ * sample/template, or a schema. Exempt, because these are the keys-only
+ * artifacts an agent should be able to read freely.
+ */
+export const SECRET_NAMES_ONLY =
+	/(?:^|[._-])(?:manifest|example|samples?|template|tpl|dist|schema|fixture)s?(?:[._-]|$)/i;
+
+/**
+ * Directories that hold nothing BUT secret files. A glob inside one is refused
+ * even when the glob's own tail says nothing: `~/.config/gh/hosts.yml` is one
+ * file per account, so `~/.config/gh/*` is a print of it spelled shorter.
+ *
+ * `.pi/agent` was here and was WRONG here (2026-12-24). pi writes the agent's
+ * sign-in files at its top level, but the same directory is where every lane
+ * reads its own work all day — `sessions/*.jsonl`, `agents/*.md`, `npm/**`, and
+ * an `ls` or a `grep` of those folders. A directory-wide refusal took all of
+ * that with it, and a guard that refuses the daily reads is a guard that gets
+ * routed around. What is judged there now is narrow and lives in
+ * `agentDirGlobReachesSignIn`: could this glob print one of the two files.
+ */
+export const SECRET_DIRS = [
+	".docker",
+	".aws",
+	".config/gh",
+	".config/rclone",
+	".config/restic",
+] as const;
+
+/**
+ * pi's own agent dir, judged apart from SECRET_DIRS above.
+ *
+ * `auth.json` and `mcp-auth.json` sit at its top level, beside sessions,
+ * subagent briefs and installed packages. So the question is not "is this glob
+ * under the dir" but "could it name one of the two": the path relative to the
+ * agent dir, matched as a glob, against those two names.
+ *   refused: `~/.pi/agent/*.json` (the incident), `~/.pi/agent/*`,
+ *            `~/.pi/agent/**`, `~/.pi/agent/auth*`;
+ *   allowed: `~/.pi/agent/sessions/*.jsonl`, `~/.pi/agent/agents/*.md`,
+ *            `~/.pi/agent/npm/**` — a subdirectory glob cannot reach a file at
+ *            the top level, and `**` is matched with shell globstar spelling
+ *            (see globToRegExp), so `**` then `/*.jsonl` needs a segment too.
+ */
+export const PI_AGENT_DIR = ".pi/agent";
+
+/** Everything after `~/.pi/agent/`, for a path already through cleanPath. */
+const PI_AGENT_REST = /(?:^|\/)\.pi\/agent\/(.*)$/;
+
+/** The two files under the agent dir that a glob must not be able to name. */
+const PI_SIGNIN_BASENAMES = ["auth.json", "mcp-auth.json"] as const;
+
+/** Could this cleaned glob reach auth.json or mcp-auth.json? */
+function agentDirGlobReachesSignIn(p: string): boolean {
+	const rest = PI_AGENT_REST.exec(p)?.[1] ?? "";
+	if (rest === "" || !isGlob(rest)) return false;
+	const re = globToRegExp(rest);
+	return PI_SIGNIN_BASENAMES.some((name) => re.test(name));
+}
+
+/** Expand the home spellings the walker may leave unresolved. */
+export function expandHome(p: string, home: string = HOME): string {
+	return p
+		.replace(/^~(?=$|\/)/, home)
+		.replace(/^\${HOME}(?=$|\/)/, home)
+		.replace(/^\$HOME(?=$|\/)/, home);
+}
+
+/** Normalise one path word: unquote, expand ~, collapse slashes, drop a trailing /. */
+export function cleanPath(candidate: string, home: string = HOME): string {
+	const raw = candidate.trim();
+	if (raw === "" || raw.startsWith("-")) return "";
+	let p = raw.replace(/^["']|["']$/g, "");
+	p = expandHome(p, home).replace(/\/{2,}/g, "/").replace(/\/$/, "");
+	return p;
+}
+
+/** A word carrying glob metacharacters — a pattern, not a file. */
+export function isGlob(p: string): boolean {
+	return /[*?[]/.test(p);
+}
+
+/**
+ * A shell glob as a regular expression: `*` is any run inside one path
+ * segment, `**` spans segments the way shell globstar does (a `**` followed
+ * by "/" is no directory or several), `?` one character, `[abc]` a class (kept
+ * as written), and every other character is literal.
+ */
+export function globToRegExp(glob: string): RegExp {
+	let out = "^";
+	for (let i = 0; i < glob.length; i += 1) {
+		const ch = glob[i] ?? "";
+		if (glob.startsWith("**/", i)) {
+			out += "(?:[^/]+/)*";
+			i += 2;
+			continue;
+		}
+		if (glob.startsWith("**", i)) {
+			out += ".*";
+			i += 1;
+			continue;
+		}
+		if (ch === "*") {
+			out += "[^/]*";
+			continue;
+		}
+		if (ch === "?") {
+			out += "[^/]";
+			continue;
+		}
+		if (ch === "[") {
+			const close = glob.indexOf("]", i + 1);
+			if (close === -1) {
+				out += "\\[";
+				continue;
+			}
+			out += glob.slice(i, close + 1);
+			i = close;
+			continue;
+		}
+		out += ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	}
+	return new RegExp(out + "$");
+}
+
+/** Names a glob must be judged against: what it must not be allowed to name. */
+const SECRET_GLOB_PROBES = [
+	"auth.json",
+	"mcp-auth.json",
+	".npmrc",
+	".netrc",
+	".pypirc",
+	".git-credentials",
+	".env",
+	".env.local",
+	"id_rsa",
+	"app.pem",
+	"server.key",
+	"mail-secrets.yml",
+	".secrets.json",
+] as const;
+
+/**
+ * Names a harmless glob DOES match: the counter-test that keeps `*.json` (a
+ * folder listing, a report) out of the refusal. A glob is refused only when it
+ * can name a secret AND cannot name any of these.
+ */
+const BENIGN_GLOB_PROBES = [
+	"notes.json",
+	"README.md",
+	"app.ts",
+	"settings.json",
+	"docker-compose.yml",
+	"data.txt",
+] as const;
+
+/**
+ * Could this GLOB name a known secret file?
+ *
+ * Two ways, both refusal-shaped:
+ *   - it names a secret basename and not a harmless one (`~/.pi/agent/auth*`,
+ *     `*mcp-auth.json`, `*.env`, `~/.ssh/id_*`);
+ *   - it sits inside a directory that holds secrets (`~/.pi/agent/*.json`),
+ *     where what the glob picks up is not knowable from the pattern alone.
+ */
+export function globCouldMatchSecret(pattern: string, home: string = HOME): boolean {
+	const p = cleanPath(pattern, home);
+	if (p === "") return false;
+	if (!isGlob(p)) return isSecretPath(p, home);
+	if (SECRET_DIRS.some((dir) => p.includes("/" + dir + "/"))) return true;
+	if (agentDirGlobReachesSignIn(p)) return true;
+	const base = p.slice(p.lastIndexOf("/") + 1);
+	const re = globToRegExp(base);
+	const names = SECRET_GLOB_PROBES.some((probe) => re.test(probe));
+	const benign = BENIGN_GLOB_PROBES.some((probe) => re.test(probe));
+	return names && !benign;
+}
+
+/** Is this operand one of the known secret files (glob-aware)? */
+export function isSecretPath(candidate: string, home: string = HOME): boolean {
+	const raw = candidate.trim();
+	if (raw === "" || raw.startsWith("-")) return false;
+	if (isGlob(raw)) return globCouldMatchSecret(raw, home);
+	const p = cleanPath(raw, home);
+	if (p === "") return false;
+	const base = p.slice(p.lastIndexOf("/") + 1);
+	if (SECRET_SUFFIXES.some((s) => p === s || p.endsWith("/" + s))) {
+		return true;
+	}
+	if ((SECRET_BASENAMES as readonly string[]).includes(base)) return true;
+	// ~/.ssh/id_* private keys; *.pub is the public half and is allowed.
+	if (/\.ssh\/id_[^/]*$/.test(p) && !/\.pub$/.test(p)) return true;
+	if (base === ".env" || base.startsWith(".env.") || base.endsWith(".env")) {
+		return true;
+	}
+	if (SECRET_DATA_EXT.test(base) && SECRET_NAME.test(base)) {
+		return !SECRET_NAMES_ONLY.test(base);
+	}
+	return base.endsWith(".pem") || base.endsWith(".key");
+}
+
+/**
+ * Does a PROGRAM TEXT mention a secret path? The interpreter shape:
+ * `python3 -c 'import json;print(open("/home/pier/.pi/agent/auth.json").read())'`
+ * carries its path inside a quoted program, never as an operand, so the
+ * operand scan above cannot see it. Deliberately narrow: the known suffixes,
+ * the known basenames and the name classes, as substrings.
+ */
+export function mentionsSecretPath(text: string, home: string = HOME): boolean {
+	const t = text.replace(/\\(.)/g, "$1");
+	for (const suffix of SECRET_SUFFIXES) {
+		if (t.includes(suffix)) return true;
+	}
+	for (const name of SECRET_BASENAMES) {
+		if (new RegExp("(?:^|[^\\w.-])" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).test(t)) {
+			return true;
+		}
+	}
+	if (/(?:^|[^\w.-])\.env(?:\.[\w.-]+)?(?:$|[^\w.-])/.test(t)) return true;
+	if (/\.(?:pem|key)\b/.test(t) || /(?:^|[^\w.-])id_[a-z0-9]+(?:$|[^\w.-])/.test(t)) return true;
+	if (SECRET_NAME.test(t) && SECRET_DATA_EXT.test(t)) return !SECRET_NAMES_ONLY.test(t);
+	return false;
+}
+
+/** The path a `read` tool call names, when it names one. */
+export function readToolPath(input: unknown): string | null {
+	if (input === null || typeof input !== "object") return null;
+	const path = (input as { path?: unknown }).path;
+	if (typeof path !== "string") return null;
+	return path.trim() === "" ? null : path;
+}
+
+/** Would a `read` tool call print a secret file? */
+export function readReachesSecretFile(input: unknown, home: string = HOME): boolean {
+	const path = readToolPath(input);
+	if (path === null) return false;
+	return isSecretPath(path, home) || globCouldMatchSecret(path, home);
+}

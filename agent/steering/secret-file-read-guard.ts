@@ -11,6 +11,11 @@
  * Known secret files (matched by path shape; absolute, `~`/$HOME and
  * relative forms all count):
  *   ~/.npmrc ~/.netrc ~/.pypirc ~/.git-credentials
+ *   ~/.pi/agent/auth.json ~/.pi/agent/mcp-auth.json  — pi's OWN sign-in
+ *   files (provider tokens), added 2026-12-24: a helper's
+ *   `cat ~/.pi/agent/*.json | head` printed them. The BASENAME counts
+ *   anywhere (a relocated agent dir), and a GLOB that could name one is
+ *   the same read spelled shorter (`~/.pi/agent/*.json`).
  *   ~/.docker/config.json ~/.config/gh/hosts.yml ~/.aws/credentials
  *   ~/.config/rclone/rclone.conf ~/.config/restic/password
  *   restic password files (`.config/restic/password`, `restic/password`)
@@ -27,6 +32,10 @@
  *   map of secret NAMES ("No value ever appears here") and is read all day.
  *
  * Refused: a printing consumer whose operand is one of those files —
+ *   (or a GLOB that could name one — see globCouldMatchSecret in
+ *   ../extensions/lib/secret-paths.ts, which the READ tool's guard shares);
+ *   and an interpreter (python/python3/node/nodejs/deno/bun/perl/ruby)
+ *   whose quoted PROGRAM mentions one (`python3 -c 'print(open("...").read())'`).
  *   cat tac less more most bat batcat nl head tail strings xxd od
  *   hexdump base64 jq yq diff;
  *   cp when a destination is a terminal/stdout target (/dev/stdout,
@@ -57,14 +66,16 @@
  * retry; a missed print costs a rotation.
  *
  * Known gaps (pinned in the test file):
- *   - the READ tool: pi-steering 0.2.0 gates only bash / write / edit
- *     (Rule.tool union; evaluator has no read branch), so `read` on a
- *     secret path cannot be refused from a steering config. The bash
- *     surface above is the enforceable half.
+ *   - the READ tool is guarded by an EXTENSION, not by this config:
+ *     pi-steering 0.2.0 gates only bash / write / edit (Rule.tool union),
+ *     so ../extensions/secret-read-guard.ts refuses `read` on the same
+ *     paths with the same list (../extensions/lib/secret-paths.ts).
  *   - a copy under a different name (`cp ~/.npmrc /tmp/x`, then
  *     `cat /tmp/x`) — the guard is path-class based.
- *   - python/node -c, arbitrary scripts, and key-material printers that
- *     do not take the file as a plain operand (openssl -in, gpg
+ *   - a SCRIPT file (`python3 x.py`, `bash x.sh`) whose BODY reads a secret:
+ *     no program text to inspect, so it stays allowed. Only `-c` / `-e`
+ *     one-liners are judged (mentionsSecretPath), plus key-material printers
+ *     that do not take the file as a plain operand (openssl -in, gpg
  *     --export-secret-keys) — out of scope per the brief.
  *   - env-var dumps (`env`, `set`, `printenv`) can print exported
  *     secrets; only `echo/printf $BW_SESSION` is guarded (bw rule).
@@ -82,7 +93,24 @@ import type {
 	Plugin,
 	PredicateShape,
 } from "@cad0p/pi-steering";
-import { homedir } from "node:os";
+// The list and the glob/program judgements live under extensions/lib so the
+// READ-tool guard (./extensions/secret-read-guard.ts) decides membership with
+// the SAME implementation: an extension may not import from agent/steering
+// (only extensions/** reaches a slice), so the shared half has to live there.
+import {
+	globCouldMatchSecret,
+	isSecretPath,
+	mentionsSecretPath,
+	SECRET_BASENAMES,
+	SECRET_DATA_EXT,
+	SECRET_NAME,
+	SECRET_NAMES_ONLY,
+	SECRET_SUFFIXES,
+} from "../extensions/lib/secret-paths.ts";
+
+// secret-echo-guard.ts reads this name from here; the implementation is the
+// shared one above.
+export { isSecretPath } from "../extensions/lib/secret-paths.ts";
 
 declare global {
 	interface PiSteeringPredicates {
@@ -105,40 +133,6 @@ const STDOUT_TARGETS = new Set([
 	"/proc/self/fd/2",
 	"-",
 ]);
-
-/** Fixed relative path suffixes that are always secret material. */
-const SECRET_SUFFIXES = [
-	".npmrc",
-	".netrc",
-	".pypirc",
-	".git-credentials",
-	".docker/config.json",
-	".config/gh/hosts.yml",
-	".aws/credentials",
-	".config/rclone/rclone.conf",
-	".config/restic/password",
-	"restic/password",
-] as const;
-
-/**
- * #93: a base name with a `secret`/`secrets` component — the incident was
- * `.local/mail-secrets.yml`, read with a line-range `sed` to learn which
- * mailboxes it carried. The name said "secrets" and the class had no
- * member for it, so nothing refused the read.
- */
-const SECRET_NAME = /(?:^|[._-])secrets?(?:$|[._-])/i;
-
-/** Extensions a secrets file realistically uses. */
-const SECRET_DATA_EXT = /\.(?:ya?ml|json|toml|ini|conf|cfg|txt)$/i;
-
-/**
- * A name that is NOT the secret itself: a manifest OF secret names
- * (ansible/secrets.manifest.json, "No value ever appears here"), a
- * checked-in sample/template, or a schema. Exempt, because these are the
- * keys-only artifacts an agent should be able to read freely.
- */
-const SECRET_NAMES_ONLY =
-	/(?:^|[._-])(?:manifest|example|samples?|template|tpl|dist|schema|fixture)s?(?:[._-]|$)/i;
 
 /** A replacement that visibly masks the value it replaces. */
 const MASK_MARKER = /(?:redacted|hidden|\*{2,}|x{4,}|<[^>]*>|\[[^\]]*\]|•+)/i;
@@ -173,37 +167,19 @@ export const SECRET_PRINT_CONSUMERS = [
 	"awk",
 	"cp",
 	"dd",
+	// Interpreters: the path sits inside a quoted PROGRAM, never an operand
+	// (`python3 -c 'print(open(".../auth.json").read())'`). They are
+	// consumers here so the rule routes on them; the predicate refuses only
+	// when the program text mentions a secret path.
+	"python",
+	"python3",
+	"node",
+	"nodejs",
+	"deno",
+	"bun",
+	"perl",
+	"ruby",
 ] as const;
-
-/** Expand the home spellings the walker may leave unresolved. */
-function expandHome(p: string): string {
-	return p
-		.replace(/^~(?=$|\/)/, homedir())
-		.replace(/^\${HOME\}(?=$|\/)/, homedir())
-		.replace(/^\$HOME(?=$|\/)/, homedir());
-}
-
-/** Is this operand one of the known secret files? */
-export function isSecretPath(candidate: string): boolean {
-	const raw = candidate.trim();
-	if (raw === "" || raw.startsWith("-")) return false;
-	let p = raw.replace(/^["']|["']$/g, "");
-	p = expandHome(p).replace(/\/{2,}/g, "/").replace(/\/$/, "");
-	if (p === "") return false;
-	const base = p.slice(p.lastIndexOf("/") + 1);
-	if (SECRET_SUFFIXES.some((s) => p === s || p.endsWith(`/${s}`))) {
-		return true;
-	}
-	// ~/.ssh/id_* private keys; *.pub is the public half and is allowed.
-	if (/\.ssh\/id_[^/]*$/.test(p) && !/\.pub$/.test(p)) return true;
-	if (base === ".env" || base.startsWith(".env.") || base.endsWith(".env")) {
-		return true;
-	}
-	if (SECRET_DATA_EXT.test(base) && SECRET_NAME.test(base)) {
-		return !SECRET_NAMES_ONLY.test(base);
-	}
-	return base.endsWith(".pem") || base.endsWith(".key");
-}
 
 /** The operand value a predicate should judge (already env-resolved). */
 function wordValue(w: { value?: string; text?: string }): string {
@@ -370,6 +346,21 @@ function consumerPrints(
 }
 
 /**
+ * Interpreters differ from the other consumers: their secret path is inside a
+ * quoted PROGRAM (`python3 -c 'print(open(".../auth.json").read())'`), never an
+ * operand, so the operand scan above cannot see it. Used by both the
+ * interpreter branch of the predicate and the reason's wording.
+ */
+function isInterpreter(basename: string): boolean {
+	return (
+		basename === "python" ||
+		basename.startsWith("python3") ||
+		basename.startsWith("node") ||
+		["deno", "bun", "perl", "ruby"].includes(basename)
+	);
+}
+
+/**
  * `when.printsSecretFile` — the ref is a printing consumer and at
  * least one operand is a known secret file, unless the consumer's own
  * flags/mode make it print nothing (counts, silent compare, in-place
@@ -390,6 +381,15 @@ export const printsSecretFile = definePredicate<BooleanLeafArgs>(
 				isSecretPath(op) ||
 				(op.startsWith("if=") && isSecretPath(op.slice(3))),
 		);
+		if (isInterpreter(basename)) {
+			// The path is inside the program text, not an operand. Only -c / -e
+			// shapes reach here as a program; `python script.py` mentions
+			// nothing and stays allowed (a script body is never parsed — see
+			// the header's known gaps).
+			const program = operands.find((op) => !op.startsWith("-"));
+			const mentions = program !== undefined && mentionsSecretPath(program);
+			return mentions === expected;
+		}
 		if (secretOperands.length === 0) return false === expected;
 		return consumerPrints(basename, operands) === expected;
 	},
@@ -397,7 +397,7 @@ export const printsSecretFile = definePredicate<BooleanLeafArgs>(
 
 /** Agent-facing message: what happened, and the non-printing ways. */
 const REASON =
-	"This command would print a known secret file (.npmrc, .netrc, .pypirc, .docker/config.json, .config/gh/hosts.yml, .aws/credentials, .git-credentials, *.env/.env*, *.pem/*.key, ~/.ssh/id_*, rclone.conf, restic password, or a *secret*/\"secrets\" data file such as .local/mail-secrets.yml) into the session transcript — a printed token is a token that must be rotated (incidents: a live npm auth token from `cat ~/.npmrc`; every mailbox password from a line-range `sed` over a secrets YAML). Ask for NAMES, not contents: `jq keys FILE` (or keys_unsorted/length/type) prints no value, hash it (sha256sum FILE), compare silently (cmp -s FILE OTHER), check existence/permissions (test -f, stat, ls -l), count matches (grep -c), or print a masked view with the tool that reads it (sed -E 's/(=|: ).*/\\1<redacted>/' FILE). For the Bitwarden session, read it into the environment (BW_SESSION=\"$(cat ~/.bw-session)\") and never echo it.";
+	"This command would print a known secret file (.npmrc, .netrc, .pypirc, .docker/config.json, .config/gh/hosts.yml, .aws/credentials, .git-credentials, *.env/.env*, *.pem/*.key, ~/.ssh/id_*, rclone.conf, restic password, pi's own sign-in files ~/.pi/agent/auth.json and mcp-auth.json (the basename counts anywhere), or a *secret*/\"secrets\" data file such as .local/mail-secrets.yml — and a GLOB that could name one of them counts as one: `~/.pi/agent/*.json` is the incident shape) into the session transcript — a printed token is a token that must be rotated (incidents: a live npm auth token from `cat ~/.npmrc`; every mailbox password from a line-range `sed` over a secrets YAML; pi's own provider tokens from `cat ~/.pi/agent/*.json | head`). Ask for NAMES, not contents: `jq keys FILE` (or keys_unsorted/length/type) prints no value, hash it (sha256sum FILE), compare silently (cmp -s FILE OTHER), check existence/permissions (test -f, stat, ls -l), count matches (grep -c), or print a masked view with the tool that reads it (sed -E 's/(=|: ).*/\\1<redacted>/' FILE). For the Bitwarden session, read it into the environment (BW_SESSION=\"$(cat ~/.bw-session)\") and never echo it. The read tool on one of these paths is refused too (agent/extensions/secret-read-guard.ts), so use the same NAMES-only commands with it.";
 
 export const secretFileReadGuardRules = [
 	{
@@ -440,6 +440,12 @@ export const secretFileReadGuardPlugin = {
 		cmp: {},
 		grep: {},
 		rg: {},
+		// The three interpreters no other plugin declares (the engine refuses a
+		// rule on an undeclared basename, #150); python/node/perl/bun come from
+		// another plugin's table already.
+		nodejs: {},
+		deno: {},
+		ruby: {},
 	},
 	predicates: { printsSecretFile },
 } as const satisfies Plugin;
