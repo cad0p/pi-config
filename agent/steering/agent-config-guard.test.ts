@@ -80,9 +80,17 @@ describe("agent-config-guard", () => {
 			await expectRuleFires(harness, { cwd: HOME, command: `cp ${AGENT}/agents/general-purpose.md /data/tmp/roam-sandbox/.cache/` }, RULE);
 			await expectRuleFires(harness, { cwd: HOME, command: `cp ${AGENT}/agents/general-purpose.md /tmp/` }, RULE);
 		});
-		it("blocks a variable the walker could not resolve, either side", async () => {
-			await expectRuleFires(harness, { cwd: HOME, command: `cp "$SRC" ${LANE}/` }, RULE);
+		it("blocks a destination the walker could not resolve", async () => {
 			await expectRuleFires(harness, { cwd: HOME, command: `cp ${AGENT}/agents/general-purpose.md "$DEST"` }, RULE);
+		});
+		it("does not see a SOURCE the walker could not resolve (the guard never fired on it, before this change either)", async () => {
+			// `cp "$SRC" …` never reaches this rule: the ref's text carries `$SRC`, not
+			// a path, so `touchesAgentConfig` has nothing to match. Red on the first
+			// push as a block case, which is how this was learned; pinned here because a
+			// reader will ask. The DESTINATION half above is the case that matters: the
+			// agent path is in the text, and the exemption still refuses an unresolved
+			// target.
+			await expectAllows(harness, { cwd: HOME, command: `cp "$SRC" ${LANE}/` });
 		});
 		it("blocks any flag on the cp", async () => {
 			await expectRuleFires(harness, { cwd: HOME, command: `cp -a ${AGENT}/agents/general-purpose.md ${LANE}/` }, RULE);

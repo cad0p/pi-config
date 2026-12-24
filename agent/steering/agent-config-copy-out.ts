@@ -29,8 +29,11 @@
  *     agent file;
  *   - a source that is not a file DIRECTLY in the agents dir (a subdirectory,
  *     `settings.json`, `agents/../settings.json`);
- *   - a path with a `.` or `..` segment, a glob, or an expansion the walker
- *     could not resolve (`cp "$SRC" …` stays refused; a resolved `$HOME` passes);
+ *   - a path with a `.` or `..` segment, a glob, a brace list, or an expansion
+ *     the walker could not resolve (`cp <agent file> "$DEST"` stays refused; a
+ *     resolved `$HOME` passes). An unresolved SOURCE (`cp "$SRC" …`) never
+ *     reaches this rule at all — the guard matches the ref's text, and a raw
+ *     `$SRC` carries no path — which is true on main too, and unchanged here.
  *   - a FLAG on the cp (`-a`, `-p`, `-r`, `-t DIR`, `--target-directory=…`, even a
  *     bare `--`): the carved-out shape is a plain `cp SOURCES DEST`;
  *   - a source that is a SYMLINK, a destination that is one, and a destination
