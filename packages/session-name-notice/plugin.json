@@ -1,0 +1,7 @@
+{
+  "$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+  "name": "pc.sessionname",
+  "version": "0.1.0",
+  "title": "Session name",
+  "description": "Tells the agent the name of the chat it answers in, as in the pi CLI."
+}

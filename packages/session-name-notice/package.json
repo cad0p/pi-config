@@ -11,6 +11,9 @@
     "shared",
     "durable",
     "pc.json",
+    "plugin.json",
+    "plugin.ts",
+    "worker.ts",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"
