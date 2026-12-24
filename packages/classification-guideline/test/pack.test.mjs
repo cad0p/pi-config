@@ -9,7 +9,7 @@ import { join } from "node:path";
 
 const root = join(import.meta.dirname, "..");
 
-test("two packs of the same tree are the same bytes, and the archive is pc.json, durable/, shared/ and LICENSE", (t) => {
+test("two packs of the same tree are the same bytes, and the archive is the piercloud half and the Pi Roam plugin", (t) => {
   const a = mkdtempSync(join(tmpdir(), "pcg-pack-a-"));
   const b = mkdtempSync(join(tmpdir(), "pcg-pack-b-"));
   t.after(() => { rmSync(a, { recursive: true, force: true }); rmSync(b, { recursive: true, force: true }); });
@@ -17,9 +17,11 @@ test("two packs of the same tree are the same bytes, and the archive is pc.json,
   const two = execFileSync("bash", [join(root, "scripts/pack-pc.sh"), b, "9.8.7-20261219.1"], { encoding: "utf8" }).trim();
   assert.ok(readFileSync(one).equals(readFileSync(two)), "the two archives differ");
   const members = execFileSync("tar", ["-tzf", one], { encoding: "utf8" }).trim().split("\n").sort();
-  assert.deepEqual(members, ["./", "./LICENSE", "./durable/", "./durable/index.js", "./pc.json", "./shared/", "./shared/render.js"]);
+  assert.deepEqual(members, ["./", "./LICENSE", "./durable/", "./durable/index.js", "./package.json", "./pc.json", "./plugin.json", "./plugin.ts", "./shared/", "./shared/render.js", "./worker.ts"]);
   const manifest = JSON.parse(execFileSync("tar", ["-xzOf", one, "./pc.json"], { encoding: "utf8" }));
   assert.equal(manifest.version, "9.8.7-20261219.1");
+  const plugin = JSON.parse(execFileSync("tar", ["-xzOf", one, "./plugin.json"], { encoding: "utf8" }));
+  assert.deepEqual([plugin.name, plugin.version], ["pc.classification", manifest.version]);
   const sum = readFileSync(one + ".sha256", "utf8");
   assert.match(sum, /^[0-9a-f]{64}  pi-classification-guideline-9\.8\.7-20261219\.1-pc\.tar\.gz\n$/);
 });

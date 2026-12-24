@@ -29,7 +29,7 @@ pi install git:github.com/cad0p/pi-config
 
 ## The piercloud archive
 
-`scripts/pack-pc.sh [out-dir] [version]` builds `pi-classification-guideline-<version>-pc.tar.gz` and its `.sha256`. The archive holds `pc.json`, `durable/`, `shared/` and `LICENSE` at its root. Packing is reproducible, so a CI pack and a local pack produce the same bytes. Pushing a `v<version>` tag releases it as `pc-v<version>`, with the archive and its sha256 attached. There is no signature and no secret: the consumer pins the exact sha256.
+`scripts/pack-pc.sh [out-dir] [version]` builds `pi-classification-guideline-<version>-pc.tar.gz` and its `.sha256`. The archive holds `pc.json`, `durable/`, `shared/` and `LICENSE` at its root, and `plugin.json`, `plugin.ts`, `worker.ts` and `package.json`, with which Pi Roam loads the same folder as its plugin `pc.classification`: the durable half in every chat and helper. There the sentence names the provider by Pi Roam's own id, because that is what its `classify` tool takes. Packing is reproducible, so a CI pack and a local pack produce the same bytes. Pushing a `v<version>` tag releases it as `pc-v<version>`, with the archive and its sha256 attached. There is no signature and no secret: the consumer pins the exact sha256.
 
 The durable half holds nothing and asks for nothing. It has no tool, no network access, no file access and no key. The routes it reads carry a provider id, a model id and a display name, never an upstream or a credential.
 
