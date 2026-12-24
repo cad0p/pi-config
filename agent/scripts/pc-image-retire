@@ -1,0 +1,204 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# pc-image-retire - retire ONE named docker/podman image whose replacement is ready.
+#
+# Owner rule (2026-12-11): "make sure that we are not deleting caches that speed up
+# our build time when space is freed up" - a pc-ci-* image is 17-30 minutes of cold
+# rebuild (Goldmine personal/github/pcad.it-infra/reflections/
+# 2026-12-10-free-space-without-deleting-the-cache-a-build-relies-on.md). Owner ask
+# 2026-12-24 16:38Z: an agent MAY delete ONE named image, and only when both hold -
+# no container (running or stopped) uses it, and its replacement is ready.
+#
+# WHY A TOOL AND NOT A RULE. agent/steering/cache-keep-guard.ts refuses
+# `docker image rm|rmi` of a pc-ci-* / pc-* / ghcr.io/cad0p/pc-host-ci family in
+# every form, and it must stay cheap: argv alone cannot say whether a container
+# uses the image, whether a build is about to need it, or whether anything replaced
+# it. Those are host facts, so they are read here, once, and written down. The rule
+# names this command as the allowed route and keeps refusing every hand-written rm.
+#
+# Usage:
+#   pc-image-retire [--dry-run] <ref> --replaced-by <new-ref>
+#   pc-image-retire [--dry-run] <ref> --replaced-by sha256:<hex> --archive <where>
+#   pc-image-retire [--dry-run] <ref> --replaced-by id:<hex> [--on <host>]
+#
+#   <ref>          exactly ONE image reference WITH a tag or digest. Never an ID,
+#                  never a wildcard, never two of them: `docker rmi` also removes
+#                  every tag of an image given by ID, which is the sweep this tool
+#                  exists to avoid.
+#   --replaced-by  the replacement, in one of two forms:
+#                    <new-ref>      an image on THIS host (checked with
+#                                   `docker image inspect`, so a typo cannot pass)
+#                    sha256:<hex>   the checksum of the replacement image ARCHIVE
+#                                   (a `docker save`), with --archive naming it;
+#                                   a LOCAL file is hashed and must match, and a
+#                                   <host>:<path> is recorded as not verified here
+#                                   and its basename must carry the checksum
+#                    id:<hex>       the image ID (8+ hex) of a replacement that
+#                                   was BUILT ELSEWHERE, with --on <host> naming
+#                                   that machine: not verifiable from here, so it is
+#                                   recorded as such, never dressed as a check
+#   --archive      where that archive is: a path here, or <host>:<path>
+#   --dry-run      decide and report; delete nothing.
+#
+# Refused (exit 78), always: no <ref>, several, an ID-only or wildcard ref, any
+# -f/--force/-a/--all, a container (running OR stopped) naming the image, an image
+# this host does not have, and a replacement that is not where it is said to be.
+#
+# It says what it deletes and how big that is, and whether the bytes actually go:
+# an image with two tags keeps its bytes when one tag is removed. Log:
+# $XDG_STATE_HOME/pc/image-retire.log, else $HOME/.local/state/pc/image-retire.log.
+set -euo pipefail
+
+ENGINE=${PC_IMAGE_ENGINE:-}
+if [ -z "$ENGINE" ]; then
+	if command -v docker >/dev/null 2>&1; then ENGINE=docker;
+	elif command -v podman >/dev/null 2>&1; then ENGINE=podman;
+	else echo "pc-image-retire: neither docker nor podman is on PATH" >&2; exit 2; fi
+fi
+command -v "$ENGINE" >/dev/null 2>&1 || { echo "pc-image-retire: $ENGINE is not on PATH" >&2; exit 2; }
+
+USAGE="usage: pc-image-retire [--dry-run] <repo>:<tag> --replaced-by <new-ref | sha256:<hex> --archive <where> | id:<hex> [--on <host>]>"
+
+HERE=$(uname -n 2>/dev/null || hostname 2>/dev/null || echo unknown)
+HERE_SHORT=${HERE%%.*}
+
+usage() { echo "$USAGE" >&2; exit 2; }
+refuse() { echo "pc-image-retire: REFUSED - $*" >&2; exit 78; }
+
+REF=
+REPLACED_BY=
+ARCHIVE=
+ON_HOST=
+DRY=0
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--dry-run|-n) DRY=1; shift ;;
+		--replaced-by) [ $# -ge 2 ] || usage; REPLACED_BY=$2; shift 2 ;;
+		--replaced-by=*) REPLACED_BY=${1#*=}; shift ;;
+		--archive) [ $# -ge 2 ] || usage; ARCHIVE=$2; shift 2 ;;
+		--archive=*) ARCHIVE=${1#*=}; shift ;;
+		--on) [ $# -ge 2 ] || usage; ON_HOST=$2; shift 2 ;;
+		--on=*) ON_HOST=${1#*=}; shift ;;
+		-h|--help) usage ;;
+		-f|--force|-a|--all|--no-prune|-p) refuse "\"$1\" is not this tool business: it deletes the ONE tag you name and nothing else, never by force" ;;
+		-*) usage ;;
+		*) [ -z "$REF" ] || refuse "one image at a time: got \"$REF\" and \"$1\""; REF=$1; shift ;;
+	esac
+done
+
+[ -n "$REF" ] || usage
+[ -n "$REPLACED_BY" ] || refuse "say what replaces it: --replaced-by <new-ref | sha256:<hex> --archive <where>>"
+
+case "$REF" in
+	*\**|*\?*|*\[*) refuse "\"$REF\" is a pattern, not one image. Name the exact repo:tag" ;;
+esac
+# A tag or a digest is required: `docker rmi <id>` takes every tag of that image.
+if [[ "$REF" != *@* ]]; then
+	case "${REF##*/}" in
+		*:*) : ;;
+		*) refuse "\"$REF\" names no tag. An ID or a bare repo removes EVERY tag of that image; name repo:tag" ;;
+	esac
+fi
+
+INSPECT=$("$ENGINE" image inspect --format '{{.Id}}|{{.Size}}|{{json .RepoTags}}' "$REF" 2>/dev/null) \
+	|| refuse "this host has no image \"$REF\" ($ENGINE image inspect found nothing)"
+ID=${INSPECT%%|*}; rest=${INSPECT#*|}
+SIZE=${rest%%|*}; TAGS=${rest#*|}
+
+# 1. NO CONTAINER, running or stopped, may name it: a stopped container needs its
+#    image to start again, so "not running" is not "unused".
+USERS=$("$ENGINE" ps -a --filter "ancestor=$ID" --format '  {{.Names}}  {{.Image}}  {{.Status}}' 2>/dev/null || true)
+if [ -n "$USERS" ]; then
+	printf 'pc-image-retire: REFUSED - these containers use %s (a stopped container still needs it):\n%s\n' "$REF" "$USERS" >&2
+	exit 78
+fi
+
+# 2. THE REPLACEMENT IS READY. Three forms, in order of how much this host can
+#    check: an image HERE (inspect it), an ARCHIVE here (hash it), and a
+#    replacement that lives on ANOTHER machine (a name and a checksum, recorded
+#    as not verified here - the one thing a laptop with no access cannot prove).
+NEWKIND=
+NEWHOST=
+case "$REPLACED_BY" in
+	sha256:*)
+		HEX=${REPLACED_BY#sha256:}
+		HEX=$(printf '%s' "$HEX" | tr 'A-Z' 'a-z')
+		[[ "$HEX" =~ ^[0-9a-f]{64}$ ]] || refuse "\"$REPLACED_BY\" is not sha256:<64 hex chars>"
+		[ -n "$ARCHIVE" ] || refuse "sha256:<hex> needs --archive <path | host:path>, the archive that checksum belongs to"
+		if [ -f "$ARCHIVE" ] && [ -r "$ARCHIVE" ]; then
+			GOT=$(sha256sum "$ARCHIVE" 2>/dev/null | cut -d' ' -f1)
+			[ "$GOT" = "$HEX" ] || refuse "$ARCHIVE hashes to $GOT, not $HEX: that archive is not the replacement you named"
+			NEWKIND="archive here, sha256 verified"
+		else
+			case "${ARCHIVE##*/}" in
+				*"$HEX"*) : ;;
+				*) refuse "$ARCHIVE is not readable here and its name does not carry $HEX: an archive elsewhere is evidence only when it is named by its checksum" ;;
+			esac
+			NEWKIND="archive elsewhere ($ARCHIVE), checksum named, NOT verified on this host"
+		fi
+		;;
+	id:*)
+		# An image ID is the sha256 of that image's config: the name a lane on
+		# another machine has for the replacement it just built.
+		HEX=${REPLACED_BY#id:}
+		HEX=$(printf '%s' "$HEX" | tr 'A-Z' 'a-z')
+		[[ "$HEX" =~ ^[0-9a-f]{8,64}$ ]] || refuse "\"$REPLACED_BY\" is not id:<8-64 hex chars>"
+		if [ -z "$ON_HOST" ] || [ "$ON_HOST" = "$HERE" ] || [ "$ON_HOST" = "$HERE_SHORT" ]; then
+			# `image ls` prints the ID as sha256:<hex>; the name a lane has is the hex.
+			FULL=$("$ENGINE" image ls --no-trunc --format '{{.ID}}' 2>/dev/null | sed 's/^sha256://' | grep -c "^${HEX}" || true)
+			[ "$FULL" -gt 0 ] || refuse "no image on this host has an ID starting \"$HEX\". If the replacement was built elsewhere, name that machine with --on <host>"
+			NEWKIND="image on this host, ID $HEX"
+		else
+			NEWKIND="image built on $ON_HOST, ID $HEX, NOT verified on this host"
+		fi
+		;;
+	*)
+		[ -z "$ON_HOST" ] || refuse "--on names another machine, so the replacement must be given as id:<hex> (or sha256:<hex> --archive <where>): a ref means nothing without the engine that holds it"
+		"$ENGINE" image inspect --format '{{.Id}}' "$REPLACED_BY" >/dev/null 2>&1 \
+			|| refuse "the replacement \"$REPLACED_BY\" is not an image on this host. If it lives in an archive, pass sha256:<hex> --archive <where>; if it is on another machine, alias: id:<hex> --on <host>"
+		NEWKIND="image on this host ($REPLACED_BY)"
+		;;
+esac
+
+# What the removal actually costs: the last tag frees the bytes, an extra tag frees none.
+TAGCOUNT=$(printf '%s' "$TAGS" | tr -cd ',' | wc -c)
+TAGCOUNT=$((TAGCOUNT + 1))
+HUMAN=$SIZE
+command -v numfmt >/dev/null 2>&1 && HUMAN=$(numfmt --to=iec --suffix=B "$SIZE" 2>/dev/null || printf '%s' "$SIZE")
+
+echo "pc-image-retire: $ENGINE: $REF"
+echo "  image:       $ID, $HUMAN ($SIZE bytes), $TAGCOUNT tag(s): $TAGS"
+echo "  containers:  none (running or stopped) - checked with $ENGINE ps -a --filter ancestor=$ID"
+echo "  replacement: $NEWKIND"
+if [ "$TAGCOUNT" -gt 1 ]; then
+	echo "  frees:       nothing yet - the image keeps its other tag(s); the bytes go when the last one does"
+else
+	echo "  frees:       the image itself, $HUMAN"
+fi
+
+if [ "$DRY" = 1 ]; then
+	echo "  dry run: nothing deleted"
+	exit 0
+fi
+
+"$ENGINE" rmi "$REF" || { echo "pc-image-retire: $ENGINE rmi failed; nothing was logged as retired" >&2; exit 1; }
+
+# Ask by ID, never by the ref just removed: the ref is gone either way, and an
+# image that still has another tag keeps every byte it held.
+if "$ENGINE" image inspect --format '{{.Id}}' "$ID" >/dev/null 2>&1; then
+	RESULT="tag removed, the image remains under its other tag(s)"
+else
+	RESULT="image gone"
+fi
+
+STATE=${XDG_STATE_HOME:-$HOME/.local/state}/pc
+LOG=$STATE/image-retire.log
+if mkdir -p "$STATE" 2>/dev/null && { [ -w "$STATE" ] || [ -w "$LOG" ]; }; then
+	printf '%s retired %s (%s, %s bytes, %s) replacement=%s verified=%s result=%s\n' \
+		"$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$REF" "$ID" "$SIZE" "$HUMAN" "$REPLACED_BY" "$NEWKIND" "$RESULT" >> "$LOG"
+	echo "  logged:      $LOG"
+else
+	echo "  logged:      NO - $STATE is not writable; say so when you report" >&2
+fi
+
+echo "pc-image-retire: $RESULT"

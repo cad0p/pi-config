@@ -45,6 +45,17 @@
  * rm' by ID, and every other docker/go/rm/find command. The message names what
  * to free instead, because the fix is another target, not a different tool.
  *
+ * AND ONE RETIREMENT, through a tool (owner ask 2026-12-24 16:38Z: "an agent may
+ * delete ONE named image ... only when both hold: no container (running or
+ * stopped) uses it, and its replacement is ready"). Those two facts are not in
+ * argv, so the rule cannot check them and does not try: 'agent/scripts/
+ * pc-image-retire <repo>:<tag> --replaced-by <new-ref | id:<hex> [--on <host>] |
+ * sha256:<hex> --archive <where>>' makes both checks on the host, states what it
+ * deletes and how big, says when the bytes do NOT go (a second tag holds the
+ * image), and logs the line to ~/.local/state/pc/image-retire.log. Every
+ * hand-written removal of a protected family keeps the refusal below, and the
+ * message names this tool as the route (RETIRE_ROUTE).
+ *
  * Override: the owner sets PC_CACHE_KEEP_OK=1 (env prefix, chain export, or the
  * session env) when the deletion is the decision they want. A session may NOT
  * set it for itself: like PC_PROBE_BOUNDED and PC_MERGE_LOCAL_OK it exists so
@@ -53,7 +64,13 @@
  * Known gaps (pinned in ./cache-keep-guard.test.ts):
  *   - an image removed by bare ID or sha256 digest is not judged: the argv does
  *     not say which family it is ('docker image inspect --format {{.RepoTags}}'
- *     first, then decide) — the same call the owner allowed today;
+ *     first, then decide) — the same call the owner allowed today. The retire
+ *     tool is STRICTER here and refuses an ID-only ref, which is why the message
+ *     points at it;
+ *   - the retire tool is code in this config (agent/scripts), and writing there
+ *     is not refused: an agent could replace the tool and then call it. Judging
+ *     that is the config repo's review, not a predicate's (same shape as
+ *     pc-host's tools/pc-reaper-docker.sh);
  *   - a cache root named through a variable the walker cannot resolve
  *     ('D=~/.cache/go-build; rm -rf "$D"') reads as opaque and passes;
  *   - 'find <root> -exec sh -c …' and any script file that deletes are not read;
@@ -391,6 +408,16 @@ export const deletesBuildCacheRootPredicate = definePredicate<BooleanLeafArgs>(
 // ./tsh-guard.ts). These are bash rules over descriptors that already exist:
 // docker + go (dev-shm-guard), rm (the rm plugin), find (browser-window-guard).
 
+/**
+ * The ONE allowed removal, named in the message: agent/scripts/pc-image-retire.
+ * The rule cannot make the two checks the owner's ask needs (no container,
+ * running or stopped, names the image; the replacement is ready), and a
+ * predicate that shelled out to docker twice per command would be neither cheap
+ * nor certain. So the checks live in the tool, once, and this message names it.
+ */
+export const RETIRE_ROUTE =
+	"ONE named image whose replacement is ready MAY be retired, and only through the tool that makes the two checks this rule cannot: '~/.pi/agent/scripts/pc-image-retire <repo>:<tag> --replaced-by <new-ref | id:<hex> [--on <host>] | sha256:<hex> --archive <where>>'. It refuses if any container — running OR stopped — uses the image, refuses without a replacement it can find (an image here, a local archive hashed against its checksum, or a machine named with --on), prints what it deletes and its size (and says when the bytes do NOT go, because another tag holds the image), and logs every retire to ~/.local/state/pc/image-retire.log. A hand-written 'docker/podman image rm|rmi' of these families stays refused: argv cannot say whether a container or a build is about to need it. Add --dry-run to see the decision and delete nothing.";
+
 const FREE_ELSEWHERE =
 	"Free space somewhere that is not a build cache: old release folders no cut reads, stale worktrees and .local build trees, dead containers ('docker container prune'), simulators, unrelated app caches, logs. If a cache really must shrink, scope it by age or by one entry ('docker builder prune --filter until=168h'), never the whole store. The owner's rule (2026-12-11, verbatim): '" +
 	OWNER_RULE +
@@ -402,6 +429,8 @@ const FREE_ELSEWHERE =
 
 const IMAGE_REASON =
 	"That image is a build artifact this host pays 17-30 minutes to rebuild. The pc-ci-* family is the local CI image a gate builds first (tools/ci.sh, tools/ci-container.sh), and the pc-* / ghcr.io/cad0p/pc-host-ci images are the per-run and published CI images. Deleting a tag to free a few GB moves that cost onto the next gate that needs it. " +
+	RETIRE_ROUTE +
+	" " +
 	FREE_ELSEWHERE;
 
 const GO_CLEAN_REASON =
