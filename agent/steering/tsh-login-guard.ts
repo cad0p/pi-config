@@ -42,22 +42,35 @@
  * live in. That is the trade the owner accepted: he wants the tap, not the
  * workflow.
  *
- * THE CONTROL PLANE IS NOT AN EXECUTION ENVIRONMENT (owner ruling
- * 2026-12-23T16:37Z: "no it's a no, when we run on piercloud it will be a
+ * THE ADMIN PLANE TAKES NO AGENT LOGIN; READING pc-control IS an agent's work
+ * (owner, 2026-12-24T12:04Z: "Man you made that rule up you can read pc
+ * control else how do you debug?? You have the teleport access to do it").
+ * His 2026-12-23T16:37Z "no it's a no, when we run on piercloud it will be a
  * request you give to me to connect to another machine as execution env,
- * teleport backed"). An agent has no login on pc-control or pc-admin, not even
- * to read: the connection to another machine is the owner's to grant, as a
- * request, when someone has to run something there. The rail below refuses the
- * ACT — an ssh, tsh ssh, scp, tsh scp or rsync whose destination is one of
- * those two hosts, any user, interactive or carrying a command — through the
- * wrappers this engine descends (timeout, env, sudo, bash -c). What it does NOT
- * touch is a tool's own transport: the console deploy (tools/deploy-dev.sh)
- * and the converge tools ride one tsh ssh per run by design, and the agent
- * types their PATH, never the ssh. Measured 2026-12-24: three lanes were on the
- * control guest inside eight hours and the last one arrived there from a vault
- * guide — it copied the command block and read the ban sentence above it
- * afterwards (roll-0242-b, 08:36Z). A sentence in a guide does not hold; this
- * does.
+ * teleport backed" was about an agent holding a login OF ITS OWN on the
+ * platform — a standing credential nobody asked it to have (pc-control #3282,
+ * pc-admin #226, both still closed) — not about reading a guest whose
+ * certificate this machine already holds. Main read that "no" wider than it was
+ * said and this file refused both hosts for a day; a guide and three lanes
+ * obeyed it, and a lane cannot debug a console it may not look at.
+ *
+ * So the rail below refuses ONE host, pc-admin: the break-glass plane, where a
+ * login is the owner's. The ACT it refuses is an ssh, tsh ssh, scp, tsh scp or
+ * rsync whose DESTINATION is pc-admin, any user, interactive or carrying a
+ * command, through the wrappers this engine descends (timeout, env, sudo,
+ * bash -c).
+ *
+ * pc-control is NOT in that list: journalctl and systemctl status on a unit,
+ * cat of a non-secret file, a database SELECT are reads, and
+ * tsh --proxy=teleport-control.piercloud.net:443 ssh deploy@pc-control '<read>'
+ * is how a lane debugs. What stays out is the CHANGE (pc-control's
+ * changes ride tools/deploy-dev.sh and the converge tools — a tool holding its
+ * own transport, the agent types the PATH, never the ssh) and the SECRET (a
+ * serve.env and its siblings are counted, `grep -c`, never read into a log).
+ * That is prose in this reason and in the guides on purpose: no read/write
+ * classifier lives here, because the harm this paragraph records was a "no"
+ * stretched wider than it was spoken, and a parser would stretch it again in a
+ * place nobody reads.
  *
  * The allow is deliberately one shape and nothing near it: the headless flag
  * itself (never a plain login), the admin proxy pinned, the owner's break-glass
@@ -85,7 +98,7 @@ declare global {
 	interface PiSteeringPredicates {
 		tshLoginNotDeliberate: PredicateShape<boolean>;
 		tshHeadlessLoginNotPinned: PredicateShape<boolean>;
-		controlPlaneLoginAttempted: PredicateShape<boolean>;
+		adminPlaneLoginAttempted: PredicateShape<boolean>;
 	}
 }
 
@@ -279,8 +292,8 @@ export const tshLoginGuardPlugin = {
 			!optedIn(ctx) &&
 			namesHeadless(ctx) &&
 			headlessDefect(ctx) !== null,
-		controlPlaneLoginAttempted: (args: unknown, ctx: BashCtx) =>
-			args === true && logsIntoControlPlane(ctx),
+		adminPlaneLoginAttempted: (args: unknown, ctx: BashCtx) =>
+			args === true && logsIntoAdminPlane(ctx),
 	},
 };
 
@@ -306,16 +319,19 @@ const headlessReason = (ctx: BashCtx): string =>
 	"Nothing on this machine authenticates: if you need a first login, that is `pc-agent-tsh-login <alias>` or the owner.";
 
 // ---------------------------------------------------------------------------
-// NO AGENT LOGIN ON THE CONTROL PLANE (owner ruling 2026-12-23T16:37Z)
+// NO AGENT LOGIN ON THE ADMIN PLANE (owner rulings 2026-12-23T16:37Z; the
+// pc-control half was taken back on 2026-12-24T12:04Z)
 // ---------------------------------------------------------------------------
 
 /**
- * The hosts no agent logs into, any user: the control plane's guest and its
- * admin guest. Matched on the DESTINATION of a login, never on a substring —
+ * The host no agent logs into, any user: pc-admin, the break-glass plane. It
+ * held pc-control until 2026-12-24T12:04Z, when the owner read that back — "you
+ * can read pc control else how do you debug?? You have the teleport access to
+ * do it". Matched on the DESTINATION of a login, never on a substring —
  * `pc-control-dev` is a checkout, `/var/lib/pc-control` is a directory, and
  * neither is a place an agent's session lands.
  */
-const NO_LOGIN_HOSTS = [/^pc-control(?:\.|$)/, /^pc-admin(?:\.|$)/];
+const NO_LOGIN_HOSTS = [/^pc-admin(?:\.|$)/];
 
 /** The binaries whose first operand is a machine to land on. */
 const LOGIN_BINARIES = new Set(["ssh", "scp", "rsync"]);
@@ -530,22 +546,25 @@ function expandVars(toks: string[], env?: ReadonlyMap<string, string>): string[]
 	return out;
 }
 
-/** Does this ref log in to the control plane? */
-function logsIntoControlPlane(ctx: BashCtx): boolean {
+/** Does this ref log in to the admin plane? */
+function logsIntoAdminPlane(ctx: BashCtx): boolean {
 	if (ctx?.input?.tool !== "bash") return false;
 	return loginTarget(expandVars(refWords(ctx), ctx?.walkerState?.env)) !== null;
 }
 
 /**
  * The refusal. It has to survive being read by a lane that is holding a command
- * it found in a guide, so it says what the ruling is, what to use instead, and
- * what still runs.
+ * it found in a guide, so it names the one host it refuses, the reads that ARE
+ * allowed (the owner corrected this on 2026-12-24: "you can read pc control else
+ * how do you debug??"), and the two lines that stay: a change rides a tool, a
+ * secret is counted and never read.
  */
-const controlPlaneReason =
-	"Pier ruled on 2026-12-23 that agents have no login on pc-control or pc-admin — not even to read. A connection to another machine is his to grant as a request (Teleport-backed), not something an agent takes for itself. " +
-	"What to use instead: the console's own pages and the answers they publish (the version it serves, its health, the releases and their rows), the alerts those pages feed, or a question to main — main can ask for the connection. " +
-	"Still allowed: a tool that holds the transport itself — ~/personal/github/pc-control-dev/tools/deploy-dev.sh (the console deploy) and the converge tools ride one tsh ssh per run by design. Type the tool's path, not the ssh. " +
-	"Behind timeout, env, sudo or bash -c it is the same act, and is refused the same way; a grep, a cat or a git log that merely PRINTS one of these commands is not a login and stays allowed.";
+const adminPlaneReason =
+	"pc-admin is the break-glass plane and a login there is Pier's, not an agent's: his 2026-12-23 \"no\" was about an agent holding a login OF ITS OWN on the platform (pc-control #3282, pc-admin #226, both closed), and it stands for this host. " +
+	"pc-control is the opposite, by his word of 2026-12-24T12:04Z: \"you can read pc control else how do you debug?? You have the teleport access to do it\" — a READ there is an agent's work, and `tsh --proxy=teleport-control.piercloud.net:443 ssh deploy@pc-control '<read>'` is how a lane does it: journalctl or systemctl status on a unit, cat of a non-secret file, `sudo -n -u postgres psql -At -d pc_control -c '<SELECT>'`. " +
+	"A CHANGE on pc-control goes through its own tool — ~/personal/github/pc-control-dev/tools/deploy-dev.sh (the console deploy) and the converge tools ride one tsh ssh per run by design. Type the tool's path, not the ssh. " +
+	"A SECRET is never printed: /etc/pc-control/serve.env and its siblings are counted (`grep -c`), never read into a log or a transcript. " +
+	"Behind timeout, env, sudo or bash -c the pc-admin login is the same act and is refused the same way; a grep, a cat or a git log that merely PRINTS one of these commands is not a login and stays allowed.";
 
 export const tshLoginRules = [
 	{
@@ -570,13 +589,13 @@ export const tshLoginRules = [
 		reason: headlessReason,
 	},
 	{
-		name: "no-agent-login-control-plane",
+		name: "no-agent-login-admin-plane",
 		tool: "bash" as const,
 		// The match-all arm again, for the reason in the header: the predicate
 		// decides, so ssh behind a wrapper (timeout, env, sudo, bash -c) and a
 		// path spelling this file never listed are read the same way.
 		command: { any: true } as const,
-		when: { controlPlaneLoginAttempted: true },
-		reason: controlPlaneReason,
+		when: { adminPlaneLoginAttempted: true },
+		reason: adminPlaneReason,
 	},
 ];

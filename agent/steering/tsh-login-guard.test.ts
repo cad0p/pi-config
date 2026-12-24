@@ -533,72 +533,151 @@ describe('the entry point: the owner headless ceremony', { skip: entrySkip }, ()
 });
 
 // ---------------------------------------------------------------------------
-// NO AGENT LOGIN ON THE CONTROL PLANE (owner ruling 2026-12-23T16:37Z)
+// NO AGENT LOGIN ON THE ADMIN PLANE (owner rulings 2026-12-23T16:37Z and
+// 2026-12-24T12:04Z: he took the pc-control half of the first one back)
 // ---------------------------------------------------------------------------
 
-describe("no-agent-login-control-plane: the act it refuses", () => {
-	// The three shapes that ran on 2026-12-24, verbatim from the sessions.
-	it("blocks the plain ssh a lane used at 05:22Z", async () => {
+describe("no-agent-login-admin-plane: the act it refuses", () => {
+	it("blocks a bare destination, interactive", async () => {
+		await expectBlocks(harness, { cwd: CWD, command: "ssh pc-admin" });
+	});
+	it("blocks any user, not just deploy", async () => {
+		await expectBlocks(harness, { cwd: CWD, command: "ssh pier@pc-admin true" });
+		await expectBlocks(harness, { cwd: CWD, command: "ssh root@pc-admin true" });
+		await expectBlocks(harness, { cwd: CWD, command: "tsh ssh --user=pier deploy@pc-admin true" });
+	});
+	it("blocks the break-glass login the 2026-12-18 guide carries", async () => {
 		await expectBlocks(harness, {
+			cwd: CWD,
+			command:
+				"tsh --proxy=teleport-admin.piercloud.net:443 ssh deploy@pc-admin 'sudo -n journalctl -u pc-admin-serve -o cat'",
+		});
+	});
+
+	it("blocks through timeout", async () => {
+		await expectBlocks(harness, { cwd: CWD, command: "timeout 60 ssh pc-admin 'sudo -n runuser -u postgres -- psql'" });
+	});
+	it("blocks through timeout around tsh ssh (the 07:43Z shape)", async () => {
+		await expectBlocks(harness, {
+			cwd: CWD,
+			command: "timeout 50 tsh ssh --proxy=teleport-admin.piercloud.net:443 deploy@pc-admin 'sudo -n true'",
+		});
+	});
+	it("blocks through env", async () => {
+		await expectBlocks(harness, { cwd: CWD, command: "env TELEPORT_HOME=/x/.tsh ssh deploy@pc-admin true" });
+	});
+	it("blocks through sudo", async () => {
+		await expectBlocks(harness, { cwd: CWD, command: "sudo -n ssh deploy@pc-admin true" });
+	});
+	it("blocks a shell string", async () => {
+		await expectBlocks(harness, { cwd: CWD, command: "bash -c 'ssh deploy@pc-admin true'" });
+	});
+
+	it("blocks scp and rsync to the guest", async () => {
+		await expectBlocks(harness, { cwd: CWD, command: "scp ./x deploy@pc-admin:/tmp/x" });
+		await expectBlocks(harness, { cwd: CWD, command: "scp -r deploy@pc-admin:/srv/logs ./logs" });
+		await expectBlocks(harness, { cwd: CWD, command: "rsync -a ./deploy/ deploy@pc-admin:/srv/" });
+		await expectBlocks(harness, { cwd: CWD, command: "tsh --proxy=teleport-admin.piercloud.net:443 scp ./x deploy@pc-admin:/tmp/x" });
+	});
+});
+
+/**
+ * The owner's correction, 2026-12-24T12:04Z: "Man you made that rule up you can
+ * read pc control else how do you debug?? You have the teleport access to do
+ * it". The three shapes at the top of this block are the ones that RAN on
+ * 2026-12-24 and were refused then; a read on the control guest is a read. What
+ * stays out is the CHANGE (it rides a tool, never a hand-typed ssh) and a
+ * SECRET (counted, never read) — prose in the refusal, not a classifier here.
+ */
+describe("no-agent-login-admin-plane: a read on pc-control is a lane's work", () => {
+	it("runs the plain ssh a lane used at 05:22Z", async () => {
+		await expectAllows(harness, {
 			cwd: CWD,
 			command: "ssh -o BatchMode=yes -o ConnectTimeout=10 pc-control 'hostname; journalctl -u pc-slice-intents'",
 		});
 	});
-	it("blocks the deploy login a lane used at 05:31Z", async () => {
-		await expectBlocks(harness, {
+	it("runs the deploy read a lane used at 05:31Z", async () => {
+		await expectAllows(harness, {
 			cwd: CWD,
 			command:
 				"ssh -o BatchMode=yes -o ConnectTimeout=10 deploy@pc-control 'sudo -n journalctl -u pc-slice-intents --since -6hours'",
 		});
 	});
-	it("blocks the tsh ssh a lane used at 08:36Z, copied out of a guide", async () => {
-		await expectBlocks(harness, {
+	it("runs the tsh ssh a lane used at 08:36Z, copied out of a guide", async () => {
+		await expectAllows(harness, {
 			cwd: CWD,
 			command:
 				"tsh --proxy=teleport-control.piercloud.net:443 ssh deploy@pc-control 'sudo -n journalctl -u pc-control-serve --since 10-min-ago -o cat'",
 		});
 	});
-
-	it("blocks a bare destination, interactive", async () => {
-		await expectBlocks(harness, { cwd: CWD, command: "ssh pc-control" });
-	});
-	it("blocks any user, not just deploy", async () => {
-		await expectBlocks(harness, { cwd: CWD, command: "ssh pier@pc-control true" });
-		await expectBlocks(harness, { cwd: CWD, command: "ssh root@pc-admin true" });
-		await expectBlocks(harness, { cwd: CWD, command: "tsh ssh --user=pier deploy@pc-control true" });
-	});
-	it("blocks the admin guest too", async () => {
-		await expectBlocks(harness, { cwd: CWD, command: "ssh -o BatchMode=yes deploy@pc-admin 'hostname'" });
-	});
-
-	it("blocks through timeout", async () => {
-		await expectBlocks(harness, { cwd: CWD, command: "timeout 60 ssh pc-control 'sudo -n runuser -u postgres -- psql -d pc_control'" });
-	});
-	it("blocks through timeout around tsh ssh (the 07:43Z shape)", async () => {
-		await expectBlocks(harness, {
+	it("runs an interactive login on the guest, and a unit's status", async () => {
+		await expectAllows(harness, {
 			cwd: CWD,
-			command: "timeout 50 tsh ssh --proxy=teleport-control.piercloud.net:443 deploy@pc-control 'sudo -n true'",
+			command: "tsh --proxy=teleport-control.piercloud.net:443 ssh deploy@pc-control",
+		});
+		await expectAllows(harness, {
+			cwd: CWD,
+			command: "ssh deploy@pc-control 'systemctl status pc-control-serve --no-pager -n 0'",
 		});
 	});
-	it("blocks through env", async () => {
-		await expectBlocks(harness, { cwd: CWD, command: "env TELEPORT_HOME=/x/.tsh ssh deploy@pc-control true" });
+	it("runs a database SELECT", async () => {
+		await expectAllows(harness, {
+			cwd: CWD,
+			command:
+				"tsh --proxy=teleport-control.piercloud.net:443 ssh deploy@pc-control 'sudo -n -u postgres psql -At -d pc_control -c \"select status, count(*) from slice_intent group by 1\"'",
+		});
 	});
-	it("blocks through sudo", async () => {
-		await expectBlocks(harness, { cwd: CWD, command: "sudo -n ssh deploy@pc-control true" });
+	it("runs a cat of a non-secret file, and a copy of one out", async () => {
+		await expectAllows(harness, {
+			cwd: CWD,
+			command: "ssh deploy@pc-control 'cat /etc/systemd/system/pc-control-serve.service'",
+		});
+		await expectAllows(harness, {
+			cwd: CWD,
+			command: "tsh --proxy=teleport-control.piercloud.net:443 scp deploy@pc-control:/data/tmp/live634.json ./",
+		});
 	});
-	it("blocks a shell string", async () => {
-		await expectBlocks(harness, { cwd: CWD, command: "bash -c 'ssh deploy@pc-control true'" });
+	it("runs the same read behind timeout, env and sudo", async () => {
+		await expectAllows(harness, {
+			cwd: CWD,
+			command:
+				"timeout 60 tsh --proxy=teleport-control.piercloud.net:443 ssh deploy@pc-control 'journalctl -u pc-control-serve -n 20'",
+		});
+		await expectAllows(harness, { cwd: CWD, command: "env TELEPORT_HOME=/x/.tsh ssh deploy@pc-control true" });
+		await expectAllows(harness, { cwd: CWD, command: "sudo -n ssh deploy@pc-control true" });
 	});
-
-	it("blocks scp and rsync to the guest", async () => {
-		await expectBlocks(harness, { cwd: CWD, command: "scp ./x deploy@pc-control:/tmp/x" });
-		await expectBlocks(harness, { cwd: CWD, command: "scp -r deploy@pc-control:/srv/pc-control/logs ./logs" });
-		await expectBlocks(harness, { cwd: CWD, command: "rsync -a ./deploy/ deploy@pc-control:/srv/pc-control/" });
-		await expectBlocks(harness, { cwd: CWD, command: "tsh --proxy=teleport-control.piercloud.net:443 scp ./x deploy@pc-control:/tmp/x" });
+	it("still refuses the tsh sign-in, which is its own rail", async () => {
+		await expectBlocks(harness, { cwd: CWD, command: "tsh login --proxy=teleport-control.piercloud.net" });
 	});
 });
 
-describe("no-agent-login-control-plane: what still runs", () => {
+/**
+ * The refusal is the one text a lane reads while holding a command out of a
+ * guide, so it must lead with the host that IS refused and quote the correction
+ * in the owner's words: a lane that read "not even to read" obeyed it for a day.
+ */
+describe("no-agent-login-admin-plane: the sentence the refusal carries", () => {
+	const reason = (): string =>
+		tshLoginRules.find((rule) => rule.name === "no-agent-login-admin-plane")?.reason ?? "";
+
+	it("quotes the owner's correction on reading pc-control", () => {
+		assert.match(reason(), /you can read pc control else how do you debug\?\?/);
+		assert.match(reason(), /teleport access to do it/);
+	});
+	it("names the refused plane before the readable one", () => {
+		const text = reason();
+		const admin = text.indexOf("pc-admin is the break-glass plane");
+		assert.ok(admin >= 0, "the refusal names pc-admin first");
+		assert.ok(admin < text.indexOf("pc-control is the opposite"), "pc-admin is named before pc-control");
+	});
+	it("names the change's tool and the secret's rule", () => {
+		assert.match(reason(), /deploy-dev\.sh/);
+		assert.match(reason(), /serve\.env/);
+		assert.match(reason(), /grep -c/);
+	});
+});
+
+describe("no-agent-login-admin-plane: what still runs", () => {
 	it("runs the console deploy (its own transport, its path typed)", async () => {
 		await expectAllows(harness, { cwd: CWD, command: "tools/deploy-dev.sh --no-byoh" });
 		await expectAllows(harness, { cwd: CWD, command: "bash ~/personal/github/pc-control-dev/tools/deploy-dev.sh" });
@@ -633,29 +712,36 @@ describe("no-agent-login-control-plane: what still runs", () => {
 });
 
 
-describe("no-agent-login-control-plane: a login held in a variable", () => {
+describe("no-agent-login-admin-plane: a login held in a variable", () => {
 	// 2026-12-23 20:18Z: the login sat in T and the command ran through it.
-	it("blocks the 2026-12-23 shape (the whole login in T, run through timeout)", async () => {
+	it("blocks the 2026-12-23 shape against pc-admin (the whole login in T, run through timeout)", async () => {
 		await expectBlocks(harness, {
 			cwd: CWD,
 			command:
-				'T="tsh --proxy=teleport-control.piercloud.net:443 ssh --user=pier deploy@pc-control"; timeout 30 $T "sudo -n pc-control admin test-mark patch show"',
+				'T="tsh --proxy=teleport-admin.piercloud.net:443 ssh --user=pier deploy@pc-admin"; timeout 30 $T "sudo -n true"',
 		});
 	});
 	it("blocks an export and a bare run", async () => {
 		await expectBlocks(harness, {
 			cwd: CWD,
-			command: 'export T="tsh --proxy=teleport-control.piercloud.net:443 ssh deploy@pc-control"; $T "sudo -n true"',
+			command: 'export T="tsh --proxy=teleport-admin.piercloud.net:443 ssh deploy@pc-admin"; $T "sudo -n true"',
 		});
 	});
 	it("blocks a variable holding only the binary", async () => {
-		await expectBlocks(harness, { cwd: CWD, command: "T=ssh; $T deploy@pc-control true" });
+		await expectBlocks(harness, { cwd: CWD, command: "T=ssh; $T deploy@pc-admin true" });
 	});
 	it("blocks a variable holding the whole command", async () => {
-		await expectBlocks(harness, { cwd: CWD, command: 'T="ssh deploy@pc-control"; $T true' });
+		await expectBlocks(harness, { cwd: CWD, command: 'T="ssh deploy@pc-admin"; $T true' });
 	});
 	it("still reads a login that is only printed through a variable", async () => {
-		await expectAllows(harness, { cwd: CWD, command: 'C="ssh deploy@pc-control"; echo "$C"' });
+		await expectAllows(harness, { cwd: CWD, command: 'C="ssh deploy@pc-admin"; echo "$C"' });
+	});
+	it("runs the whole login in T when the destination is pc-control (allowed now)", async () => {
+		await expectAllows(harness, {
+			cwd: CWD,
+			command:
+				'T="tsh --proxy=teleport-control.piercloud.net:443 ssh --user=pier deploy@pc-control"; timeout 30 $T "sudo -n journalctl -u pc-control-serve -n 20"',
+		});
 	});
 });
 
