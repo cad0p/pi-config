@@ -20,6 +20,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import {
 	expectAllows,
@@ -390,6 +391,21 @@ describe("secret-file-read-guard", () => {
 
 	for (const command of [
 		"sudo cat /etc/pc-tenant/*",
+		"grep \"\" .env",
+		"grep -n '' ~/.npmrc",
+		"rg '' .env",
+		"grep --color token ~/.npmrc",
+		"sed -e's/a/b/' ~/.npmrc",
+		"grep -etoken ~/.npmrc",
+		"grep -A3 token ~/.npmrc",
+		"grep -rn X --include '*.env' .",
+		"rg -g '*.env' X",
+		"sudo grep -r '' /etc/pc-tenant",
+		"cat $(find /etc/pc-tenant -type f)",
+		"python3 -m json.tool ~/.pi/agent/auth.json",
+		"awk '/TOKEN/' .env",
+		"cut -d= -f2 /etc/pc-tenant/restic.env",
+		"egrep . ~/.npmrc",
 		"cat /etc/pc-tenant/gate-client-secret",
 		"sudo head -c 20 /etc/pc-tenant/any-new-name",
 		"tail -n1 /etc/pc-tenant/pocket-id-oidc-home.json",
@@ -414,6 +430,17 @@ describe("secret-file-read-guard", () => {
 
 	for (const command of [
 		"ssh root@box 'cat /etc/pc-tenant/*'",
+		"cd /etc/pc-tenant && sudo cat *",
+		"ssh root@box 'cat $(find /etc/pc-tenant -type f)'",
+		"ssh root@box 'python3 -m json.tool /etc/pc-tenant/pocket-id-oidc-home.json'",
+		"ssh root@box 'egrep . /etc/pc-tenant/x'",
+		"ssh root@box 'export D=/etc/pc-tenant; cat $D/x'",
+		"ssh root@box 'find /etc/pc-tenant -type f -exec sh -c \"cat {}\" \\;'",
+		"ssh root@box 'T=$(cat /etc/pc-tenant/x); echo \"$T\"'",
+		"ssh root@box 'T=\"$(cat /etc/pc-tenant/x)\"; echo $T'",
+		"incus exec box -- grep -r '' /etc/pc-tenant",
+		"ssh root@box \"grep -r '' /etc\"",
+		"ssh root@box 'sudo find /etc/pc-tenant -type f | xargs sudo cat'",
 		"sudo find /etc/pc-tenant -type f -exec cat {} +",
 		"find /etc/pc-tenant -type f -exec cat {} +",
 		"ssh root@box \"sudo cat /etc/pc-tenant/gate-client-secret\"",
@@ -458,6 +485,19 @@ describe("secret-file-read-guard", () => {
 
 	for (const command of [
 		"sudo ls -l /etc/pc-tenant",
+		"pip install 'foo[test-all]'",
+		"mkdir -p 'app/[user-id]'",
+		"notify-send \"[pi-config] done\"",
+		"pi -p \"[lane-a] read the PR\"",
+		"ssh -i ~/.ssh/id_ed25519 root@box 'ls /tmp/*.log | xargs tail -n 5'",
+		"timeout 20 node --env-file=.env scripts/x.mjs",
+		"docker exec app node --env-file=.env x.js",
+		"ssh root@box 'grep -rn nameserver /etc'",
+		"ssh root@box 'T=$(cat /etc/pc-tenant/x); curl -sS -H @/root/h https://x.example/$T'",
+		"cat /etc/pc-tenant/gates.yaml",
+		"grep -v '.env' notes.txt",
+		"sort notes.txt",
+		"cut -d: -f1 /etc/passwd",
 		"sudo stat -c '%a %n' /etc/pc-tenant/*",
 		"sudo sha256sum /etc/pc-tenant/*",
 		"sudo grep -c . /etc/pc-tenant/gate-client-secret",
@@ -504,10 +544,29 @@ describe("secret-file-read-guard", () => {
 	for (const command of [
 		"ssh root@box bash <<'EOF'\ncat /etc/pc-tenant/x\nEOF",
 		"for f in /etc/pc-tenant/*; do cat \"$f\"; done",
+		"cat < ~/.npmrc",
+		"sudo find /etc/pc-tenant -type f | xargs sudo cat",
 	]) {
 		it("known gap, not seen: " + command, async () => {
 			await expectAllows(harness, { command });
 		});
 	}
-});
 
+	// ---- the judgement itself stays cheap: it runs on every command ----
+
+	for (const [what, command] of [
+		["a banner of asterisks", 'foo "' + "*".repeat(60) + 'WARNING x"'],
+		["stars between letters", 'foo "' + "*a?".repeat(60) + '"'],
+		["a long program", "python3 -c '" + "x".repeat(100_000) + "'"],
+		["a long program over ssh", 'ssh root@box "python3 -c ' + "'" + "x".repeat(100_000) + "'" + '"'],
+		["a long text over ssh", "ssh root@box '" + "echo some words here; ".repeat(9_000) + "'"],
+		["unbalanced quotes and brackets", "ssh root@box 'echo \"[z-a] $( `'"],
+		["deep nesting", 'ssh box "' + "$(".repeat(500) + '"'],
+	] as const) {
+		it("is quick on " + what, async () => {
+			const from = performance.now();
+			await expectAllows(harness, { command });
+			assert.ok(performance.now() - from < 2_000);
+		});
+	}
+});
