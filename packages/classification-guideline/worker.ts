@@ -10,10 +10,17 @@ import { DEFAULT_ROUTE } from "./shared/render.js";
 export default defineFacet((host) => {
   contribute(host, classificationPlugin.id("rules"), (self) => {
     const typed = self.registry(TypedModels);
-    // Pi Roam knows a provider by an id of its own; the shipped route is recognised by its model.
+    // Pi Roam's `classify` takes a provider by an id of Pi Roam's own, so that id is what the sentence names. The
+    // shipped route is recognised by its model; render() knows it by pi's provider id, which is swapped after.
+    let shipped: string = DEFAULT_ROUTE.provider;
     const routes = async (context: Parameters<NonNullable<typeof typed.value>["list"]>[2]) =>
       ((await typed.value?.list("classifier", undefined, context)) ?? []).flatMap((row) =>
-        row.models.map(({ model }) => ({ provider: model === DEFAULT_ROUTE.id ? DEFAULT_ROUTE.provider : row.name, id: String(model) })),
+        row.models.map(({ model }) => {
+          const id = String(model);
+          if (id !== DEFAULT_ROUTE.id) return { provider: String(row.provider), id };
+          shipped = String(row.provider);
+          return { provider: DEFAULT_ROUTE.provider, id };
+        }),
       );
     let now: Awaited<ReturnType<typeof routes>> = [];
     const rules = createClassification({ models: { classifiers: () => now } });
@@ -25,7 +32,7 @@ export default defineFacet((host) => {
           render: async (_input: unknown, context: Parameters<typeof routes>[0]) => {
             // While the session's models are still loading there is nothing to name; the next request asks again.
             now = await routes(context).catch(() => []);
-            return one.render();
+            return one.render()?.replace("on `" + DEFAULT_ROUTE.provider + "`", () => "on `" + shipped + "`");
           },
         })),
       },
