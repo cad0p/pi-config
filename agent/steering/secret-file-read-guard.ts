@@ -84,6 +84,11 @@
  *     Inside a carried command line both are seen.
  *   - the other way round, a harmless pipe on this machine is refused:
  *     `ssh HOST 'cat F' | sha256sum`. Put the digest inside the quotes.
+ *   - refused too, though it prints nothing: a secret read straight into another
+ *     command's argument (`ssh HOST 'curl -H "…$(cat F)"'`). Put it into a
+ *     variable first (`T=$(cat F); curl …`).
+ *   - `F=$(ls FOLDER/*); cat $F` and `T=$(<FILE); echo $T` in a carried line,
+ *     and `perl -ne 'print' FILE`.
  *   - a here-document (`ssh HOST bash <<EOF`), a script that is copied over and
  *     then run, and `tar c FOLDER` over ssh: no text to judge, or not a
  *     printing consumer. A loop on THIS machine (`for f in FOLDER/*; do cat
@@ -361,6 +366,17 @@ function ddPrints(operands: readonly string[]): boolean {
 	});
 }
 
+/**
+ * `cut -d= -f1 .env` prints the names and no value. Only for env files: in a
+ * file that holds the bare secret, a line without a `=` comes out whole.
+ */
+function cutPrints(operands: readonly string[]): boolean {
+	const flags = operands.join(" ");
+	const namesOnly = /(?:^| )-d ?['"]?=/.test(flags) && /(?:^| )-f ?1(?: |$)/.test(flags);
+	const secrets = operands.filter((op) => isSecretPath(op));
+	return !namesOnly || !secrets.every((op) => /(?:^|\/)(?:\.env(?:\.[^/]*)?|[^/]*\.env)$/.test(op));
+}
+
 /** Would this consumer ref print the secret anyway? */
 function consumerPrints(
 	basename: string,
@@ -386,6 +402,8 @@ function consumerPrints(
 			return cpWritesStdout(operands);
 		case "dd":
 			return ddPrints(operands);
+		case "cut":
+			return cutPrints(operands);
 		default:
 			return true;
 	}
@@ -514,8 +532,17 @@ const PATTERN_TOOLS: Readonly<Record<string, PatternTool>> = {
  * the file.
  */
 export function fileOperands(basename: string, operands: readonly string[]): string[] {
+	return readOperands(basename, operands).files;
+}
+
+/** The files a consumer reads, and its pattern when the command line shows one. */
+function readOperands(
+	basename: string,
+	operands: readonly string[],
+): { files: string[]; pattern: string | undefined } {
 	const tool = PATTERN_TOOLS[basename];
-	if (tool === undefined) return operands.filter((op) => op !== "");
+	if (tool === undefined) return { files: operands.filter((op) => op !== ""), pattern: undefined };
+	let pattern: string | undefined;
 	const plain: string[] = [];
 	/** What a flag says to read: an `--include` or a `-g` that names a secret. */
 	const named: string[] = [];
@@ -532,7 +559,12 @@ export function fileOperands(basename: string, operands: readonly string[]): str
 			const flag = eq === -1 ? op : op.slice(0, eq);
 			const value = eq === -1 ? (operands[i + 1] ?? "") : op.slice(eq + 1);
 			const takes = [tool.longValue, tool.longPattern, tool.longFiles].some((re) => re.test(flag));
-			if (tool.longPattern.test(flag)) patternSeen = true;
+			if (tool.longPattern.test(flag)) {
+				patternSeen = true;
+				// A pattern file is read too, and its lines decide what is printed.
+				if (flag === "--file") named.push(value);
+				else pattern = value;
+			}
 			if (tool.longFiles.test(flag) && !value.startsWith("!")) named.push(value);
 			if (takes && eq === -1) i += 1;
 			continue;
@@ -547,7 +579,11 @@ export function fileOperands(basename: string, operands: readonly string[]): str
 				if (!isPattern && !isFiles && !tool.value.includes(letter)) continue;
 				const attached = op.slice(c + 1);
 				const value = attached === "" ? (operands[i + 1] ?? "") : attached;
-				if (isPattern) patternSeen = true;
+				if (isPattern) {
+					patternSeen = true;
+					if (letter === "f") named.push(value);
+					else pattern = value;
+				}
 				if (isFiles && !value.startsWith("!")) named.push(value);
 				if (attached === "") i += 1;
 				break;
@@ -556,7 +592,10 @@ export function fileOperands(basename: string, operands: readonly string[]): str
 		}
 		plain.push(op);
 	}
-	return [...(patternSeen ? plain : plain.slice(1)), ...named].filter((op) => op !== "");
+	return {
+		files: [...(patternSeen ? plain : plain.slice(1)), ...named].filter((op) => op !== ""),
+		pattern: patternSeen ? pattern : plain[0],
+	};
 }
 
 /** Binaries that run the text they are given somewhere this layer cannot see. */
@@ -688,10 +727,12 @@ function isConsumer(word: string): boolean {
 	return (SECRET_PRINT_CONSUMERS as readonly string[]).includes(name) || isInterpreter(name);
 }
 
-/** `python3 -m json.tool FILE`: the module prints the file it is given. */
+/** Python modules that print the file they are given (`python3 -m json.tool FILE`). */
+const PRINTING_MODULES = new Set(["json.tool", "json", "base64", "quopri", "tokenize"]);
+
 function modulePrints(operands: readonly string[]): boolean {
 	const at = operands.findIndex((op) => /^-[a-zA-Z]*m$/.test(op));
-	return at !== -1 && operands.slice(at + 2).some((op) => isSecretPath(op));
+	return at !== -1 && PRINTING_MODULES.has(operands[at + 1] ?? "") && operands.slice(at + 2).some((op) => isSecretPath(op));
 }
 
 /** The program text an interpreter is given on its command line, or "". */
@@ -701,13 +742,31 @@ function programOf(operands: readonly string[]): string {
 	return at === -1 ? "" : operands.slice(at + 1).join(" ");
 }
 
+/**
+ * The paths a listing in these words could give out: `ls FOLDER`, `find`,
+ * `rg -l PATTERN DIR` (its pattern is no path, and what `find` is told to
+ * leave out is not listed).
+ */
+function listedOperands(words: readonly string[]): string[] {
+	const at = words.findIndex((w) => LISTERS.has(commandName(w)));
+	if (at === -1) return [];
+	const name = commandName(words[at] ?? "");
+	const rest = words.slice(at + 1);
+	if (name !== "find") return fileOperands(name, rest);
+	const out: string[] = [];
+	for (let i = 0; i < rest.length; i += 1) {
+		const w = rest[i] ?? "";
+		if (/^-(?:exec|execdir|ok|okdir)$/.test(w)) break;
+		if (w === "!" || w === "-not") i += 2;
+		else out.push(w);
+	}
+	return out;
+}
+
 /** Is this word a substitution that lists secret files: `$(find FOLDER)`? */
 function listsSecret(word: string): boolean {
 	if (!/\$\(|`/.test(word)) return false;
-	return segmentsOf(word).some(({ words }) => {
-		const at = words.findIndex((w) => LISTERS.has(commandName(w)));
-		return at !== -1 && words.slice(at + 1).some((w) => isSecretPath(w));
-	});
+	return segmentsOf(word).some(({ words }) => listedOperands(words).some((w) => isSecretPath(w)));
 }
 
 /**
@@ -715,9 +774,8 @@ function listsSecret(word: string): boolean {
  * its files, but prints them only when the pattern is in there: refused when
  * the pattern matches everything or asks for a secret by name.
  */
-function patternSeeksSecret(operands: readonly string[]): boolean {
-	const words = operands.filter((op) => !op.startsWith("-") && !op.startsWith("/"));
-	const pattern = words[0] ?? "";
+function patternSeeksSecret(basename: string, operands: readonly string[]): boolean {
+	const pattern = readOperands(basename, operands).pattern ?? "";
 	return !/[\w]{2}/.test(pattern) || /secret|passw|token|credential|cookie|api.?key|client/i.test(pattern);
 }
 
@@ -769,19 +827,32 @@ function readsRecursively(basename: string, operands: readonly string[]): boolea
 	return operands.some((op) => /^-[a-zA-Z]*[rR]/.test(op) || /^--(?:dereference-)?recursive$/.test(op));
 }
 
+/** What a shell text knows about its variables; a text inside it inherits it. */
+interface Scope {
+	/** Shell variables that hold a secret path. */
+	readonly paths: ReadonlySet<string>;
+	/** Shell variables that hold a secret itself (`T=$(cat FILE)`). */
+	readonly values: ReadonlySet<string>;
+}
+
 /**
  * Would running this shell text somewhere else print a secret file?
  *
- * `strict` asks for the consumer at the command position; without it the first
- * consumer word of a command counts, because what stands before it is the
- * carrier's own argument list (`exec NAME -- cat F`).
+ * `strict` asks for the consumer at the command position, or behind a carrier's
+ * own argument list (`exec NAME -- cat F`). Without it the first consumer word
+ * of any command counts, so that an unknown wrapper is seen through; that is
+ * for text known to be a command line and not prose.
  */
-export function payloadPrintsSecret(text: string, strict = false, startIn = "", depth = 0): boolean {
+export function payloadPrintsSecret(
+	text: string,
+	strict = false,
+	startIn = "",
+	depth = 0,
+	outer?: Scope,
+): boolean {
 	const segments = segmentsOf(text);
-	/** Shell variables that hold a secret path. */
-	const paths = new Set<string>();
-	/** Shell variables that hold a secret itself (`T=$(cat FILE)`). */
-	const values = new Set<string>();
+	const paths = new Set<string>(outer?.paths);
+	const values = new Set<string>(outer?.values);
 	let cwd = startIn;
 	let loopVariable = "";
 	/** The commands piped into this one list secret paths. */
@@ -791,6 +862,8 @@ export function payloadPrintsSecret(text: string, strict = false, startIn = "", 
 		const name = /^\$\{?(\w+)/.exec(op)?.[1];
 		return name !== undefined && names.has(name);
 	};
+	const speaksValue = (op: string): boolean =>
+		[...op.matchAll(/\$\{?(\w+)/g)].some((m) => values.has(m[1] ?? ""));
 	const names = (op: string): boolean => {
 		if (isSecretPath(op) || held(op, paths)) return true;
 		return cwd !== "" && !/^[-/~$]/.test(op) && isSecretPath(cwd + "/" + op);
@@ -800,8 +873,7 @@ export function payloadPrintsSecret(text: string, strict = false, startIn = "", 
 		const segment = segments[s] ?? { words: [], end: "" };
 		const { plain, inputs, toFile } = splitRedirects(segment.words);
 		const fromPipe: boolean = pipedPaths;
-		const lister = plain.findIndex((w) => LISTERS.has(commandName(w)));
-		const lists = lister !== -1 && plain.slice(lister + 1).some(names);
+		const lists = listedOperands(plain).some(names);
 		pipedPaths = segment.end === "|" && (lists || fromPipe);
 		// `… | while read f; do cat $f`: the reading loop comes after a ";".
 		const first = commandIndex(plain);
@@ -833,7 +905,7 @@ export function payloadPrintsSecret(text: string, strict = false, startIn = "", 
 			if (names(m[2] ?? "")) paths.add(m[1] ?? "");
 			if (/^\$\([^]*\)$/.test(m[2] ?? "")) {
 				captured.add(w);
-				if (depth < MAX_DEPTH && payloadPrintsSecret((m[2] ?? "").slice(2, -1), true, cwd, depth + 1)) {
+				if (depth < MAX_DEPTH && payloadPrintsSecret((m[2] ?? "").slice(2, -1), true, cwd, depth + 1, { paths, values })) {
 					values.add(m[1] ?? "");
 				}
 			}
@@ -856,20 +928,34 @@ export function payloadPrintsSecret(text: string, strict = false, startIn = "", 
 				if (captured.has(w)) continue;
 				if (asText ? !/\$\(|`/.test(w) : !/\s/.test(w)) continue;
 				const inner = takesPaths ? w.replace(/\{\}|"?\$[@*0-9]"?/g, SOME_SECRET) : w;
-				if (payloadPrintsSecret(inner, asText, cwd, depth + 1)) return true;
+				// Strict: what an unknown command is given may be prose (a prompt).
+				if (payloadPrintsSecret(inner, true, cwd, depth + 1, { paths, values })) return true;
 			}
 		}
 
 		let at = isConsumer(plain[first] ?? "") ? first : -1;
 		if (execAt !== -1) at = isConsumer(plain[execAt + 1] ?? "") ? execAt + 1 : -1;
 		else if (at === -1 && command === "xargs") at = plain.findIndex((w, i) => i > first && isConsumer(w));
-		else if (at === -1 && !strict && !TEXT_TAKERS.has(command)) at = plain.findIndex(isConsumer);
+		else if (at === -1 && !TEXT_TAKERS.has(command)) {
+			const seesThrough =
+				!strict || REMOTE_CARRIERS.has(command) ||
+				plain.slice(0, first).some((w) => ["sudo", "doas"].includes(commandName(w)));
+			if (seesThrough) at = plain.findIndex(isConsumer);
+		}
 		const digested =
 			segment.end === "|" &&
 			DIGESTS.has(commandName(segments[s + 1]?.words[commandIndex(segments[s + 1]?.words ?? [])] ?? ""));
 		if (toFile || digested) continue;
-		if ((command === "echo" || command === "printf") && segment.end !== "|" && plain.some((w) => held(w, values))) {
-			return true;
+		if ((command === "echo" || command === "printf") && plain.some(speaksValue)) {
+			// Handed on through a pipe it is out only when the next one prints it.
+			const next = segment.end === "|" ? splitRedirects(segments[s + 1]?.words ?? []) : undefined;
+			if (next === undefined) return true;
+			const to = commandIndex(next.plain);
+			const name = commandName(next.plain[to] ?? "");
+			const passesOn = name === "tr" || name === "tee" ||
+				(isConsumer(name) && !isInterpreter(name) && consumerPrints(name, next.plain.slice(to + 1)));
+			if (passesOn && !next.toFile) return true;
+			continue;
 		}
 		if (at === -1) {
 			// `file pull NAME/etc/x/y -`: the carrier's own way to print a file.
@@ -894,7 +980,7 @@ export function payloadPrintsSecret(text: string, strict = false, startIn = "", 
 				((segment.end === "$(" || segment.end === "`") && next !== undefined &&
 					listsSecret("$(" + next.words.map(quoted).join(" ") + ")")) ||
 				(readsRecursively(basename, operands) &&
-					((files.some(isAboveSecretFolder) && patternSeeksSecret(operands)) ||
+					((files.some(isAboveSecretFolder) && patternSeeksSecret(basename, operands)) ||
 						(files.length === 0 && cwd !== "" && isSecretPath(cwd))));
 			prints = reaches && consumerPrints(basename, operands);
 		}
@@ -924,12 +1010,13 @@ export const printsSecretFileInPayload = definePredicate<BooleanLeafArgs>(
 		const lines = words.filter((w) => /\s/.test(w));
 		// `cd FOLDER && sudo cat *`: a local carrier runs where this shell stands.
 		const here = ctx.walkerState?.cwd;
-		const cwd = LOCAL_CARRIERS.has(basename) && typeof here === "string" && isSecretPath(here) ? here : "";
+		const cwd = LOCAL_CARRIERS.has(basename) && typeof here === "string" &&
+			(isSecretPath(here) || isAboveSecretFolder(here)) ? here : "";
 		const joined = [basename, ...(JOINING_CARRIERS.has(basename) ? words : words.map(quoted))].join(" ");
-		// An unknown tool may take prose (a commit message, a prompt), so there
-		// the text must BE a command line, not merely speak of one.
+		// A quoted word may be prose (a commit message, a prompt), so it must BE a
+		// command line, not merely speak of one. What ssh is given always is one.
 		const hit =
-			lines.some((w) => payloadPrintsSecret(w, !carrier, cwd)) ||
+			lines.some((w) => payloadPrintsSecret(w, !JOINING_CARRIERS.has(basename), cwd)) ||
 			((carrier || lines.length === 0) && payloadPrintsSecret(joined, false, cwd));
 		return hit === expected;
 	},

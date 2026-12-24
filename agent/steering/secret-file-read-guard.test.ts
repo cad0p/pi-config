@@ -391,6 +391,11 @@ describe("secret-file-read-guard", () => {
 
 	for (const command of [
 		"sudo cat /etc/pc-tenant/*",
+		"grep -f .env notes.txt",
+		"cut -d= -f2 .env",
+		"cut -d= -f1 /etc/pc-tenant/gate-cookie-secret",
+		"cat $(rg -l token /etc/pc-tenant)",
+		"python3 -m base64 ~/.npmrc",
 		"grep \"\" .env",
 		"grep -n '' ~/.npmrc",
 		"rg '' .env",
@@ -430,6 +435,15 @@ describe("secret-file-read-guard", () => {
 
 	for (const command of [
 		"ssh root@box 'cat /etc/pc-tenant/*'",
+		"ssh root@box 'T=$(cat /etc/pc-tenant/x); echo \"token=$T\"'",
+		"ssh root@box 'T=$(cat /etc/pc-tenant/x); echo \"$T\" | head -c 6'",
+		"ssh root@box 'T=$(cat /etc/pc-tenant/x); printf %s \"$T\" | tr -d a'",
+		"ssh root@box 'for f in /etc/pc-tenant/*; do v=$(cat $f); echo \"$f: $v\"; done'",
+		"ssh root@box 'for f in /etc/pc-tenant/*; do echo \"$f: $(cat $f)\"; done'",
+		"cd /etc && sudo cat pc-tenant/x",
+		"docker exec box sh -c \"sudo -u root -- cat /etc/pc-tenant/x\"",
+		"ssh root@box 'incus exec c -- cat /etc/pc-tenant/x'",
+		"ssh root@box 'grep -rn -A 3 password /etc'",
 		"cd /etc/pc-tenant && sudo cat *",
 		"ssh root@box 'cat $(find /etc/pc-tenant -type f)'",
 		"ssh root@box 'python3 -m json.tool /etc/pc-tenant/pocket-id-oidc-home.json'",
@@ -485,6 +499,20 @@ describe("secret-file-read-guard", () => {
 
 	for (const command of [
 		"sudo ls -l /etc/pc-tenant",
+		"cut -d= -f1 .env",
+		"cut -d '=' -f 1 .env",
+		"cat $(rg -l process.env src)",
+		"head -5 $(rg -l process.env src)",
+		"sed -n 1,5p $(rg -l process.env src)",
+		"grep -n foo $(rg -l process.env src)",
+		"python3 -m venv .env",
+		"timeout 600 pi -p \"Never cat .env\"",
+		"bash tools/note.sh \"never cat .env here\"",
+		"ssh root@box 'grep -rn -A 3 nameserver /etc'",
+		"ssh root@box 'grep -rn /usr/local/bin/foo /etc'",
+		"find . -type f ! -name '*.key' -exec grep -n foo {} +",
+		"ssh root@box 'T=$(cat /etc/pc-tenant/x); echo \"$T\" | sha256sum'",
+		"ssh root@box 'cut -d= -f1 /etc/pc-tenant/restic.env'",
 		"pip install 'foo[test-all]'",
 		"mkdir -p 'app/[user-id]'",
 		"notify-send \"[pi-config] done\"",
@@ -545,6 +573,9 @@ describe("secret-file-read-guard", () => {
 		"ssh root@box bash <<'EOF'\ncat /etc/pc-tenant/x\nEOF",
 		"for f in /etc/pc-tenant/*; do cat \"$f\"; done",
 		"cat < ~/.npmrc",
+		"perl -ne 'print' ~/.npmrc",
+		"ssh root@box 'F=$(ls /etc/pc-tenant/*); cat $F'",
+		"ssh root@box 'T=$(</etc/pc-tenant/x); echo $T'",
 		"sudo find /etc/pc-tenant -type f | xargs sudo cat",
 	]) {
 		it("known gap, not seen: " + command, async () => {
