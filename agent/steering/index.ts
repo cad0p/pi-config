@@ -116,7 +116,13 @@
 // entry point itself, ~/.pi/agent/scripts/tsh in front of the real
 // client: it refuses any auth command whose effective home holds no
 // valid certificate for the target proxy, naming the proxy and the home
-// instead of prompting. The cluster-specific Teleport rails (shared-home
+// instead of prompting. The same file owns the owner's NEXT ruling on the
+// same act (2026-12-23): no agent login on the control plane either —
+// an ssh/tsh ssh/scp/rsync whose DESTINATION is pc-control or pc-admin,
+// any user, is refused with the ruling and what to use instead, while a
+// tool that holds its own transport (the console deploy, the converge
+// tools) still runs because the agent types the tool's path.
+// The cluster-specific Teleport rails (shared-home
 // writes, --proxy pins, 'tsh ls --all', the wrong-cluster node check)
 // live in the piercloud sets, not here) and
 // ./secret-stdout-guard.ts (2026-12-16, two incidents one turn apart: an

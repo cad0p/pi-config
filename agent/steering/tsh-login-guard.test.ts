@@ -531,3 +531,104 @@ describe('the entry point: the owner headless ceremony', { skip: entrySkip }, ()
 		assert.match(r.stderr, /teleport-admin\.piercloud\.net/);
 	});
 });
+
+// ---------------------------------------------------------------------------
+// NO AGENT LOGIN ON THE CONTROL PLANE (owner ruling 2026-12-23T16:37Z)
+// ---------------------------------------------------------------------------
+
+describe("no-agent-login-control-plane: the act it refuses", () => {
+	// The three shapes that ran on 2026-12-24, verbatim from the sessions.
+	it("blocks the plain ssh a lane used at 05:22Z", async () => {
+		await expectBlocks(harness, {
+			cwd: CWD,
+			command: "ssh -o BatchMode=yes -o ConnectTimeout=10 pc-control 'hostname; journalctl -u pc-slice-intents'",
+		});
+	});
+	it("blocks the deploy login a lane used at 05:31Z", async () => {
+		await expectBlocks(harness, {
+			cwd: CWD,
+			command:
+				"ssh -o BatchMode=yes -o ConnectTimeout=10 deploy@pc-control 'sudo -n journalctl -u pc-slice-intents --since -6hours'",
+		});
+	});
+	it("blocks the tsh ssh a lane used at 08:36Z, copied out of a guide", async () => {
+		await expectBlocks(harness, {
+			cwd: CWD,
+			command:
+				"tsh --proxy=teleport-control.piercloud.net:443 ssh deploy@pc-control 'sudo -n journalctl -u pc-control-serve --since 10-min-ago -o cat'",
+		});
+	});
+
+	it("blocks a bare destination, interactive", async () => {
+		await expectBlocks(harness, { cwd: CWD, command: "ssh pc-control" });
+	});
+	it("blocks any user, not just deploy", async () => {
+		await expectBlocks(harness, { cwd: CWD, command: "ssh pier@pc-control true" });
+		await expectBlocks(harness, { cwd: CWD, command: "ssh root@pc-admin true" });
+		await expectBlocks(harness, { cwd: CWD, command: "tsh ssh --user=pier deploy@pc-control true" });
+	});
+	it("blocks the admin guest too", async () => {
+		await expectBlocks(harness, { cwd: CWD, command: "ssh -o BatchMode=yes deploy@pc-admin 'hostname'" });
+	});
+
+	it("blocks through timeout", async () => {
+		await expectBlocks(harness, { cwd: CWD, command: "timeout 60 ssh pc-control 'sudo -n runuser -u postgres -- psql -d pc_control'" });
+	});
+	it("blocks through timeout around tsh ssh (the 07:43Z shape)", async () => {
+		await expectBlocks(harness, {
+			cwd: CWD,
+			command: "timeout 50 tsh ssh --proxy=teleport-control.piercloud.net:443 deploy@pc-control 'sudo -n true'",
+		});
+	});
+	it("blocks through env", async () => {
+		await expectBlocks(harness, { cwd: CWD, command: "env TELEPORT_HOME=/x/.tsh ssh deploy@pc-control true" });
+	});
+	it("blocks through sudo", async () => {
+		await expectBlocks(harness, { cwd: CWD, command: "sudo -n ssh deploy@pc-control true" });
+	});
+	it("blocks a shell string", async () => {
+		await expectBlocks(harness, { cwd: CWD, command: "bash -c 'ssh deploy@pc-control true'" });
+	});
+
+	it("blocks scp and rsync to the guest", async () => {
+		await expectBlocks(harness, { cwd: CWD, command: "scp ./x deploy@pc-control:/tmp/x" });
+		await expectBlocks(harness, { cwd: CWD, command: "scp -r deploy@pc-control:/srv/pc-control/logs ./logs" });
+		await expectBlocks(harness, { cwd: CWD, command: "rsync -a ./deploy/ deploy@pc-control:/srv/pc-control/" });
+		await expectBlocks(harness, { cwd: CWD, command: "tsh --proxy=teleport-control.piercloud.net:443 scp ./x deploy@pc-control:/tmp/x" });
+	});
+});
+
+describe("no-agent-login-control-plane: what still runs", () => {
+	it("runs the console deploy (its own transport, its path typed)", async () => {
+		await expectAllows(harness, { cwd: CWD, command: "tools/deploy-dev.sh --no-byoh" });
+		await expectAllows(harness, { cwd: CWD, command: "bash ~/personal/github/pc-control-dev/tools/deploy-dev.sh" });
+	});
+	it("runs the converge tools", async () => {
+		await expectAllows(harness, { cwd: CWD, command: "tools/converge.sh --check" });
+		await expectAllows(harness, { cwd: CWD, command: "cd ~/personal/github/pc-control-dev && tools/converge-guest.sh" });
+	});
+	it("reads a pc-control file or checkout without logging in", async () => {
+		await expectAllows(harness, { cwd: CWD, command: "cat ~/personal/github/pc-control-dev/tools/deploy-dev.sh" });
+		await expectAllows(harness, { cwd: CWD, command: "rsync -a ./ ~/personal/github/pc-control-dev/" });
+		await expectAllows(harness, { cwd: CWD, command: "git -C ~/personal/github/pc-control-dev status -sb" });
+	});
+	it("reads the text of a login without taking it", async () => {
+		await expectAllows(harness, { cwd: CWD, command: "grep -rn 'ssh deploy@pc-control' docs/" });
+		await expectAllows(harness, { cwd: CWD, command: "echo 'ssh deploy@pc-control'" });
+	});
+	it("leaves the other hosts alone", async () => {
+		await expectAllows(harness, { cwd: CWD, command: "ssh -o BatchMode=yes deploy@pc-host-01 'incus list'" });
+		await expectAllows(harness, { cwd: CWD, command: "ssh deploy@pc-host-02 true" });
+		await expectAllows(harness, { cwd: CWD, command: "ssh -F ~/.local/state/tsh-agent/tutto/ssh_config root@teleport-tutto true" });
+		await expectAllows(harness, { cwd: CWD, command: "ssh pier@tutto true" });
+	});
+	it("leaves the read-only tsh verbs alone", async () => {
+		await expectAllows(harness, { cwd: CWD, command: "tsh ls --all" });
+		await expectAllows(harness, { cwd: CWD, command: "tsh --proxy=teleport-control.piercloud.net:443 status" });
+	});
+	it("leaves a host-shaped directory name alone", async () => {
+		await expectAllows(harness, { cwd: CWD, command: "ssh emsaps 'cd /var/lib/pc-control && ls'" });
+		await expectAllows(harness, { cwd: CWD, command: "rsync -a pc-control/ emsaps:/tmp/" });
+	});
+});
+
