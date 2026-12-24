@@ -12,6 +12,7 @@
 // with pi-steering 0.2.0 (rules are bash/write/edit only) and is
 // pinned as a KNOWN GAP at the end.
 
+import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -294,13 +295,83 @@ describe("secret-file-read-guard", () => {
 		await expectAllows(harness, { command: "bash -c 'grep -c token ~/.npmrc'" });
 	});
 
-	// ---- KNOWN GAP: the read tool (see the rule header) ----
+	// ---- pi's own sign-in files, and the glob the incident used (2026-12-24) ----
 
-	it("KNOWN GAP: allows the read tool on a secret path (pi-steering gates bash/write/edit only)", async () => {
-		await expectAllows(harness, {
-			type: "tool_call",
-			toolName: "read",
-			input: { path: `${homedir()}/.npmrc` },
+	it("blocks cat of pi's auth.json", async () => {
+		await expectBlocks(harness, { command: "cat " + homedir() + "/.pi/agent/auth.json" }, { rule: RULE });
+	});
+	it("blocks head of mcp-auth.json", async () => {
+		await expectBlocks(harness, { command: "head -3 " + homedir() + "/.pi/agent/mcp-auth.json" }, { rule: RULE });
+	});
+	it("blocks the incident GLOSS: cat ~/.pi/agent/*.json | head", async () => {
+		await expectBlocks(harness, { command: "cat ~/.pi/agent/*.json | head" }, { rule: RULE });
+	});
+	it("blocks a glob inside ~/.pi/agent even when the tail says nothing", async () => {
+		await expectBlocks(harness, { command: "head -20 ~/.pi/agent/*" }, { rule: RULE });
+	});
+	it("blocks auth.json under any directory", async () => {
+		await expectBlocks(harness, { command: "cat " + FIX + "/auth.json" }, { rule: RULE });
+	});
+	it("allows jq keys on pi's auth.json (names only)", async () => {
+		await expectAllows(harness, { command: "jq keys ~/.pi/agent/auth.json" });
+	});
+	it("allows jq keys on the glob (names only)", async () => {
+		await expectAllows(harness, { command: "jq keys ~/.pi/agent/*.json" });
+	});
+	it("allows cat of a non-secret file in the same directory", async () => {
+		await expectAllows(harness, { command: "cat ~/.pi/agent/settings.json" });
+	});
+	it("allows a folder-wide glob that could name anything (no secret meaning)", async () => {
+		await expectAllows(harness, { command: "head -5 " + FIX + "/*.json" });
+	});
+	it("blocks a python one-liner whose program opens auth.json", async () => {
+		await expectBlocks(
+			harness,
+			{ command: "python3 -c 'import json;print(open(\"" + FIX + "/.pi/agent/auth.json\").read())'" },
+			{ rule: RULE },
+		);
+	});
+	it("allows a python one-liner that names nothing secret", async () => {
+		await expectAllows(harness, { command: "python3 -c 'print(1)'" });
+	});
+});
+
+// The read tool half is an EXTENSION (rules cannot see it): judged here by
+// calling the handler the extension registers, the same way
+// uv-tree-guard.test.ts drives its extension.
+describe("secret-read-guard extension", () => {
+	let handler: ((event: unknown) => Promise<unknown>) | undefined;
+	before(async () => {
+		const mod = await import("../extensions/secret-read-guard.ts");
+		mod.default({
+			on: (name: string, fn: (event: unknown) => Promise<unknown>) => {
+				if (name === "tool_call") handler = fn;
+			},
 		} as never);
 	});
+	const verdict = async (path: string) => {
+		const v = (await handler?.({ toolName: "read", input: { path } })) as
+			| { block?: boolean }
+			| undefined;
+		return v?.block === true ? "block" : "allow";
+	};
+	for (const path of [
+		"" + homedir() + "/.pi/agent/auth.json",
+		"" + homedir() + "/.pi/agent/mcp-auth.json",
+		"~/.pi/agent/auth.json",
+		"/srv/cfg/auth.json",
+		"" + FIX + "/.npmrc",
+	]) {
+		it("blocks read of " + path, async () => {
+			assert.equal(await verdict(path), "block", path);
+		});
+	}
+	for (const path of [
+		"" + homedir() + "/.pi/agent/settings.json",
+		"" + FIX + "/notes.txt",
+	]) {
+		it("allows read of " + path, async () => {
+			assert.equal(await verdict(path), "allow", path);
+		});
+	}
 });
