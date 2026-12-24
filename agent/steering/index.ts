@@ -117,11 +117,14 @@
 // client: it refuses any auth command whose effective home holds no
 // valid certificate for the target proxy, naming the proxy and the home
 // instead of prompting. The same file owns the owner's NEXT ruling on the
-// same act (2026-12-23): no agent login on the control plane either —
-// an ssh/tsh ssh/scp/rsync whose DESTINATION is pc-control or pc-admin,
-// any user, is refused with the ruling and what to use instead, while a
-// tool that holds its own transport (the console deploy, the converge
-// tools) still runs because the agent types the tool's path.
+// same act (2026-12-23), narrowed by his own words the next day
+// (2026-12-24: "you can read pc control else how do you debug?? You have
+// the teleport access to do it"): no agent login on pc-admin — an
+// ssh/tsh ssh/scp/rsync whose DESTINATION is pc-admin, any user, is
+// refused with the ruling and what to use instead — while pc-control is
+// READ (journalctl, systemctl status, cat of a non-secret file, a SELECT)
+// and a tool that holds its own transport (the console deploy, the
+// converge tools) still runs because the agent types the tool's path.
 // The cluster-specific Teleport rails (shared-home
 // writes, --proxy pins, 'tsh ls --all', the wrong-cluster node check)
 // live in the piercloud sets, not here) and
