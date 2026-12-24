@@ -1,0 +1,43 @@
+{
+  "_comment": [
+    "The context limit of a model FAMILY, once, so a version pi ships next month has its number with no",
+    "edit here. Why modelOverrides cannot do this, and everything that reds a table like this one, is",
+    "agent/checks/model-families/check.mjs.",
+    "",
+    "THE RULE: a model NAMED in agent/models.json's modelOverrides keeps his number, a family fills in",
+    "only where he named none, and a number only ever LOWERS a model -- one at or above the model's real",
+    "context window changes nothing -- so a family can never widen one.",
+    "",
+    "A family is 'providers' (a relay row, or its account base, so anthropic covers anthropic-3-api) and",
+    "'models', each a pattern whose one wildcard is *, starting with * so a bare id and a prefixed one",
+    "(anthropic/claude-opus-5.6) are the same family.",
+    "",
+    "WHY openrouter IS NOT A ROW: its :batch and :tee variants must stay exactly as the CLI has them (the",
+    "2026-12-24 ruling that also keeps DeepSeek V4 Pro, xai's Grok and Claude Mythos where they are), and",
+    "a family row would lower the :batch variants he did not ask for. Add 'openrouter' to a family's",
+    "providers the day a normal variant should follow it."
+  ],
+  "version": 1,
+  "families": [
+    {
+      "providers": ["anthropic", "opencode-go"],
+      "models": ["*claude-opus-*"],
+      "contextWindow": 300000
+    },
+    {
+      "providers": ["anthropic", "opencode-go"],
+      "models": ["*claude-sonnet-*"],
+      "contextWindow": 300000
+    },
+    {
+      "providers": ["anthropic", "opencode-go"],
+      "models": ["*claude-haiku-*"],
+      "contextWindow": 100000
+    },
+    {
+      "providers": ["anthropic", "opencode-go"],
+      "models": ["*claude-fable-*"],
+      "contextWindow": 200000
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Build the piercloud archive: pi-bash-timeout-<version>-pc.tar.gz and its .sha256.
+#
+# The archive's root (no top directory) is the folder Pi Roam loads as its plugin pc.bashtimeout: plugin.json,
+# plugin.ts, worker.ts, package.json, durable/, shared/ and LICENSE. plugin.json and package.json are stamped with
+# the version, and package.json names Pi Roam as its peer and nothing of pi's. Reproducible: sorted names, fixed
+# owner, mode and mtime, gzip without a name or a time, so CI and a local pack agree byte for byte.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+out=${1:-$root/dist-pc}
+version=${2:-$(node -p "require('$root/package.json').version")}
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]] || { echo "pack-pc: '$version' is not a version" >&2; exit 2; }
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+cp -r "$root/durable" "$root/shared" "$root/LICENSE" "$root/plugin.json" "$root/plugin.ts" "$root/worker.ts" "$stage/"
+node -e '
+const fs = require("fs");
+const [dir, v] = process.argv.slice(1);
+const write = (name, value) => fs.writeFileSync(dir + "/" + name, JSON.stringify(value, null, 2) + "\n");
+write("plugin.json", { ...JSON.parse(fs.readFileSync(dir + "/plugin.json", "utf8")), version: v });
+write("package.json", {
+  name: "pc-bash-timeout", version: v, private: true, type: "module",
+  peerDependencies: { "@earendil-works/pi-roam": "^1.10.0" },
+});' "$stage" "$version"
+mkdir -p "$out"
+name="pi-bash-timeout-$version-pc.tar.gz"
+tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='@0' --mode='u=rwX,go=rX' -C "$stage" -cf - . | gzip -9 -n > "$out/$name"
+(cd "$out" && sha256sum "$name" > "$name.sha256")
+echo "$out/$name"
