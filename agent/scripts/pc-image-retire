@@ -1,0 +1,332 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# pc-image-retire - retire ONE named docker/podman image whose replacement is ready.
+#
+# Owner rule (2026-12-11): "make sure that we are not deleting caches that speed up
+# our build time when space is freed up" - a pc-ci-* image is 17-30 minutes of cold
+# rebuild (Goldmine personal/github/pcad.it-infra/reflections/
+# 2026-12-10-free-space-without-deleting-the-cache-a-build-relies-on.md). Owner ask
+# 2026-12-24 16:38Z: an agent MAY delete ONE named image, and only when both hold -
+# no container (running or stopped) uses it, and its replacement is ready.
+#
+# WHY A TOOL AND NOT A RULE. agent/steering/cache-keep-guard.ts refuses
+# `docker image rm|rmi` of a pc-ci-* / pc-* / ghcr.io/cad0p/pc-host-ci family in
+# every form it can read, and it must stay cheap: argv cannot say whether a
+# container uses the image, whether a build is about to need it, or whether
+# anything replaced it. Those are host facts, so they are read here, once, and
+# written down. The rule names this command as the allowed route.
+#
+# Usage:
+#   pc-image-retire [--dry-run] <repo>:<tag> --replaced-by <new-ref>
+#   pc-image-retire [--dry-run] <repo>:<tag> --replaced-by sha256:<hex> --archive <where>
+#   pc-image-retire [--dry-run] <repo>:<tag> --replaced-by id:<hex> [--on <host>]
+#
+#   <ref>          exactly ONE `repo:tag`. Refused: an image ID (bare hex), a
+#                  digest (`repo@sha256:...`, `sha256:...`), a wildcard, two refs,
+#                  and every flag (`-f`, `--force`, `-a`, `--all`, `--no-prune`...):
+#                  `docker rmi <id>` takes EVERY tag of that image, which is the
+#                  sweep this tool exists to avoid.
+#   --replaced-by  the replacement, one of:
+#                    <repo:tag>     an image HERE. It must be the SAME repository
+#                                   (a rebuild of the same family, not an unrelated
+#                                   image) and NEWER than the one being retired.
+#                    sha256:<hex>   the checksum of the replacement image ARCHIVE
+#                                   (`docker save`), with --archive naming it. A
+#                                   LOCAL archive is hashed AND checked to be a
+#                                   docker archive (manifest.json inside); a
+#                                   <host>:<path> is recorded as not verified here
+#                                   and its basename must carry the checksum.
+#                    id:<hex>       the image ID of a replacement that was BUILT
+#                                   ELSEWHERE, with --on <host> naming that machine
+#                                   (12+ hex digits). Not verifiable from here, so
+#                                   the log says so; when the ID is on THIS host it
+#                                   is checked like a local image instead.
+#   --on           the machine an id: replacement was built on. localhost, 127.0.0.1,
+#                  ::1, this host name and its IPs all mean HERE, and are checked.
+#   --dry-run      decide and report; delete nothing.
+#
+# Refused (exit 78), always: no <ref>, several, an ID/digest/wildcard ref, any
+# force/all flag, a container (running OR stopped) naming the image, an engine it
+# cannot ask, a replacement it cannot find, a replacement that IS the image being
+# retired or older than it, a file that is not a docker archive, and a log it
+# cannot write - the log is a PRECONDITION, so a retire is never unrecorded.
+#
+# The engine is docker, else podman, from PATH and by name: PC_IMAGE_ENGINE is NOT
+# read (a prefix assignment would otherwise hand both checks to any binary). The
+# removal passes --no-prune where the engine has it, so untagged parents are not
+# swept with it.
+#
+# It says what it deletes and how big that is, and whether the bytes actually go:
+# an image with two tags keeps its bytes when one tag is removed. Log:
+# $XDG_STATE_HOME/pc/image-retire.log, else $HOME/.local/state/pc/image-retire.log.
+set -euo pipefail
+
+ENGINE=
+for candidate in docker podman; do
+	if found=$(command -v "$candidate" 2>/dev/null) && [ -n "$found" ]; then ENGINE=$found; break; fi
+done
+[ -n "$ENGINE" ] || { echo "pc-image-retire: neither docker nor podman is on PATH" >&2; exit 2; }
+case "${ENGINE##*/}" in
+	docker|podman) : ;;
+	*) echo "pc-image-retire: refusing an engine called $(basename "$ENGINE"): only docker or podman" >&2; exit 2 ;;
+esac
+
+HERE=$(uname -n 2>/dev/null || hostname 2>/dev/null || echo unknown)
+HERE_SHORT=${HERE%%.*}
+HOST_IPS=" $(hostname -I 2>/dev/null || true) "
+# Does this host name mean the machine this runs on? A name in a prefix variable
+# cannot lie about it: the loopback names and our own address are all HERE.
+is_this_host() {
+	local h=${1:-}
+	[ -z "$h" ] && return 0
+	# A FQDN with the root dot ("alarm.") is the same machine as "alarm".
+	h=${h%.}
+	case "$h" in
+		localhost|127.0.0.1|::1|"[::1]"|"$HERE"|"$HERE_SHORT") return 0 ;;
+	esac
+	case "$HOST_IPS" in *" $h "*) return 0 ;; esac
+	return 1
+}
+
+USAGE="usage: pc-image-retire [--dry-run] <repo>:<tag> --replaced-by <new-ref | sha256:<hex> --archive <where> | id:<hex> [--on <host>]>"
+
+usage() { echo "$USAGE" >&2; exit 2; }
+refuse() { echo "pc-image-retire: REFUSED - $*" >&2; exit 78; }
+
+# A docker Created stamp as an epoch, when this machine's date can read it (GNU).
+# An image's stamp carries ITS build timezone ("+01:00" from a build in Europe),
+# so a plain string compare would be wrong across offsets: only fall back to the
+# first 19 characters when date cannot parse it.
+epoch_of() {
+	date -u -d "${1:-}" +%s 2>/dev/null || printf ''
+}
+
+# `repo` with the tag, the digest and docker.io prefixes off. A tag is required, so
+# the last colon is always the tag separator ("localhost:5000/img:tag" included).
+repo_of() {
+	local s=$1
+	s=${s%%@*}
+	if [[ "${s##*/}" == *:* ]]; then s=${s%:*}; fi
+	s=${s#docker.io/library/}
+	s=${s#docker.io/}
+	printf '%s' "$s"
+}
+
+REF=
+REPLACED_BY=
+ARCHIVE=
+ON_HOST=
+DRY=0
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--dry-run|-n) DRY=1; shift ;;
+		--replaced-by) [ $# -ge 2 ] || usage; REPLACED_BY=$2; shift 2 ;;
+		--replaced-by=*) REPLACED_BY=${1#*=}; shift ;;
+		--archive) [ $# -ge 2 ] || usage; ARCHIVE=$2; shift 2 ;;
+		--archive=*) ARCHIVE=${1#*=}; shift ;;
+		--on) [ $# -ge 2 ] || usage; ON_HOST=$2; shift 2 ;;
+		--on=*) ON_HOST=${1#*=}; shift ;;
+		-h|--help) usage ;;
+		-f|--force|-a|--all|--no-prune|-p|--platform|--platform=*) refuse "\"$1\" is not this tool business: it removes the ONE tag you name, never by force and never a whole image by ID" ;;
+		-*) usage ;;
+		*) [ -z "$REF" ] || refuse "one image at a time: got \"$REF\" and \"$1\""; REF=$1; shift ;;
+	esac
+done
+
+[ -n "$REF" ] || usage
+[ -n "$REPLACED_BY" ] || refuse "say what replaces it: --replaced-by <new-ref | sha256:<hex> --archive <where> | id:<hex> [--on <host>]>"
+
+# The ref must be a NAME with a tag. An ID or a digest removes every tag of the
+# image, and a wildcard removes several: both are the sweep this tool avoids.
+case "$REF" in
+	*"*"*|*"?"*|*"["*) refuse "\"$REF\" is a pattern, not one image. Name the exact repo:tag" ;;
+	*@*) refuse "\"$REF\" is a digest reference. A digest or an ID removes every tag of that image; name repo:tag" ;;
+	sha256:*) refuse "\"$REF\" is an image digest, not a name. Name repo:tag" ;;
+esac
+if [[ "$REF" =~ ^[0-9a-fA-F]{8,64}$ ]]; then
+	refuse "\"$REF\" is an image ID. An ID removes EVERY tag of that image; name repo:tag"
+fi
+if [[ "${REF##*/}" != *:* ]] || [[ "${REF##*/}" == :* ]]; then
+	refuse "\"$REF\" names no tag (or an empty one). An ID or a bare repo removes EVERY tag of that image; name repo:tag"
+fi
+case "$(repo_of "$REF")" in
+	sha256|"") refuse "\"$REF\" does not name an image repository. Name repo:tag" ;;
+esac
+# ---- the image being retired ------------------------------------------------
+INSPECT=$("$ENGINE" image inspect --format '{{.Id}}|{{.Size}}|{{json .RepoTags}}|{{.Created}}' "$REF" 2>/dev/null) \
+	|| refuse "this host has no image \"$REF\" ($ENGINE image inspect found nothing)"
+ID=${INSPECT%%|*}; rest=${INSPECT#*|}
+SIZE=${rest%%|*}; rest=${rest#*|}
+TAGS=${rest%%|*}; rest=${rest#*|}
+CREATED=${rest%%|*}
+OLD_EPOCH=$(epoch_of "$CREATED")
+TAGCOUNT=$(printf '%s' "$TAGS" | tr -cd ',' | wc -c)
+TAGCOUNT=$((TAGCOUNT + 1))
+HUMAN=$SIZE
+command -v numfmt >/dev/null 2>&1 && HUMAN=$(numfmt --to=iec --suffix=B "$SIZE" 2>/dev/null || printf '%s' "$SIZE")
+OLD_REPO=$(repo_of "$REF")
+
+# 1. NO CONTAINER, running or stopped, may name it: a stopped container needs its
+#    image to start again, so "not running" is not "unused". A check that cannot
+#    be made is a refusal, never a pass.
+if ! USERS=$("$ENGINE" ps -a --filter "ancestor=$ID" --format '  {{.Names}}  {{.Image}}  {{.Status}}' 2>&1); then
+	refuse "could not ask $ENGINE which containers use $REF, so \"nothing uses it\" cannot be shown: $USERS"
+fi
+if [ -n "$USERS" ]; then
+	printf 'pc-image-retire: REFUSED - these containers use %s (a stopped container still needs it):\n%s\n' "$REF" "$USERS" >&2
+	exit 78
+fi
+
+# 2. THE REPLACEMENT IS READY. It must not BE the image being retired, and it must
+#    not be older: a re-tag or a stale build replaces nothing.
+NEW_ID=
+NEW_CREATED=
+NEWKIND=
+case "$REPLACED_BY" in
+	sha256:*)
+		HEX=${REPLACED_BY#sha256:}
+		HEX=$(printf '%s' "$HEX" | tr 'A-Z' 'a-z')
+		[[ "$HEX" =~ ^[0-9a-f]{64}$ ]] || refuse "\"$REPLACED_BY\" is not sha256:<64 hex chars>"
+		[ -n "$ARCHIVE" ] || refuse "sha256:<hex> needs --archive <path | host:path>, the archive that checksum belongs to"
+		if [ -f "$ARCHIVE" ] && [ -r "$ARCHIVE" ]; then
+			GOT=$(sha256sum "$ARCHIVE" 2>/dev/null | cut -d' ' -f1)
+			[ "$GOT" = "$HEX" ] || refuse "$ARCHIVE hashes to $GOT, not $HEX: that archive is not the replacement you named"
+			# The archive says what it holds: a tag of the family being retired, and the
+			# config digest (that IS the image ID). Read once, no pipe: the manifest is
+			# small, and a pipe into head would SIGPIPE tar under pipefail.
+			MANIFEST=$(tar -xOf "$ARCHIVE" manifest.json 2>/dev/null || true)
+			[ -n "$MANIFEST" ] \
+				|| refuse "$ARCHIVE has that checksum but is not a docker image archive (no readable manifest.json inside): \"docker save\" writes one"
+			case "$MANIFEST" in
+				*"\"$OLD_REPO:"*) : ;;
+				*) refuse "$ARCHIVE holds no tag of $OLD_REPO, so it does not replace this image. Save it by its tag (docker save $OLD_REPO:<tag>), not by ID" ;;
+			esac
+			# Same BUILD? Under the containerd store the image ID is the manifest
+			# digest, so an archive of this very image carries a blob entry named
+			# with it. Read the member list, no pipe (head would SIGPIPE tar).
+			MEMBERS=$(tar -tf "$ARCHIVE" 2>/dev/null || true)
+			case "$MEMBERS" in
+				*"${ID#sha256:}"*) refuse "$ARCHIVE IS an archive of the image being retired (a member is named with its ID ${ID#sha256:}): the same build replaces nothing" ;;
+			esac
+			# NEWER? A manifest is text the caller writes, so the family string above can
+			# be forged (measured by the red team: an alpine archive with "pc-ci-pc-mint:"
+			# pasted into its manifest). The build time comes from the CONFIG blob, which
+			# is the image itself: read the first "created" (the last one is a layer).
+			ARCH_CFG=$(printf '%s' "$MANIFEST" | sed -n 's/.*"Config"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+			[ -n "$ARCH_CFG" ] || refuse "$ARCHIVE manifest names no config blob, so its build time cannot be read"
+			CFG=$(tar -xOf "$ARCHIVE" "$ARCH_CFG" 2>/dev/null || true)
+			[ -n "$CFG" ] || refuse "$ARCHIVE carries no readable config at $ARCH_CFG, so its build time cannot be read"
+			REST=${CFG#*\"created\"}
+			REST=${REST#*:}
+			REST=${REST#*\"}
+			ARCH_CREATED=${REST%%\"*}
+			ARCH_EPOCH=$(epoch_of "$ARCH_CREATED")
+			[ -n "$ARCH_EPOCH" ] && [ -n "$OLD_EPOCH" ] \
+				|| refuse "cannot read a build time here (image ${CREATED:-?}, archive ${ARCH_CREATED:-?})"
+			[ "$ARCH_EPOCH" -ge "$OLD_EPOCH" ] \
+				|| refuse "$ARCHIVE was built $ARCH_CREATED and the image you would delete $CREATED: an older archive replaces nothing"
+			NEWKIND="archive here, sha256 verified, a docker archive with a tag of $OLD_REPO"
+		else
+			case "${ARCHIVE##*/}" in
+				*"$HEX"*) : ;;
+				*) refuse "$ARCHIVE is not readable here and its name does not carry $HEX: an archive elsewhere is evidence only when it is named by its checksum" ;;
+			esac
+			NEWKIND="archive elsewhere ($ARCHIVE), checksum named, NOT verified on this host"
+		fi
+		;;
+	id:*)
+		HEX=${REPLACED_BY#id:}
+		HEX=$(printf '%s' "$HEX" | tr 'A-Z' 'a-z')
+		[[ "$HEX" =~ ^[0-9a-f]{8,64}$ ]] || refuse "\"$REPLACED_BY\" is not id:<8-64 hex chars>"
+		if is_this_host "$ON_HOST"; then
+			# HERE: the ID is looked up, so a typo cannot pass, and the image must
+			# still carry a tag of the same family (an untagged rebuild names nothing).
+			MATCH=$("$ENGINE" image ls --no-trunc --format '{{.ID}}' 2>/dev/null | sed 's/^sha256://' | grep "^${HEX}" | head -1 || true)
+			[ -n "$MATCH" ] || refuse "no image on this host has an ID starting \"$HEX\". If the replacement was built elsewhere, name that machine with --on <host>"
+			NEW_ID="sha256:$MATCH"
+			NEW_CREATED=$("$ENGINE" image inspect --format '{{.Created}}' "$NEW_ID" 2>/dev/null || true)
+			NEW_TAGS=$("$ENGINE" image inspect --format '{{json .RepoTags}}' "$NEW_ID" 2>/dev/null || true)
+			case "$NEW_TAGS" in
+				*"\"$OLD_REPO:"*) : ;;
+				*) refuse "the image with that ID has no tag of $OLD_REPO ($NEW_TAGS), so nothing would name the replacement after the build" ;;
+			esac
+			NEWKIND="image on this host, ID $HEX, tagged $OLD_REPO"
+		else
+			[[ ${#HEX} -ge 12 ]] || refuse "for a machine that is not this one, give at least the 12 hex digits $ENGINE prints (got $HEX)"
+			NEWKIND="image built on $ON_HOST, ID $HEX, NOT verified on this host"
+		fi
+		;;
+	*)
+		[ -z "$ON_HOST" ] || refuse "--on names another machine, so the replacement must be given as id:<hex> (or sha256:<hex> --archive <where>): a tag here means nothing on the machine that holds it"
+		NEW_ID=$("$ENGINE" image inspect --format '{{.Id}}' "$REPLACED_BY" 2>/dev/null) \
+			|| refuse "the replacement \"$REPLACED_BY\" is not an image on this host. If it lives in an archive: sha256:<hex> --archive <where>; if it is on another machine: id:<hex> --on <host>"
+		NEW_CREATED=$("$ENGINE" image inspect --format '{{.Created}}' "$REPLACED_BY" 2>/dev/null || true)
+		NEW_REPO=$(repo_of "$REPLACED_BY")
+		[ "$NEW_REPO" = "$OLD_REPO" ] || refuse "the replacement is $NEW_REPO, not $OLD_REPO: an image of another family does not replace this one (an archive or an id:<hex> from the machine that built it do)"
+		NEWKIND="image on this host ($REPLACED_BY)"
+		;;
+esac
+
+if [ -n "$NEW_ID" ]; then
+	[ "$NEW_ID" != "$ID" ] || refuse "\"$REPLACED_BY\" IS the image being retired (same ID $ID): that is a re-tag, not a replacement"
+	if [ -n "$NEW_CREATED" ]; then
+		NEW_EPOCH=$(epoch_of "$NEW_CREATED")
+		# No text fallback: comparing "15:00+01:00" with "14:30Z" as strings says the
+		# older build is newer, and that is the one thing this check is for.
+		if [ -z "$OLD_EPOCH" ] || [ -z "$NEW_EPOCH" ]; then
+			refuse "this machine date cannot read a build time ($CREATED / $NEW_CREATED), so which one is newer cannot be shown"
+		fi
+		[ "$NEW_EPOCH" -ge "$OLD_EPOCH" ] \
+			|| refuse "the replacement was built $NEW_CREATED and the image you would delete $CREATED: an older build replaces nothing"
+	fi
+fi
+
+# What the removal actually costs: the last tag frees the bytes, an extra tag frees none.
+
+echo "pc-image-retire: $ENGINE: $REF"
+echo "  image:       $ID, $HUMAN ($SIZE bytes), $TAGCOUNT tag(s): $TAGS, built ${CREATED}"
+echo "  containers:  none (running or stopped) - checked with $ENGINE ps -a --filter ancestor=$ID"
+echo "  replacement: $NEWKIND"
+if [ "$TAGCOUNT" -gt 1 ]; then
+	echo "  frees:       nothing yet - the image keeps its other tag(s); the bytes go when the last one does"
+else
+	echo "  frees:       the image itself, $HUMAN"
+fi
+
+# A decision-only run needs nothing writable: it decides, it says what it would
+# do, and it has already refused anything it would refuse for real.
+if [ "$DRY" = 1 ]; then
+	echo "  dry run: nothing deleted"
+	exit 0
+fi
+
+# 3. THE LOG IS A PRECONDITION: an unrecorded retire does not happen.
+STATE=${XDG_STATE_HOME:-$HOME/.local/state}/pc
+LOG=$STATE/image-retire.log
+mkdir -p "$STATE" 2>/dev/null || refuse "cannot create $STATE: a retire is logged, so it cannot happen without a log"
+: >> "$LOG" 2>/dev/null || refuse "cannot write $LOG: a retire is logged, so it cannot happen without a log"
+
+NOPRUNE=
+if "$ENGINE" rmi --help 2>/dev/null | grep -q -- '--no-prune'; then
+	NOPRUNE=--no-prune
+else
+	echo "  note:        $ENGINE has no --no-prune; untagged parents, if any, may go with it" >&2
+fi
+
+"$ENGINE" rmi $NOPRUNE "$REF" || { echo "pc-image-retire: $ENGINE rmi failed; nothing was logged as retired" >&2; exit 1; }
+
+# Ask by ID, never by the ref just removed: the ref is gone either way, and an
+# image that still has another tag keeps every byte it held.
+if "$ENGINE" image inspect --format '{{.Id}}' "$ID" >/dev/null 2>&1; then
+	RESULT="tag removed, the image remains under its other tag(s)"
+else
+	RESULT="image gone"
+fi
+
+if ! printf '%s retired %s (%s, %s bytes, %s, tag(s) %s) replacement=%s verified=%s result=%s\n' \
+	"$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$REF" "$ID" "$SIZE" "$HUMAN" "$TAGS" "$REPLACED_BY" "$NEWKIND" "$RESULT" >> "$LOG"; then
+	echo "pc-image-retire: DELETED $REF BUT NOT LOGGED ($LOG is unwritable now) - say so when you report" >&2
+	exit 75
+fi
+echo "  logged:      $LOG"
+echo "pc-image-retire: $RESULT"

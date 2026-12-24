@@ -115,6 +115,23 @@ describe("cache-keep-guard", () => {
 			{ rule: IMAGE },
 		);
 	});
+	it("allows the ONE sanctioned route: the retire tool, one ref, a replacement named", async () => {
+		// The rule refuses every hand-written rm of a protected family; the tool is
+		// the route because it makes the two checks argv cannot carry (no container,
+		// running or stopped; a replacement that exists). Pinned so the message's
+		// route is a command the config really allows.
+		await expectAllows(harness, {
+			cwd: HOME,
+			command: `${HOME}/.pi/agent/scripts/pc-image-retire pc-ci-pc-control:4b3072ffb7f9 --replaced-by id:118562922ea5 --on emsaps`,
+		});
+	});
+	it("blocks the same retirement typed by hand (the tool is the route, not the ref)", async () => {
+		await expectBlocks(
+			harness,
+			{ cwd: HOME, command: "docker rmi pc-ci-pc-control:4b3072ffb7f9" },
+			{ rule: IMAGE },
+		);
+	});
 	it("blocks podman rmi of a pc-ci tag", async () => {
 		await expectBlocks(harness, { command: "podman rmi pc-ci-tree:abc123" }, { rule: IMAGE });
 	});
