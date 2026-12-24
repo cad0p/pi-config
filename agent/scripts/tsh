@@ -428,7 +428,14 @@ case "$sub" in
     if [ "$sub" != help ] && ! login_allowed && ! headless_login; then
       printf 'tsh: refused a tsh login — it opens an authenticator on this machine and pops a prompt on the owner'"'"'s desktop (nothing was prompted).\n' >&2
       printf 'tsh: ask the owner to log in, or set PC_TSH_ALLOW_LOGIN=1 in the same command when the login IS the intent. Agents never set it.\n' >&2
-      printf 'tsh: the owner'"'"'s own headless ceremony IS allowed: tsh --headless login --proxy=%s --user=%s --browser=none (it prints a URL, he taps his passkey, and the certificate lasts one minute — run the command immediately)\n' "$HEADLESS_PROXY" "$HEADLESS_USER" >&2
+      # Only teach a ceremony THIS machine can recognise: with either name unset the
+      # flags above are just a login, and printing "IS allowed: --proxy= --user=" would
+      # promise a shape that cannot run here (measured on a runner, 2026-12-24).
+      if [ -n "$HEADLESS_PROXY" ] && [ -n "$HEADLESS_USER" ]; then
+        printf 'tsh: the owner'"'"'s own headless ceremony IS allowed: tsh --headless login --proxy=%s --user=%s --browser=none (it prints a URL, he taps his passkey, and the certificate lasts one minute — run the command immediately)\n' "$HEADLESS_PROXY" "$HEADLESS_USER" >&2
+      else
+        printf 'tsh: this machine names no headless ceremony (PC_TSH_HEADLESS_PROXY and PC_TSH_HEADLESS_USER are unset), so a --headless login is refused here like every other one.\n' >&2
+      fi
       log_refusal login "${TELEPORT_HOME:-$SHARED_HOME}" "an explicit login without PC_TSH_ALLOW_LOGIN=1"
       exit 78
     fi ;;
