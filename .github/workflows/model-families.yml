@@ -1,0 +1,30 @@
+name: model families
+
+# agent/model-families.json gives a context limit to a model FAMILY once, so a version pi ships
+# next month has its number with no edit (owner, 2026-12-24 01:11Z: "how do I get back my context
+# overrides for models?"); pi's modelOverrides take exact IDs and ignore an unknown one. Its own
+# workflow, not a step of another job, so a red here names the family table and nothing else. Same
+# shape as agent/checks/codemode-budget and agent/checks/slice-rules: checkout, node, one offline
+# script, nothing installed.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # The script imports node builtins only (node:fs, node:path, node:url), so there is no
+      # install step and no second engine to keep in step.
+      - name: A family and the numbers he set by hand agree, and no family matches nothing
+        run: node agent/checks/model-families/check.mjs
