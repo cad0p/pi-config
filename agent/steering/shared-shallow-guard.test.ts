@@ -26,14 +26,20 @@ function git(cwd: string, ...args: string[]): void {
 	if (r.status !== 0) throw new Error("git " + args.join(" ") + ": " + r.stderr);
 }
 
+// The fixture's two commits carry their OWN one-off identity: a CI runner configures no
+// user.name/user.email, so a bare `git commit` dies with "Author identity unknown" and this
+// whole file (which builds its repositories at module load) failed with an exit code before a
+// single case ran. Who authors a scratch fixture is not what this file is about.
+const FIXTURE_IDENTITY = ["-c", "user.email=fixture@example.invalid", "-c", "user.name=fixture"];
+
 const ORIGIN = join(ROOT, "origin");
 const SHARED = join(ROOT, "shared");
 const TREE = join(ROOT, "tree");
 const SINGLE = join(ROOT, "single");
 const CUT = join(ROOT, "cut");
 git(ROOT, "init", "-q", "-b", "main", ORIGIN);
-git(ORIGIN, "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "one");
-git(ORIGIN, "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "two");
+git(ORIGIN, "-c", "commit.gpgsign=false", ...FIXTURE_IDENTITY, "commit", "-q", "--allow-empty", "-m", "one");
+git(ORIGIN, "-c", "commit.gpgsign=false", ...FIXTURE_IDENTITY, "commit", "-q", "--allow-empty", "-m", "two");
 git(ROOT, "clone", "-q", "file://" + ORIGIN, SHARED);
 git(SHARED, "worktree", "add", "-q", "--detach", TREE);
 git(ROOT, "clone", "-q", "file://" + ORIGIN, SINGLE);

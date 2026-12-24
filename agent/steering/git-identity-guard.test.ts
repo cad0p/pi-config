@@ -1,8 +1,20 @@
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { expectAllows, expectBlocks, loadHarness } from "@cad0p/pi-steering/testing";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import config from "./index.ts";
+
+// THE MACHINE'S OWN ADDRESS IS PINNED BEFORE THE CONFIG LOADS. git-identity-guard.ts
+// resolves OWNER_EMAIL once, when it is evaluated, from PC_GIT_IDENTITY_EMAIL and then this
+// machine's `git config --global user.email`. On a machine that configured no identity the
+// rule is deliberately INERT ("a machine with no identity has no foreign one", that file's
+// header), and a CI runner has none — so the block cases below were asserting a rail that
+// could not fire, which is how this file went red on 2026-12-23 (39e35de6 made the address
+// the machine's own instead of a constant). The cases name dev@pcad.it as the owner and
+// night@pcad.it as the foreign address, so the fixture supplies the first, and the run stops
+// depending on whose laptop or runner it is. A static `import` would be evaluated before this
+// assignment (ESM hoisting), hence the dynamic one.
+process.env.PC_GIT_IDENTITY_EMAIL = "dev@pcad.it";
+const config = (await import("./index.ts")).default;
 
 const H = homedir();
 
@@ -290,7 +302,9 @@ describe("git-identity-guard", () => {
 		`cd ${H}/personal/github/pc-control-day-x && GIT_AUTHOR_EMAIL=dev@pcad.it git cherry-pick abc`,
 		`cd ${H}/personal/github/pc-control-day-x && git -c user.email=night@pcad.it log -1`,
 		"cd /tmp/fixture && git -c user.email=t@t cherry-pick abc",
-		"git -C /data/tmp/scratch -c user.email=t@t cherry-pick abc",
+		// THIS machine's scratch root, never one laptop's TMPDIR: the rule exempts the OS temp
+		// root, and the literal /data/tmp exempted it only on the machine that sets TMPDIR there.
+		`git -C ${join(tmpdir(), "scratch")} -c user.email=t@t cherry-pick abc`,
 		`cd ${H}/personal/github/pc-control-day-x && git config --get user.email`,
 	]) {
 		it(`allows commit identity: ${command}`, async () => {
