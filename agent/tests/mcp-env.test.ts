@@ -51,13 +51,15 @@ function runLoader(options: { envFile?: string; env?: Record<string, string> } =
 
 // A scratch AGENT DIRECTORY holding the working tree's real extension and mcp.json, so a row
 // can hand it a parallel-mcp-config.json that is present, missing or broken. mcp-env imports
-// only node builtins, so the copy is the real module and these are the working tree's bytes;
+// only node builtins and lib/mcp-headers.mjs, so both are copied and are the working tree's bytes;
 // status/stderr are returned instead of thrown because the failing rows are the point.
 function runTreeLoader(options: { parallel: string | null; env?: Record<string, string> }) {
   const home = mkdtempSync(join(tmpdir(), "mcp-env-tree-"));
   const agent = join(home, "agent");
-  mkdirSync(join(agent, "extensions"), { recursive: true });
-  copyFileSync(join(root, "extensions", "mcp-env.ts"), join(agent, "extensions", "mcp-env.ts"));
+  mkdirSync(join(agent, "extensions", "lib"), { recursive: true });
+  for (const file of ["mcp-env.ts", "lib/mcp-headers.mjs"]) {
+    copyFileSync(join(root, "extensions", file), join(agent, "extensions", file));
+  }
   copyFileSync(join(root, "mcp.json"), join(agent, "mcp.json"));
   if (options.parallel !== null) writeFileSync(join(agent, "parallel-mcp-config.json"), options.parallel);
   const treeExtension = pathToFileURL(join(agent, "extensions", "mcp-env.ts")).href;
@@ -154,4 +156,17 @@ test("a granted token with no readable override file fails and names the file, n
     assert.match(failed.stderr, /parallel-mcp-config\.json/, reason);
     assert.equal(failed.stdout.trim(), "", reason); // no success line: nothing was derived
   }
+});
+
+test("the shared rule: an optional header drops whole, a required one names its name", async () => {
+  const { fillHeaders, withFastMode, keyRefused } = await import("../extensions/lib/mcp-headers.mjs");
+  const config = join(root, "parallel-mcp-config.json");
+  const headers = mcp.mcpServers["parallel-search"].headers;
+  assert.deepEqual(fillHeaders(headers, withFastMode({ PARALLEL_MCP_CONFIG: "{}" }, config)), {});
+  assert.deepEqual(fillHeaders(headers, withFastMode({ PARALLEL_SEARCH_TOKEN: "fixture-token" }, config)), {
+    Authorization: "Bearer fixture-token",
+    "x-parallel-mcp-config": expectedConfig,
+  });
+  assert.throws(() => fillHeaders({ "x-a": "${NEEDED}" }, {}), /x-a needs NEEDED/);
+  assert.deepEqual([200, 401, 402, 403, 500].map(keyRefused), [false, true, true, true, false]);
 });

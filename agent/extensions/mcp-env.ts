@@ -21,7 +21,7 @@
  * Without a token the variable is unset, so patch 0017 omits the header whole. WITH a token
  * and no readable file this throws, naming the path: a token-only connection would silently
  * run image_search in the paid advanced mode, which is what the override exists to prevent.
- * pc-agentd's withParallelMcpConfig applies the same rule, in the same words.
+ * The rule is ./lib/mcp-headers.mjs, which bb and Pi Roam on a piercloud use too.
  *
  * Runs at module load, before session_start lets the MCP extension resolve headers, so the
  * first connect sees the values.
@@ -30,6 +30,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { FAST_MODE, withFastMode } from "./lib/mcp-headers.mjs";
 
 // WHERE THE VARIABLES COME FROM IS THE MACHINE'S BUSINESS (owner's list of 2026-12-23, row 3: "the
 // env filler reads a folder that does not exist"). The laptop keeps them where its desktop session
@@ -38,8 +39,6 @@ import { fileURLToPath } from "node:url";
 // directory that is not there is simply nothing to read — never a path printed at a person.
 const ENV_DIR = process.env.PC_MCP_ENV_DIR ?? join(homedir(), ".config", "uwsm", "env.d");
 const REFERENCE = /\$\{([A-Za-z_][A-Za-z0-9_]*)(\?)?\}/g;
-const DERIVED_CONFIG = "PARALLEL_MCP_CONFIG";
-const DERIVED_WHEN = "PARALLEL_SEARCH_TOKEN";
 
 function namesIn(value: unknown, into: Set<string>): void {
   if (typeof value === "string") {
@@ -87,29 +86,14 @@ export function loadMcpEnv(options: {
   parallelPath: string;
   env: Record<string, string | undefined>;
 }): void {
-  delete options.env[DERIVED_CONFIG];
+  delete options.env[FAST_MODE];
   for (const name of mcpJsonNames(options.mcpPath)) {
-    if (name === DERIVED_CONFIG) continue;
+    if (name === FAST_MODE) continue;
     const value = fromEnvFiles(options.envDir, name);
     if (value) options.env[name] = value;
   }
-  if (!options.env[DERIVED_WHEN]) return;
-  let doc: unknown;
-  try {
-    doc = JSON.parse(readFileSync(options.parallelPath, "utf8"));
-  } catch (error) {
-    throw new Error(
-      DERIVED_WHEN + " is set, so " + DERIVED_CONFIG + " must come from " + options.parallelPath +
-        ", which could not be read: " + String((error as Error)?.message ?? error),
-    );
-  }
-  if (doc === null || typeof doc !== "object" || Array.isArray(doc)) {
-    throw new Error(
-      DERIVED_WHEN + " is set, so " + DERIVED_CONFIG + " must come from " + options.parallelPath +
-        ", which is not a JSON object",
-    );
-  }
-  options.env[DERIVED_CONFIG] = JSON.stringify(doc);
+  const config = withFastMode(options.env, options.parallelPath)[FAST_MODE];
+  if (config !== undefined) options.env[FAST_MODE] = config;
 }
 
 const here = dirname(fileURLToPath(import.meta.url));
