@@ -159,6 +159,7 @@ ID=${INSPECT%%|*}; rest=${INSPECT#*|}
 SIZE=${rest%%|*}; rest=${rest#*|}
 TAGS=${rest%%|*}; rest=${rest#*|}
 CREATED=${rest%%|*}
+OLD_EPOCH=$(epoch_of "$CREATED")
 TAGCOUNT=$(printf '%s' "$TAGS" | tr -cd ',' | wc -c)
 TAGCOUNT=$((TAGCOUNT + 1))
 HUMAN=$SIZE
@@ -207,6 +208,23 @@ case "$REPLACED_BY" in
 			case "$MEMBERS" in
 				*"${ID#sha256:}"*) refuse "$ARCHIVE IS an archive of the image being retired (a member is named with its ID ${ID#sha256:}): the same build replaces nothing" ;;
 			esac
+			# NEWER? A manifest is text the caller writes, so the family string above can
+			# be forged (measured by the red team: an alpine archive with "pc-ci-pc-mint:"
+			# pasted into its manifest). The build time comes from the CONFIG blob, which
+			# is the image itself: read the first "created" (the last one is a layer).
+			ARCH_CFG=$(printf '%s' "$MANIFEST" | sed -n 's/.*"Config"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+			[ -n "$ARCH_CFG" ] || refuse "$ARCHIVE manifest names no config blob, so its build time cannot be read"
+			CFG=$(tar -xOf "$ARCHIVE" "$ARCH_CFG" 2>/dev/null || true)
+			[ -n "$CFG" ] || refuse "$ARCHIVE carries no readable config at $ARCH_CFG, so its build time cannot be read"
+			REST=${CFG#*\"created\"}
+			REST=${REST#*:}
+			REST=${REST#*\"}
+			ARCH_CREATED=${REST%%\"*}
+			ARCH_EPOCH=$(epoch_of "$ARCH_CREATED")
+			[ -n "$ARCH_EPOCH" ] && [ -n "$OLD_EPOCH" ] \
+				|| refuse "cannot read a build time here (image ${CREATED:-?}, archive ${ARCH_CREATED:-?})"
+			[ "$ARCH_EPOCH" -ge "$OLD_EPOCH" ] \
+				|| refuse "$ARCHIVE was built $ARCH_CREATED and the image you would delete $CREATED: an older archive replaces nothing"
 			NEWKIND="archive here, sha256 verified, a docker archive with a tag of $OLD_REPO"
 		else
 			case "${ARCHIVE##*/}" in
@@ -252,7 +270,6 @@ esac
 if [ -n "$NEW_ID" ]; then
 	[ "$NEW_ID" != "$ID" ] || refuse "\"$REPLACED_BY\" IS the image being retired (same ID $ID): that is a re-tag, not a replacement"
 	if [ -n "$NEW_CREATED" ]; then
-		OLD_EPOCH=$(epoch_of "$CREATED")
 		NEW_EPOCH=$(epoch_of "$NEW_CREATED")
 		# No text fallback: comparing "15:00+01:00" with "14:30Z" as strings says the
 		# older build is newer, and that is the one thing this check is for.
