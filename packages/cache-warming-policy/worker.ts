@@ -10,7 +10,14 @@ import { decide } from "./rule.ts";
 const DECISION = Symbol.for("pi.cache-warming-decision");
 
 export default defineFacet((host) => {
-  contribute(host, cacheWarmingPlugin.id("rule"), () => {
-    (globalThis as Record<symbol, unknown>)[DECISION] = decide;
+  contribute(host, cacheWarmingPlugin.id("rule"), (self) => {
+    // Taken away with the plugin: switched off or replaced, it must not go on deciding.
+    const asked = globalThis as Record<symbol, unknown>;
+    self.open(
+      async () => (asked[DECISION] = decide),
+      (mine) => {
+        if (asked[DECISION] === mine) delete asked[DECISION];
+      },
+    );
   });
 });
