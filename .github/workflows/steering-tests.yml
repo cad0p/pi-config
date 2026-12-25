@@ -68,6 +68,11 @@ jobs:
       # own (#162), because this job reports about the engine and a rule edit deserves an
       # answer about the rules. The where: "both" markers themselves are #130.
 
+      # A rule's regex runs on pi's main thread: one that can backtrack exponentially froze a
+      # session for over an hour on 2026-12-25. About 20 s, pure JavaScript, no network.
+      - name: No regex that can backtrack exponentially
+        run: node ../checks/regex-backtracking/check.mjs .
+
       - name: Typecheck
         run: pnpm typecheck
 
