@@ -144,7 +144,7 @@
     "{\"source\":\"npm:@cad0p/pi-context-view\",\"scope\":\"user\"}": "0.10.0",
     "{\"source\":\"../packages/bash-timeout\",\"scope\":\"user\"}": "0.2.0",
     "{\"source\":\"../packages/session-name-notice\",\"scope\":\"user\"}": "0.1.0",
-    "{\"source\":\"../packages/system-prompt\",\"scope\":\"user\"}": "0.1.0",
+    "{\"source\":\"../packages/system-prompt\",\"scope\":\"user\"}": "0.3.0",
     "{\"source\":\"../packages/classification-guideline\",\"scope\":\"user\"}": "0.2.0"
   },
   "notices": {
