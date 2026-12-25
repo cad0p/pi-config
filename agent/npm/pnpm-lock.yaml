@@ -27,8 +27,8 @@ importers:
         specifier: 0.0.1-20261211.0
         version: 0.0.1-20261211.0
       '@cad0p/pi-napkin':
-        specifier: 0.7.3-20261223.3
-        version: 0.7.3-20261223.3
+        specifier: 0.7.3-20261224.9
+        version: 0.7.3-20261224.9
       '@cad0p/pi-pioneer-provider':
         specifier: 0.2.4-20261102.0
         version: 0.2.4-20261102.0
@@ -70,8 +70,8 @@ packages:
     resolution: {integrity: sha512-ZAzS1Wxn5j/sxAbfa2QI6/5vK/aDgb38earcESDqp8h6O/4lepNqsFMOOV/TYkIbL1U8ZgpCuTGgp9Wm81843A==}
     hasBin: true
 
-  '@cad0p/napkin@0.14.0-20261223.3':
-    resolution: {integrity: sha512-IWH3M34MlDKTgvmAVU9opg/VY8k1yNlU1amxB0j5qqQqNgWDQzQA+fUShvez3KddfTGgz/2u9eujzLDYbwZaGA==}
+  '@cad0p/napkin@0.14.0-20261224.0':
+    resolution: {integrity: sha512-w8ioc28U8gjObh5wGvl+IHpLOvtkxoOvSLnmKiHTA7NYEIQ7Nu/NBXjz7/C0aJAKZ6kjj85Ozjb0/a9fZNqSvQ==}
     engines: {node: '>=22.16'}
     hasBin: true
 
@@ -83,6 +83,12 @@ packages:
 
   '@cad0p/pi-background-work@0.0.2':
     resolution: {integrity: sha512-nxDW5qiUl2euPLd60dclimAYos+rpvK3iMRl4FVh+z2NI6VED0Emm0Et8oc/xEtlkOpTP81ew983FoKSgGNZWQ==}
+    engines: {node: '>=22.19.0'}
+    peerDependencies:
+      '@earendil-works/pi-coding-agent': '*'
+
+  '@cad0p/pi-background-work@0.0.2-20261224.0':
+    resolution: {integrity: sha512-Pp95s65d2A42JY+ZOlLgiKpiIF/X06dpwPyPx70gNB3Lwg5CvS9EE8TpxfFUFS4neDWoCRUJP84MEO83nbVMlg==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
       '@earendil-works/pi-coding-agent': '*'
@@ -126,8 +132,8 @@ packages:
       '@earendil-works/pi-tui': '>=0.74.0'
       '@sinclair/typebox': ^0.34.49
 
-  '@cad0p/pi-napkin@0.7.3-20261223.3':
-    resolution: {integrity: sha512-0uUoPIgvDUOPzLSvhuedNehOxplMDdp57IIPP2AwfPYSk0804DR/BU/TRB3tVETI2uQZkkQw3q+l35TouxDUkA==}
+  '@cad0p/pi-napkin@0.7.3-20261224.9':
+    resolution: {integrity: sha512-pdvUSTlnNmTUg3aGIxJY3dXdDH3z8k+MwwXvkdshpInyiqpyRegM03kah4XVcx8+cVEidMIy+Z91ttqq6XCVeQ==}
     peerDependencies:
       '@earendil-works/pi-coding-agent': '>=0.86.0'
       '@earendil-works/pi-tui': '>=0.74.0'
@@ -334,7 +340,7 @@ snapshots:
     optionalDependencies:
       glimpseui: 0.3.7
 
-  '@cad0p/napkin@0.14.0-20261223.3':
+  '@cad0p/napkin@0.14.0-20261224.0':
     dependencies:
       chalk: 5.6.2
       commander: 14.0.3
@@ -350,6 +356,8 @@ snapshots:
   '@cad0p/pi-background-work@0.0.1-20261028.2': {}
 
   '@cad0p/pi-background-work@0.0.2': {}
+
+  '@cad0p/pi-background-work@0.0.2-20261224.0': {}
 
   '@cad0p/pi-bash-timeout@0.1.0-20261211.0(typebox@1.3.37)':
     dependencies:
@@ -369,9 +377,10 @@ snapshots:
     dependencies:
       '@cad0p/napkin': 0.14.0
 
-  '@cad0p/pi-napkin@0.7.3-20261223.3':
+  '@cad0p/pi-napkin@0.7.3-20261224.9':
     dependencies:
-      '@cad0p/napkin': 0.14.0-20261223.3
+      '@cad0p/napkin': 0.14.0-20261224.0
+      '@cad0p/pi-background-work': 0.0.2-20261224.0
       '@cad0p/unbash-walker': 0.1.0-20260904.0
       unbash: 4.0.11
 
