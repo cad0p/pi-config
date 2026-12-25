@@ -20,10 +20,11 @@
 //
 // WHERE THE REAL WINDOW COMES FROM. The installed pi's own catalogue, offline: the model runtime is
 // created with modelsPath null (so NO override is applied and every number is the catalogue's) and with
-// the network off. TWO runtimes are read — the release's bundled presets, and the same catalogue plus
-// the refresh pi keeps beside it in models-store.json, read as the document it is — and a model's
-// window is the SMALLEST either gives it: a refresh can be narrower than the bundle, and a lower number
-// can only make this skip a model, never widen one. --catalog FILE reads a list written elsewhere
+// the network off. Its catalogue is the release's bundled presets, and the refresh pi keeps beside it is
+// read too — models-store.json, as the document it is, because with modelsPath null pi itself picks an
+// in-memory store and would never open that file for us. A model's window is the SMALLEST the two give
+// it: a refresh can be narrower than the bundle, and a lower number can only make this skip a model,
+// never widen one. --catalog FILE reads a list written elsewhere
 // instead (the shape pc-tenant's models-catalog.json has, which is the one list every piercloud
 // carries), and --runtime FILE names the model-runtime file itself.
 //
