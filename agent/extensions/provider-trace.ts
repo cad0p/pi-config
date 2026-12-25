@@ -314,7 +314,9 @@ export function fileSink(dir: string): TraceSink {
 				fs.appendFileSync(index, text);
 			} catch {
 				try {
-					fs.mkdirSync(dir, { recursive: true });
+					// blobs/ too: the same request's blob is written straight after this line, and store() has
+					// already marked it stored, so a missing blobs/ would lose it for good.
+					fs.mkdirSync(path.join(dir, "blobs"), { recursive: true });
 					fs.appendFileSync(index, text);
 				} catch { }
 			}
