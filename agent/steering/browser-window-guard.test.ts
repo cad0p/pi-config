@@ -2,7 +2,27 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { expectAllows, expectBlocks, loadHarness } from "@cad0p/pi-steering/testing";
 import config from "./index.ts";
-import { SHARED_CDP_PROFILES } from "./browser-window-guard.ts";
+import { bundleAppName, SHARED_CDP_PROFILES } from "./browser-window-guard.ts";
+
+describe("bundleAppName", () => {
+	for (const [text, name] of [
+		["/Applications/My Editor.app/Contents/MacOS/My Editor", "my editor"],
+		['run "Editor.app/Contents/MacOS/Editor"', "editor"],
+		["/x/.app/Contents/MacOS/y /Applications/Editor.APP/contents/macos/Editor", "editor"],
+		["/x/.app/Contents/MacOS/y", undefined],
+		["Editor.app/Contents/Resources", undefined],
+	] as const) {
+		it(`reads ${name} in: ${text}`, () => assert.equal(bundleAppName(text), name));
+	}
+	it("answers at once on a long file with no slash in it", () => {
+		// The write rule reads whole files. The regex this replaced was retried from every
+		// character: over a second on 1,500 lines, which pi-steering now refuses.
+		const start = performance.now();
+		assert.equal(bundleAppName("- name: task\n".repeat(50_000)), undefined);
+		const ms = performance.now() - start;
+		assert.ok(ms < 500, `took ${ms} ms`);
+	});
+});
 
 describe("browser-window-guard", () => {
 	const harness = loadHarness({ config });

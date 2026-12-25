@@ -7,7 +7,8 @@
 // landing at all.
 //
 // What fails: a regex recheck calls exponential, and one it cannot decide in time. Polynomial ones are not
-// reported: most are harmless on a command's length (a trailing slash trimmed with \/+$).
+// reported: they are slow on long text only, there are many, and most never see any. One that does is stopped
+// by pi-steering's limit, which then refuses the call: a rule that reads whole files must be linear.
 // What it cannot see: a regex built at run time from parts. Those are counted, not judged.
 //
 // Only a regex that repeats a GROUP is given to recheck: exponential work needs a repeated part that can

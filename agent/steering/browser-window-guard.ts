@@ -215,10 +215,18 @@ const OWNER_PROFILE_RE =
 
 /** `NAME.app/Contents/MacOS/` -> `name`. Undefined when the text has no bundle path. */
 export function bundleAppName(text: string): string | undefined {
-	// The app name may contain spaces ("Google Chrome.app") but never a slash, so the match
-	// stops at the segment that carries ".app".
-	const m = /([^/"']+)\.app\/contents\/macos\//i.exec(text);
-	return m?.[1]?.toLowerCase();
+	// The app name may contain spaces ("Google Chrome.app") but never a slash, so it starts
+	// after the last slash or quote before ".app". Searched, not matched with a regex that starts
+	// at the name: that one is retried from every character, and took over a second on a
+	// 1,500-line file with no slash in it (2026-12-25).
+	const t = text.toLowerCase();
+	const bundle = ".app/contents/macos/";
+	for (let at = t.indexOf(bundle); at !== -1; at = t.indexOf(bundle, at + 1)) {
+		let start = at;
+		while (start > 0 && !"/\"'".includes(t.charAt(start - 1))) start--;
+		if (start < at) return t.slice(start, at);
+	}
+	return undefined;
 }
 
 function stripQuotes(w: string): string {

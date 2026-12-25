@@ -36,11 +36,11 @@ importers:
         specifier: 1.4.0-20261102.0
         version: 1.4.0-20261102.0
       '@cad0p/pi-steering':
-        specifier: 0.2.0-20261225.0
-        version: 0.2.0-20261225.0
+        specifier: 0.2.0-20261225.1
+        version: 0.2.0-20261225.1
       '@cad0p/pi-steering-github':
         specifier: 0.1.0-20261211.0
-        version: 0.1.0-20261211.0(@cad0p/pi-steering@0.2.0-20261225.0)
+        version: 0.1.0-20261211.0(@cad0p/pi-steering@0.2.0-20261225.1)
       '@cad0p/pi-subagents-tintinweb':
         specifier: 0.22.0-20261225.2
         version: 0.22.0-20261225.2
@@ -161,8 +161,8 @@ packages:
     peerDependencies:
       '@cad0p/pi-steering': 0.2.0-20261211.0
 
-  '@cad0p/pi-steering@0.2.0-20261225.0':
-    resolution: {integrity: sha512-4WeXNGlc3aSDtcNpCzoOQLlUmJOMXStYqEXQt8wcIDx4OW8R1aRDDXz/iuRxwBb6dMLa4HwixCPY4ALKI87Xmg==}
+  '@cad0p/pi-steering@0.2.0-20261225.1':
+    resolution: {integrity: sha512-YAIvLjapJM1qrP972J5hgzZ4aomi1jecQqtTCWwaueyfZbkAd6KGma0aPxzxnj1lbZN0iIq1NE96Zk5TZa0pIA==}
     engines: {node: '>=22.19.0'}
     hasBin: true
     peerDependencies:
@@ -388,21 +388,21 @@ snapshots:
 
   '@cad0p/pi-provider-umans@1.4.0-20261102.0': {}
 
-  '@cad0p/pi-steering-flags@0.1.1-20261211.0(@cad0p/pi-steering@0.2.0-20261225.0)':
+  '@cad0p/pi-steering-flags@0.1.1-20261211.0(@cad0p/pi-steering@0.2.0-20261225.1)':
     dependencies:
-      '@cad0p/pi-steering': 0.2.0-20261225.0
+      '@cad0p/pi-steering': 0.2.0-20261225.1
 
-  '@cad0p/pi-steering-github@0.1.0-20261211.0(@cad0p/pi-steering@0.2.0-20261225.0)':
+  '@cad0p/pi-steering-github@0.1.0-20261211.0(@cad0p/pi-steering@0.2.0-20261225.1)':
     dependencies:
       '@cad0p/pi-napkin': 0.7.0-20260814.0
-      '@cad0p/pi-steering': 0.2.0-20261225.0
-      '@cad0p/pi-steering-flags': 0.1.1-20261211.0(@cad0p/pi-steering@0.2.0-20261225.0)
+      '@cad0p/pi-steering': 0.2.0-20261225.1
+      '@cad0p/pi-steering-flags': 0.1.1-20261211.0(@cad0p/pi-steering@0.2.0-20261225.1)
     transitivePeerDependencies:
       - '@earendil-works/pi-coding-agent'
       - '@earendil-works/pi-tui'
       - '@sinclair/typebox'
 
-  '@cad0p/pi-steering@0.2.0-20261225.0':
+  '@cad0p/pi-steering@0.2.0-20261225.1':
     dependencies:
       '@cad0p/unbash-walker': 0.1.0-20261211.0
       jiti: 2.7.0
