@@ -1,19 +1,23 @@
 #!/usr/bin/env node
-// Fails when a regular expression in a steering rule can backtrack exponentially.
+// Fails when a regex in a steering rule can backtrack exponentially.
 //
 // Rules run on pi's main thread, on text an agent wrote. On 2026-12-25 a regex that could read a backslash
 // two ways met a command with 44 of them and froze pi, with every subagent in it, for over an hour; a second
 // one like it was in another guard. pi-steering stops such a rule after a second, and this keeps it from
-// landing at all.
+// landing at all. pi-steering has the same check: scripts/regex-backtracking.mjs.
 //
-// What fails: a regex recheck calls exponential, and one it cannot decide in time. Polynomial ones are not
-// reported: they are slow on long text only, there are many, and most never see any. One that does is stopped
-// by pi-steering's limit, which then refuses the call: a rule that reads whole files must be linear.
-// What it cannot see: a regex built at run time from parts. Those are counted, not judged.
+// Read: regex literals, and every string that is a valid regex and repeats a group, because a rule may give
+// its pattern as a string, in code or in JSON. Not read: a pattern put together at run time, and tests, whose
+// regexes never run inside pi.
 //
-// Only a regex that repeats a GROUP is given to recheck: exponential work needs a repeated part that can
-// match the same text two ways, and a repeated single character or class cannot. That takes the check from
-// minutes to seconds.
+// What fails: a regex recheck calls exponential, and one it cannot judge. Polynomial ones are not reported:
+// they are slow on long text only. One that meets such text is stopped by pi-steering's limit, which refuses
+// the call, so a rule that reads whole files must be linear.
+//
+// Exponential work needs a repeated group that can match the same text two ways, so each outermost repeated
+// group is judged by itself. Given a whole pattern, recheck's exact checker often runs out of time, and its
+// fallback called one that hangs "polynomial". A pattern with a backreference is judged whole: a group cut
+// out of it would lose what it refers to.
 //
 // Usage: node check.mjs <dir>...   Exit: 0 clean, 1 found, 2 nothing to check.
 import { readdirSync, readFileSync } from "node:fs";
@@ -22,8 +26,8 @@ import { join, relative, resolve } from "node:path";
 
 const TIMEOUT_MS = 20_000;
 const SKIP_DIR = /^(?:node_modules|dist|test|tests|fixtures|\..*)$/;
-const CODE = /\.[cm]?[jt]s$/;
-const NOT_CODE = /\.(?:test|d)\.[cm]?[jt]s$/;
+const READ = /\.(?:[cm]?[jt]s|[jt]sx|json)$/;
+const NOT_READ = /\.(?:test|d)\.[cm]?[jt]sx?$/;
 
 // Resolved from the working directory, whose package.json declares both.
 const require = createRequire(join(process.cwd(), "package.json"));
@@ -31,25 +35,61 @@ process.env.RECHECK_BACKEND = "pure"; // the JavaScript build: no Java or native
 const ts = require("typescript");
 const { checkSync } = require("recheck");
 
-/** Does the pattern repeat a group: `)` and then `*`, `+` or `{`, outside a class and not escaped? */
-export function repeatsAGroup(source) {
+/** The outermost groups the pattern repeats, each with its quantifier: (...)*, (...)+, (...){2,}. */
+function repeatedGroups(source) {
+	const groups = [];
+	const open = [];
 	let inClass = false;
 	for (let i = 0; i < source.length; i++) {
 		const c = source[i];
 		if (c === "\\") i++;
 		else if (inClass) inClass = c !== "]";
 		else if (c === "[") inClass = true;
-		else if (c === ")" && "*+{".includes(source[i + 1] || " ")) return true;
+		else if (c === "(") open.push(i);
+		else if (c === ")") {
+			const start = open.pop();
+			const quantifier = /^(?:[*+]|\{\d+(?:,\d*)?\})/.exec(source.slice(i + 1))?.[0];
+			if (start === undefined || quantifier === undefined) continue;
+			while (groups.length > 0 && groups.at(-1).start > start) groups.pop(); // it is inside this one
+			groups.push({ start, text: source.slice(start, i + 1) + quantifier });
+		}
 	}
-	return false;
+	return groups.map((group) => group.text);
 }
 
-function* codeFiles(dir) {
+/** Why the regex is refused, or undefined. */
+function problem(source, flags) {
+	const groups = repeatedGroups(source);
+	const refersBack = /\\(?:[1-9]|k<)/.test(source);
+	for (const part of refersBack && groups.length > 0 ? [source] : groups.map((g) => `^${g}$`)) {
+		try {
+			// recheck does not know the d flag, which changes what a match reports and not how it is found.
+			const result = checkSync(part, flags.replace("d", ""), { timeout: TIMEOUT_MS });
+			if (result.status === "vulnerable" && result.complexity.type === "exponential") {
+				return `can backtrack exponentially, two ways to match the same text: ${part}`;
+			}
+			if (result.status === "unknown") return `could not be judged, make it simpler: ${part}`;
+		} catch (err) {
+			return `could not be read: ${err.message}`;
+		}
+	}
+	return undefined;
+}
+
+function compiles(source) {
+	try {
+		return Boolean(new RegExp(source));
+	} catch {
+		return false; // a sentence, not a pattern
+	}
+}
+
+function* filesIn(dir) {
 	for (const entry of readdirSync(dir, { withFileTypes: true })) {
 		const path = join(dir, entry.name);
 		if (entry.isDirectory()) {
-			if (!SKIP_DIR.test(entry.name)) yield* codeFiles(path);
-		} else if (CODE.test(entry.name) && !NOT_CODE.test(entry.name)) yield path;
+			if (!SKIP_DIR.test(entry.name)) yield* filesIn(path);
+		} else if (READ.test(entry.name) && !NOT_READ.test(entry.name)) yield path;
 	}
 }
 
@@ -62,14 +102,8 @@ function regexesIn(path) {
 		if (ts.isRegularExpressionLiteral(node)) {
 			const end = node.text.lastIndexOf("/");
 			add(node, node.text.slice(1, end), node.text.slice(end + 1));
-		} else if (
-			(ts.isNewExpression(node) || ts.isCallExpression(node)) &&
-			node.expression.getText() === "RegExp"
-		) {
-			const [source, flags] = node.arguments ?? [];
-			if (source && ts.isStringLiteralLike(source)) {
-				add(node, source.text, flags && ts.isStringLiteralLike(flags) ? flags.text : "");
-			} else if (source) add(node, undefined, "");
+		} else if (ts.isStringLiteralLike(node) && repeatedGroups(node.text).length > 0 && compiles(node.text)) {
+			add(node, node.text, "");
 		}
 		ts.forEachChild(node, visit);
 	};
@@ -77,28 +111,19 @@ function regexesIn(path) {
 	return found;
 }
 
-const dirs = process.argv.slice(2);
-const regexes = dirs.flatMap((dir) => [...codeFiles(resolve(dir))].flatMap(regexesIn));
+const regexes = process.argv.slice(2).flatMap((dir) => [...filesIn(resolve(dir))].flatMap(regexesIn));
 if (regexes.length === 0) {
 	console.error("regex-backtracking: no regex found, so nothing was checked. Usage: check.mjs <dir>...");
 	process.exit(2);
 }
-const builtAtRunTime = regexes.filter((r) => r.source === undefined).length;
-const candidates = regexes.filter((r) => r.source !== undefined && repeatsAGroup(r.source));
+const candidates = regexes.filter((r) => repeatedGroups(r.source).length > 0);
 let bad = 0;
 for (const { path, line, source, flags } of candidates) {
-	let why;
-	try {
-		const result = checkSync(source, flags, { timeout: TIMEOUT_MS });
-		if (result.status === "vulnerable" && result.complexity.type === "exponential") {
-			why = "can backtrack exponentially: two ways to match the same text inside a repeated group";
-		} else if (result.status === "unknown") why = `could not be judged (${result.error?.kind}): make it simpler`;
-	} catch (err) {
-		why = `could not be read: ${err.message}`;
-	}
+	const why = problem(source, flags);
 	if (why === undefined) continue;
+	const file = relative(process.cwd(), path);
 	bad++;
-	console.error(`${relative(process.cwd(), path)}:${line} ${why}\n    /${source}/${flags}`);
+	console.error(`${file}:${line} ${why}\n    /${source}/${flags}`);
 }
 if (bad > 0) {
 	console.error(
@@ -107,6 +132,5 @@ if (bad > 0) {
 	process.exit(1);
 }
 console.log(
-	`regex-backtracking: ${regexes.length} regexes, ${candidates.length} repeat a group, none exponential; ` +
-		`${builtAtRunTime} built at run time, not judged`,
+	`regex-backtracking: ${regexes.length} regexes, ${candidates.length} repeat a group, none exponential`,
 );
