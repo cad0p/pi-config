@@ -13,7 +13,9 @@ function stopped(result) {
   const at = diagnostics.findIndex((note) => note.severity === "error" && note.code === "tool_error");
   if (printed === "" || at === -1) return undefined;
   const whole = diagnostics.find((note) => note.code === "full_output");
-  const message = [printed, ...(whole === undefined ? [] : [`[${whole.message}]`]), diagnostics[at].message].join("\n\n");
+  const lines = printed.replace(/\n$/, "").split("\n").length;
+  const note = whole === undefined ? [] : [`[Showing the last ${lines} lines. ${whole.message}]`];
+  const message = [printed, ...note, diagnostics[at].message].join("\n\n");
   return { ...result, diagnostics: diagnostics.with(at, { ...diagnostics[at], message }) };
 }
 
