@@ -78,6 +78,18 @@
       "modelOverrides": {
         "deepseek-v4-flash": {
           "contextWindow": 400000
+        },
+        "deepseek-v4-flash-0731": {
+          "contextWindow": 400000
+        },
+        "deepseek-v4.1-flash": {
+          "contextWindow": 400000
+        },
+        "deepseek-v4.1-flash-1017": {
+          "contextWindow": 400000
+        },
+        "deepseek-v4.1-flash-1214": {
+          "contextWindow": 400000
         }
       }
     },
@@ -85,12 +97,81 @@
       "modelOverrides": {
         "deepseek-v4-flash": {
           "contextWindow": 400000
+        },
+        "deepseek-v4-flash-0731": {
+          "contextWindow": 400000
+        },
+        "deepseek-v4.1-flash": {
+          "contextWindow": 400000
+        },
+        "deepseek-v4.1-flash-1017": {
+          "contextWindow": 400000
+        },
+        "deepseek-v4.1-flash-1214": {
+          "contextWindow": 400000
         }
       }
     },
     "fireworks": {
       "modelOverrides": {
         "accounts/fireworks/models/deepseek-v4-flash": {
+          "contextWindow": 400000
+        },
+        "accounts/fireworks/models/deepseek-v4p1-flash": {
+          "contextWindow": 400000
+        },
+        "accounts/fireworks/models/deepseek-v4p1-flash-1017": {
+          "contextWindow": 400000
+        },
+        "accounts/fireworks/models/deepseek-v4p1-flash-1214": {
+          "contextWindow": 400000
+        },
+        "accounts/fireworks/routers/deepseek-flash-latest": {
+          "contextWindow": 400000
+        },
+        "accounts/fireworks/routers/deepseek-v4p1-flash-1017-flex": {
+          "contextWindow": 400000
+        },
+        "accounts/fireworks/routers/deepseek-v4p1-flash-1017-flex-spot": {
+          "contextWindow": 400000
+        },
+        "accounts/fireworks/routers/deepseek-v4p1-flash-1017-spot": {
+          "contextWindow": 400000
+        },
+        "accounts/fireworks/routers/deepseek-v4p1-flash-1017-ultrafast": {
+          "contextWindow": 400000
+        },
+        "accounts/fireworks/routers/deepseek-v4p1-flash-1017-us": {
+          "contextWindow": 400000
+        },
+        "accounts/fireworks/routers/deepseek-v4p1-flash-1017-us-spot": {
+          "contextWindow": 400000
+        },
+        "accounts/fireworks/routers/deepseek-v4p1-flash-1214-flex": {
+          "contextWindow": 400000
+        },
+        "accounts/fireworks/routers/deepseek-v4p1-flash-1214-flex-spot": {
+          "contextWindow": 400000
+        },
+        "accounts/fireworks/routers/deepseek-v4p1-flash-1214-spot": {
+          "contextWindow": 400000
+        },
+        "accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast": {
+          "contextWindow": 400000
+        },
+        "accounts/fireworks/routers/deepseek-v4p1-flash-1214-us": {
+          "contextWindow": 400000
+        },
+        "accounts/fireworks/routers/deepseek-v4p1-flash-1214-us-spot": {
+          "contextWindow": 400000
+        },
+        "accounts/fireworks/routers/deepseek-v4p1-flash-spot": {
+          "contextWindow": 400000
+        },
+        "accounts/fireworks/routers/deepseek-v4p1-flash-us": {
+          "contextWindow": 400000
+        },
+        "accounts/fireworks/routers/deepseek-v4p1-flash-us-spot": {
           "contextWindow": 400000
         }
       }
@@ -101,6 +182,42 @@
           "contextWindow": 400000
         },
         "zai/glm-5.3-flash": {
+          "contextWindow": 400000
+        },
+        "deepseek/deepseek-v4-flash-0731": {
+          "contextWindow": 400000
+        },
+        "deepseek/deepseek-v4-flash-vision-exp": {
+          "contextWindow": 400000
+        },
+        "deepseek/deepseek-v4.1-flash": {
+          "contextWindow": 400000
+        },
+        "deepseek/deepseek-v4.1-flash-1017": {
+          "contextWindow": 400000
+        },
+        "deepseek/deepseek-v4.1-flash-1017-fast": {
+          "contextWindow": 400000
+        },
+        "deepseek/deepseek-v4.1-flash-1017-ultrafast": {
+          "contextWindow": 400000
+        },
+        "deepseek/deepseek-v4.1-flash-1214": {
+          "contextWindow": 400000
+        },
+        "deepseek/deepseek-v4.1-flash-1214-fast": {
+          "contextWindow": 400000
+        },
+        "deepseek/deepseek-v4.1-flash-1214-ultrafast": {
+          "contextWindow": 400000
+        },
+        "deepseek/deepseek-v4.1-flash-fast": {
+          "contextWindow": 400000
+        },
+        "zai/glm-5.3-flashx": {
+          "contextWindow": 400000
+        },
+        "zai/glm-5.3-flashx-legal": {
           "contextWindow": 400000
         }
       }
@@ -285,7 +402,8 @@
       "modelOverrides": {
         "claude-fable-5-2": {
           "contextWindow": 200000
-        },"claude-opus-5-5": {
+        },
+        "claude-opus-5-5": {
           "contextWindow": 300000
         },
         "claude-sonnet-5-5": {
