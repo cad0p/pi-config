@@ -305,8 +305,19 @@ export function fileSink(dir: string): TraceSink {
 		// write descriptors on <session>/index.jsonl files it would never write again (ls /proc/205945/fd), with
 		// the kernel keeping every one of those files (and their byte counts) reachable. A record or two per
 		// request is not worth a descriptor: appendFileSync opens, appends and closes.
+		// A RESUME OF AN OLD SESSION IS WHY THIS RETRIES: the directory can be gone by the time the first record
+		// is written (prune at session_start removes a session older than two days, and this writer holds no fd
+		// to make it look alive), and a trace that went dark for the rest of the process is worse than a stale one.
 		line: (record) => {
-			try { fs.appendFileSync(index, JSON.stringify(record) + "\n"); } catch { }
+			const text = JSON.stringify(record) + "\n";
+			try {
+				fs.appendFileSync(index, text);
+			} catch {
+				try {
+					fs.mkdirSync(dir, { recursive: true });
+					fs.appendFileSync(index, text);
+				} catch { }
+			}
 		},
 		blob: (h, json) => {
 			fs.promises.writeFile(path.join(dir, "blobs", h + ".json"), json, { flag: "wx" }).catch(() => { });
@@ -325,7 +336,12 @@ export function fileSink(dir: string): TraceSink {
  */
 export function openSessionDirs(root: string): Set<string> {
 	const held = new Set<string>();
-	const base = path.resolve(root) + path.sep;
+	// realpath, not resolve: /proc reports the TARGET of a symlink, and a root reached through one
+	// (PI_PROVIDER_TRACE_DIR pointing at a link) would otherwise match nothing and every session would look
+	// closed. A root that cannot be resolved is the plain path.
+	let real = root;
+	try { real = fs.realpathSync(root); } catch { }
+	const base = path.resolve(real) + path.sep;
 	const note = (target: string): void => {
 		const p = target.endsWith(" (deleted)") ? target.slice(0, -10) : target;
 		if (!p.startsWith(base)) return;
@@ -354,18 +370,24 @@ export function openSessionDirs(root: string): Set<string> {
 }
 
 /** Remove the session directories nothing has written for RETENTION_MS, and never one that is open. */
-export function prune(root: string): void {
+export function prune(root: string, keepOpen?: Set<string>): void {
 	fs.promises.readdir(root, { withFileTypes: true }).then(async (entries) => {
 		const candidates: { name: string; dir: string }[] = [];
 		for (const entry of entries) {
 			if (!entry.isDirectory()) continue;
+			// THIS PROCESS'S OWN SESSIONS, named: an open session with no fd (a resumed one, or one whose first
+			// record has not been written yet) is exactly what /proc cannot see.
+			if (keepOpen?.has(entry.name)) continue;
 			// A session id is a UUID, and a directory that is not one is not this trace's to remove: the root is
 			// the one thing PI_PROVIDER_TRACE_DIR can point somewhere else, and a wrong root must cost a stale
 			// trace, never somebody's directory.
 			if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(entry.name)) continue;
+			// A trace is a directory holding index.jsonl, and the clock is THAT file, never the directory: a
+			// UUID-named directory with anything else in it is not this extension's to remove, however dead it
+			// looks.
 			const dir = path.join(root, entry.name);
-			const st = await fs.promises.stat(path.join(dir, "index.jsonl")).catch(() => fs.promises.stat(dir));
-			if (Date.now() - st.mtimeMs > RETENTION_MS) candidates.push({ name: entry.name, dir });
+			const st = await fs.promises.stat(path.join(dir, "index.jsonl")).catch(() => undefined);
+			if (st && Date.now() - st.mtimeMs > RETENTION_MS) candidates.push({ name: entry.name, dir });
 		}
 		if (!candidates.length) return;
 		const held = openSessionDirs(root);
@@ -390,7 +412,11 @@ export default function (pi: ExtensionAPI): void {
 	};
 	const isAnthropic = (api: unknown) => api === "anthropic-messages";
 
-	pi.on("session_start", () => prune(root));
+	pi.on("session_start", (event, ctx) => {
+		const own = new Set(traces.keys());
+		try { own.add(ctx.sessionManager.getSessionId()); } catch { }
+		prune(root, own);
+	});
 	pi.on("before_provider_request", (event, ctx) => {
 		if (!isAnthropic(ctx.model?.api)) return undefined;
 		try { traceFor(ctx.sessionManager.getSessionId()).request(event.payload, ctx.model?.provider); } catch {}
