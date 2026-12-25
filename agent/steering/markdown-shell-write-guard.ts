@@ -194,7 +194,7 @@ export function payloadWriteTarget(payload: string): string | null {
 	if (raw !== "" && !raw.startsWith("&")) return raw;
 	const tee = /(?:^|[\s;&|])tee\b([^;&|]*)/.exec(payload);
 	if (tee === null) return null;
-	const words = (tee[1] ?? "").match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) ?? [];
+	const words = (tee[1] ?? "").match(/(?:[^\s"']|"[^"]*"|'[^']*')+/g) ?? [];
 	const targets = words.map(stripQuotes).filter((w) => w !== "" && !w.startsWith("-"));
 	return targets[targets.length - 1] ?? null;
 }

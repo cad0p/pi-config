@@ -27,7 +27,7 @@ declare global {
 }
 
 /** A path at or under /lib/modules/<kver>/updates; <kver> may be $(uname -r) or a variable. */
-export const MODULE_UPDATES = /(?:^|\/usr)?\/lib\/modules\/(?:\$\([^)]*\)|\$\{[^}]*\}|[^\s"'\/])+\/updates(?:\/|$)/;
+export const MODULE_UPDATES = /(?:^|\/usr)?\/lib\/modules\/(?:\$\([^)]*\)|\$\{[^}]*\}|\$(?!\([^)]*\)|\{[^}]*\})|[^\s"'\/$])+\/updates(?:\/|$)/;
 const UPDATES_PATH = /^(?:\/usr)?\/lib\/modules\/[^/]+\/updates(?:\/|$)/;
 
 type Word = { value?: string; text?: string; rawText?: string };

@@ -11,6 +11,11 @@ describe("kernel-module-carry-guard", () => {
 	const harness = loadHarness({ config });
 	const rule = "no-hand-installed-kernel-module";
 
+	it("answers at once on a path of many substitutions", async () => {
+		// The regex could read "$(a)" as a substitution or letter by letter, and hung on 40 of them.
+		await expectAllows(harness, { command: "cp a.ko '/lib/modules/" + "$(a)".repeat(40) + "/x'" });
+	});
+
 	// the shapes used for the monitor fix (2026-12-08..11)
 	it("blocks cp of a built module into updates/", async () => {
 		await expectBlocks(harness, { command: "cp drivers/gpu/drm/apple/appledrm.ko /usr/lib/modules/7.3.0-7-1-ARCH/updates/", rule });

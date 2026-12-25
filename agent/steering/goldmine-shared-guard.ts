@@ -325,7 +325,7 @@ export function goldmineGitBreach(
 /** Naive shell tokenizer for a wrapper payload: whitespace split, quotes stripped. */
 function payloadWords(segment: string): string[] {
 	const out: string[] = [];
-	for (const token of segment.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) ?? []) {
+	for (const token of segment.match(/(?:[^\s"']|"[^"]*"|'[^']*')+/g) ?? []) {
 		out.push(token.replace(/^["']|["']$/g, ""));
 	}
 	return out;

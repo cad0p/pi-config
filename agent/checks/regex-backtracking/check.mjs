@@ -93,6 +93,15 @@ function* filesIn(dir) {
 	}
 }
 
+/** The flags a string gets as a pattern: those of the RegExp call it is given to, or none. */
+function flagsOf(node) {
+	const call = node.parent;
+	if (!ts.isNewExpression(call) && !ts.isCallExpression(call)) return "";
+	const [source, flags] = call.arguments ?? [];
+	const isRegExp = call.expression.getText() === "RegExp" && source === node;
+	return isRegExp && flags && ts.isStringLiteralLike(flags) ? flags.text : "";
+}
+
 function regexesIn(path) {
 	const file = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
 	const found = [];
@@ -103,7 +112,7 @@ function regexesIn(path) {
 			const end = node.text.lastIndexOf("/");
 			add(node, node.text.slice(1, end), node.text.slice(end + 1));
 		} else if (ts.isStringLiteralLike(node) && repeatedGroups(node.text).length > 0 && compiles(node.text)) {
-			add(node, node.text, "");
+			add(node, node.text, flagsOf(node));
 		}
 		ts.forEachChild(node, visit);
 	};
