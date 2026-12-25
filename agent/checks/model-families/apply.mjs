@@ -20,8 +20,10 @@
 //
 // WHERE THE REAL WINDOW COMES FROM. The installed pi's own catalogue, offline: the model runtime is
 // created with modelsPath null (so NO override is applied and every number is the catalogue's) and with
-// the network off. That reads the same bytes pi reads — its bundled presets plus the cached refresh in
-// models-store.json — so the comparison is against the catalogue this machine actually runs. --catalog
+// the network off. TWO runtimes are read — the release's bundled presets, and the same catalogue plus
+// the cached refresh in models-store.json — and a model's window is the SMALLEST either gives it: a
+// refresh can be newer than the bundle, and a lower guess can only make this skip a model, never widen
+// one. --catalog
 // FILE reads a list written elsewhere instead (the shape pc-tenant's models-catalog.json has, which is
 // the one list every piercloud carries), and --runtime FILE names the model-runtime file itself.
 //
@@ -33,7 +35,7 @@
 //                                                 [--families FILE] [--models FILE]
 //                                                 [--catalog FILE] [--runtime FILE] [--pi-dir DIR]
 // Exit: 0 nothing to add (or --dry-run), 1 something to add and --check, 2 an input could not be read.
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, renameSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -118,17 +120,31 @@ function fromCatalogue(document, where) {
 // bytes pi starts from, so a comparison against it is a comparison against what this machine runs.
 async function fromInstalledPi(piDir) {
   const runtimeFile = findRuntime(piDir);
+  const agentDir = piDir ?? process.env.PI_CODING_AGENT_DIR ?? join(process.env.HOME ?? "", ".pi", "agent");
   const module = await import(pathToFileURL(runtimeFile).href);
   const ModelRuntime = module.ModelRuntime;
   if (typeof ModelRuntime?.create !== "function") {
     console.error("apply: " + runtimeFile + " has no ModelRuntime.create, so this pi cannot be read");
     process.exit(2);
   }
-  const runtime = await ModelRuntime.create({ modelsPath: null, allowModelNetwork: false, refreshOnCreate: false });
-  const catalogued = runtime.getAllModels();
+  const offline = { modelsPath: null, allowModelNetwork: false, refreshOnCreate: false };
+  const store = join(agentDir, "models-store.json");
+  const runtimes = [await ModelRuntime.create(offline)];
+  if (existsSync(store)) runtimes.push(await ModelRuntime.create({ ...offline, modelsStorePath: store }));
   const providers = {};
-  for (const model of catalogued) {
-    (providers[model.provider] ??= []).push({ id: model.id, contextWindow: model.contextWindow, maxTokens: model.maxTokens });
+  for (const runtime of runtimes) {
+    for (const model of runtime.getAllModels()) {
+      const list = (providers[model.provider] ??= []);
+      const seen = list.find((one) => one.id === model.id);
+      if (seen === undefined) {
+        list.push({ id: model.id, contextWindow: model.contextWindow, maxTokens: model.maxTokens });
+        continue;
+      }
+      for (const field of FIELDS) {
+        const value = model[field];
+        if (Number.isInteger(value) && value > 0 && (seen[field] === undefined || value < seen[field])) seen[field] = value;
+      }
+    }
   }
   return fromCatalogue({ providers }, "the installed pi's catalogue");
 }
@@ -259,5 +275,9 @@ if (options.dryRun) {
   say("model-families: " + additions.length + " entr(ies) would be written; --dry-run wrote nothing");
   process.exit(0);
 }
-writeFileSync(modelsPath, render(models, 0) + "\n");
+// Written beside the file and renamed onto it: pi reads this file at every /model, and a half
+// written one is a config pi refuses (the same write pc-tenant's pc-model-limits uses).
+const temporary = modelsPath + ".writing-" + process.pid;
+writeFileSync(temporary, render(models, 0) + "\n");
+renameSync(temporary, modelsPath);
 say("model-families: wrote " + additions.length + " entr(ies) into " + modelsPath);

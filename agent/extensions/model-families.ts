@@ -38,6 +38,9 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 const AGENT_DIR = process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
 const STATE_DIR = join(AGENT_DIR, "state");
 const STAMP = join(STATE_DIR, "model-families.json");
+// The catalogue's cached refresh: pi update --models rewrites it without changing the version, and a
+// model it brings is worth one run. Its size and time are the cheap stand-in for its bytes.
+const STORE = join(AGENT_DIR, "models-store.json");
 const LOCK = join(STATE_DIR, "model-families.lock");
 const LOCK_STALE_MS = 10 * 60 * 1000;
 const SCRIPT = join(AGENT_DIR, "checks", "model-families", "apply.mjs");
@@ -45,7 +48,7 @@ const FAMILIES = join(AGENT_DIR, "model-families.json");
 const MODELS = join(AGENT_DIR, "models.json");
 const TIMEOUT_MS = 30 * 1000;
 
-type Stamp = { version?: string; families?: string; applied?: string };
+type Stamp = { version?: string; families?: string; catalogue?: string; applied?: string };
 
 function stamp(): Stamp {
   try {
@@ -63,6 +66,16 @@ function piVersion(): string | undefined {
   }
 }
 
+/** The cached catalogue's own shape, or "none": a refresh of it is a reason to run. */
+function catalogueKey(): string {
+  try {
+    const stat = statSync(STORE);
+    return stat.size + ":" + Math.round(stat.mtimeMs);
+  } catch {
+    return "none";
+  }
+}
+
 function digest(path: string): string | undefined {
   try {
     return createHash("sha256").update(readFileSync(path)).digest("hex");
@@ -75,7 +88,12 @@ function digest(path: string): string | undefined {
 function takeLock(): boolean {
   try {
     mkdirSync(STATE_DIR, { recursive: true });
-    if (existsSync(LOCK) && Date.now() - statSync(LOCK).mtimeMs < LOCK_STALE_MS) return false;
+    if (existsSync(LOCK)) {
+      // A lock younger than ten minutes is another session's; an older one is a session that died in
+      // the half second it held it, and it is removed before this one tries to take it.
+      if (Date.now() - statSync(LOCK).mtimeMs < LOCK_STALE_MS) return false;
+      rmSync(LOCK, { force: true });
+    }
     writeFileSync(LOCK, String(process.pid), { flag: "wx" });
     return true;
   } catch {
@@ -120,11 +138,19 @@ function applyAndSay(ctx: ExtensionContext, version: string, tableDigest: string
     // reason is in the script's own words on the next run the person makes by hand.
     if (code !== 0) return;
     const added = addedLines(out);
-    writeFileSync(STAMP, JSON.stringify({ version, families: tableDigest, applied: new Date().toISOString() }) + "\n");
+    try {
+      writeFileSync(STAMP, JSON.stringify({ version, families: tableDigest, catalogue: catalogueKey(), applied: new Date().toISOString() }) + "\n");
+    } catch {
+      // a stamp that cannot be written only costs one more run at the next start
+    }
     if (added.length === 0) return;
     const names = added.slice(0, 2).join(", ") + (added.length > 2 ? " and " + (added.length - 2) + " more" : "");
-    ctx.ui.notify("model families: " + added.length + " id(s) added for " + names +
-      " — commit when you like: git -C " + join(AGENT_DIR, "..") + " commit agent/models.json", "info");
+    try {
+      ctx.ui.notify("model families: " + added.length + " id(s) added for " + names +
+        " — commit when you like: git -C " + join(AGENT_DIR, "..") + " commit agent/models.json", "info");
+    } catch {
+      // no UI to tell (a scripted run): the file is written, which is what mattered
+    }
   };
   child.on("close", done);
   child.on("error", () => releaseLock());
@@ -137,7 +163,7 @@ export default function (pi: ExtensionAPI): void {
     const tableDigest = digest(FAMILIES);
     if (!version || !tableDigest) return;
     const known = stamp();
-    if (known.version === version && known.families === tableDigest) return;
+    if (known.version === version && known.families === tableDigest && known.catalogue === catalogueKey()) return;
     // An inert run is not the person's business: no line, no process.
     if (refused() !== undefined) return;
     if (!takeLock()) return;
