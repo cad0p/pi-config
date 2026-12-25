@@ -19,6 +19,12 @@
 // nothing. "No family rule" is said by a missing file, which is how the config release and the relay
 // read it, not by a families list that matches no one.
 //
+// WHAT THIS DOES NOT DO: write anything. The table reaches a laptop's pi only as exact ids, and
+// agent/checks/model-families/apply.mjs writes them into agent/models.json from this same table and the
+// installed pi's own catalogue (a family fills in only where he named none, and only where it is below
+// the catalogue's number). This check holds the two files to each other; apply.mjs is what makes a new
+// version of a family arrive with its number.
+//
 // Run: node agent/checks/model-families/check.mjs
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
