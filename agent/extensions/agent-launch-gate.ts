@@ -20,9 +20,9 @@
  * lens, a fold, an impl or a brief.
  */
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync } from "node:fs";
+import { appendFileSync, existsSync, lstatSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -124,12 +124,112 @@ const PLAINLY_REVIEW =
 
 const FIELDS: Record<string, string> = { Agent: "prompt", SendMessage: "message" };
 
+// ---------------------------------------------------------------------------
+// WHERE AN AGENT STARTS (2026-12-25, lane primary-refuses; the owner at 00:09Z:
+// "Shouldn't they start in a pc tenant dev folder or in a work tree directly?").
+//
+// No agent starts in a primary checkout. Not in `<home>/personal/github/pc-<name>`
+// (the main primary: its `.git` is a DIRECTORY) and not in `<name>-dev` beside it
+// (the dev primary: a linked worktree git keeps on `dev`), and not in any folder
+// inside either. A worktree of one is exactly where an agent SHOULD start, and so
+// is any folder outside these two areas.
+//
+// THE SAME TEST AS THE STEERING RAIL `no-primary-checkout-git` (pc-host
+// .pi/steering/plugins/primary-checkout-guard.ts). Copied rather than imported for
+// the reason this whole file copies its rules: importing the steering config here
+// would run it a second time.
+//
+// `isolation: "worktree"` copies the launching folder's HEAD (`git worktree add
+// --detach HEAD`), so from the main primary a copy starts on `main` — far behind
+// dev — and is refused as well; from the dev primary the copy starts on `dev` and
+// is allowed.
+//
+// Not judged here: SendMessage (a message to a running agent has no folder), and a
+// resume — an agent that already started in a primary keeps working, and is not
+// restarted through this path.
+// ---------------------------------------------------------------------------
+
+/** The two areas a primary checkout lives in, and which leaf names count in each. */
+const AREAS: readonly { root: string; name: RegExp | null }[] = [
+	{ root: join(homedir(), "personal", "github"), name: /^pc-.+/ },
+	{ root: join(homedir(), "open-source", "github"), name: null },
+];
+
+/** Is `dir` a MAIN primary checkout? Its .git is a DIRECTORY; a worktree's is a file. */
+function isPrimaryGitDir(dir: string): boolean {
+	try {
+		return lstatSync(join(dir, ".git")).isDirectory();
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * The primary checkout `path` is or sits inside, and whether it is that repo's dev
+ * primary; null for every other folder (a worktree, a plain clone, a scratch dir).
+ */
+export function primaryOf(path: string): { primary: string; dev: boolean } | null {
+	const abs = resolve(path);
+	for (const area of AREAS) {
+		if (!abs.startsWith(area.root + "/")) continue;
+		const leaf = abs.slice(area.root.length + 1).split("/")[0] ?? "";
+		if (leaf === "" || (area.name !== null && !area.name.test(leaf))) continue;
+		const repo = join(area.root, leaf);
+		if (isPrimaryGitDir(repo)) return { primary: repo, dev: false };
+		if (leaf.endsWith("-dev")) {
+			const main = join(area.root, leaf.slice(0, -"-dev".length));
+			if (isPrimaryGitDir(main)) return { primary: repo, dev: true };
+		}
+	}
+	return null;
+}
+
+/**
+ * The refusal for an Agent launch that would start in a primary checkout, or
+ * undefined when the folder it would start in is fine. The folder is the launch's
+ * own `cwd` when it names one, else the launching session's folder.
+ */
+export function judgeStartFolder(
+	event: { input?: unknown },
+	ctx: { cwd?: unknown },
+): { block: true; reason: string } | undefined {
+	const input = (event.input ?? {}) as Record<string, unknown>;
+	const here = typeof ctx.cwd === "string" && ctx.cwd !== "" ? ctx.cwd : "";
+	const asked =
+		typeof input.cwd === "string" && input.cwd !== ""
+			? here === ""
+				? resolve(input.cwd)
+				: resolve(here, input.cwd)
+			: here;
+	if (asked === "") return undefined;
+	const hit = primaryOf(asked);
+	if (hit === null) return undefined;
+	const isolation = input.isolation === "worktree";
+	// A copy made from the dev primary is a copy of dev, which is the right base.
+	if (hit.dev && isolation) return undefined;
+	const repo = basename(hit.primary).replace(/-dev$/, "");
+	return {
+		block: true,
+		reason:
+			`[agent-launch-gate] refused: ${hit.primary} is the ${hit.dev ? "dev " : ""}primary checkout of ${repo}, and no agent starts there — ` +
+			`pass cwd = a worktree of your own (pc-wt new ${repo} <slug> --branch day/<slug> --from origin/dev), ` +
+			`or /data/tmp/agents-start-here for work without code.` +
+			(isolation
+				? ` isolation "worktree" copies this folder's HEAD, and that is only right when the folder is on dev.`
+				: ""),
+	};
+}
+
 export default function (pi: ExtensionAPI): void {
 	let agentLoopIndex = 0;
 	pi.on("agent_start", () => {
 		agentLoopIndex += 1;
 	});
 	pi.on("tool_call", async (event, ctx) => {
+		if (event.toolName === "Agent") {
+			const where = judgeStartFolder(event, ctx);
+			if (where !== undefined) return where;
+		}
 		const field = FIELDS[event.toolName];
 		if (field === undefined) return undefined;
 		const text = (event.input as Record<string, unknown> | undefined)?.[field];
