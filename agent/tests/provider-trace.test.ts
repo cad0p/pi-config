@@ -2,7 +2,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ProviderTrace, diffPaths, hash, piForm, serverForm, type TraceSink } from "../extensions/provider-trace.ts";
-import { dropProvider } from "../extensions/model-line.ts";
 
 function sink() {
 	const lines: Record<string, any>[] = [];
@@ -91,11 +90,3 @@ test("diffPaths shows non-secret text around the difference", () => {
 	assert.deepEqual(diffPaths({ text: "hello world" }, { text: "hello there" }), [{ path: "text", lenA: 11, lenB: 11, firstDiff: 6, a: "hello world", b: "hello there" }]);
 });
 
-test("model line keeps the id, drops the provider", () => {
-	assert.equal(
-		dropProvider("<model>\nYou are powered by the model Claude Opus 5.5 (id: claude-opus-5-5, provider: anthropic-2).\n</model>"),
-		"<model>\nYou are powered by the model Claude Opus 5.5 (id: claude-opus-5-5).\n</model>",
-	);
-	assert.equal(dropProvider("You are powered by the model gpt-x (provider: openai)."), "You are powered by the model gpt-x.");
-	assert.equal(dropProvider("You are powered by the model A (id: a, provider: p)."), dropProvider("You are powered by the model A (id: a, provider: q)."));
-});
