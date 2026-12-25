@@ -70,6 +70,7 @@ Key points:
 | `shared/timeout.js` | The rule: the 120 seconds, the words in the description, an explicit timeout wins. |
 | `extensions/bash-timeout.ts` | The pi CLI. |
 | `durable/index.js` | Any pi-durable host: a wrap around that host's own `bash` tool. |
+| `shared/script-result.js` | Pi Roam and bb: what a script is told about a stopped command (what it had printed) and a cut read (the line that says so). The pi CLI does this itself. |
 | `plugin.json`, `plugin.ts`, `worker.ts` | Pi Roam: the durable part in every chat and every helper. `npm run pack:pc` builds the plugin's folder as one archive. |
 
 ## Requirements

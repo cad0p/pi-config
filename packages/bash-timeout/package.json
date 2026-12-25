@@ -1,6 +1,6 @@
 {
   "name": "@cad0p/pi-bash-timeout",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "description": "Gives bash commands a 120 s default timeout, in the pi CLI and in Pi Roam, with the host's own bash tool.",
   "engines": {
