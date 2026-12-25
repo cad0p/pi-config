@@ -31,7 +31,8 @@
  *
  * Output: ~/.pi/agent/provider-trace/<sessionId>/index.jsonl and blobs/<hash>.json
  * (override the root with PI_PROVIDER_TRACE_DIR, disable with PI_PROVIDER_TRACE=0).
- * Gitignored. Session dirs untouched for 14 days are removed at session start.
+ * Gitignored. Session dirs untouched for 2 days are removed at session start, and NEVER one a process
+ * still has open.
  * Diffs record paths, lengths and the first differing offset, never thinking
  * text, so the index can be read back into an agent's context safely.
  */
@@ -41,7 +42,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
+// TWO DAYS, not fourteen (2026-12-25). The trace exists to be read the day after a cache miss, and it
+// grows by one directory per session: measured on the reference laptop, 1,752 directories and 2.6 GB,
+// with 1,621 of them held open by one long-lived process (the fd leak fileSink closes below). Two days
+// covers every investigation this trace has ever served and bounds the directory at what two days of
+// sessions write.
+const RETENTION_MS = 2 * 24 * 60 * 60 * 1000;
 
 export interface TraceSink {
 	line(record: Record<string, unknown>): void;
@@ -290,27 +296,108 @@ export class ProviderTrace {
 	}
 }
 
-function fileSink(dir: string): TraceSink {
+export function fileSink(dir: string): TraceSink {
 	fs.mkdirSync(path.join(dir, "blobs"), { recursive: true });
-	const index = fs.createWriteStream(path.join(dir, "index.jsonl"), { flags: "a" });
-	index.on("error", () => {});
+	const index = path.join(dir, "index.jsonl");
 	return {
-		line: (record) => index.write(JSON.stringify(record) + "\n"),
+		// ONE OPEN PER LINE, CLOSED WITH THE WRITE (2026-12-25). This was a createWriteStream held for the life of
+		// the process, and a process hosts every subagent it spawns: one pi process was measured holding 1,621
+		// write descriptors on <session>/index.jsonl files it would never write again (ls /proc/205945/fd), with
+		// the kernel keeping every one of those files (and their byte counts) reachable. A record or two per
+		// request is not worth a descriptor: appendFileSync opens, appends and closes.
+		// A RESUME OF AN OLD SESSION IS WHY THIS RETRIES: the directory can be gone by the time the first record
+		// is written (prune at session_start removes a session older than two days, and this writer holds no fd
+		// to make it look alive), and a trace that went dark for the rest of the process is worse than a stale one.
+		line: (record) => {
+			const text = JSON.stringify(record) + "\n";
+			try {
+				fs.appendFileSync(index, text);
+			} catch {
+				try {
+					// blobs/ too: the same request's blob is written straight after this line, and store() has
+					// already marked it stored, so a missing blobs/ would lose it for good.
+					fs.mkdirSync(path.join(dir, "blobs"), { recursive: true });
+					fs.appendFileSync(index, text);
+				} catch { }
+			}
+		},
 		blob: (h, json) => {
-			fs.promises.writeFile(path.join(dir, "blobs", h + ".json"), json, { flag: "wx" }).catch(() => {});
+			fs.promises.writeFile(path.join(dir, "blobs", h + ".json"), json, { flag: "wx" }).catch(() => { });
 		},
 	};
 }
 
-function prune(root: string): void {
+/**
+ * Session directories a process still has OPEN, or stands in: never removed, whichever uid owns them.
+ *
+ * The alternative was the mtime alone, and it is not enough: a session that is open and idle writes nothing
+ * for hours, so its directory looks exactly like a dead one, and the process holding it would go on writing
+ * into a directory that no longer exists. /proc is the only record of that: an fd, or a cwd, inside the
+ * directory. A pid this walk cannot list (another uid's, a non-dumpable one) is SKIPPED — it is not evidence
+ * of anything — which is why the retention bound below is the real guard and this read is the second one.
+ */
+export function openSessionDirs(root: string): Set<string> {
+	const held = new Set<string>();
+	// realpath, not resolve: /proc reports the TARGET of a symlink, and a root reached through one
+	// (PI_PROVIDER_TRACE_DIR pointing at a link) would otherwise match nothing and every session would look
+	// closed. A root that cannot be resolved is the plain path.
+	let real = root;
+	try { real = fs.realpathSync(root); } catch { }
+	const base = path.resolve(real) + path.sep;
+	const note = (target: string): void => {
+		const p = target.endsWith(" (deleted)") ? target.slice(0, -10) : target;
+		if (!p.startsWith(base)) return;
+		const name = p.slice(base.length).split(path.sep)[0];
+		if (name) held.add(name);
+	};
+	let pids: string[];
+	try {
+		pids = fs.readdirSync("/proc").filter((pid) => /^\d+$/.test(pid));
+	} catch {
+		return held;
+	}
+	for (const pid of pids) {
+		let fds: string[];
+		try {
+			fds = fs.readdirSync(`/proc/${pid}/fd`);
+		} catch {
+			continue; // another uid's process, or gone: nothing here can be read, so nothing is claimed
+		}
+		for (const fd of fds) {
+			try { note(fs.readlinkSync(`/proc/${pid}/fd/${fd}`)); } catch { }
+		}
+		try { note(fs.readlinkSync(`/proc/${pid}/cwd`)); } catch { }
+	}
+	return held;
+}
+
+/** Remove the session directories nothing has written for RETENTION_MS, and never one that is open. */
+export function prune(root: string, keepOpen?: Set<string>): void {
 	fs.promises.readdir(root, { withFileTypes: true }).then(async (entries) => {
+		const candidates: { name: string; dir: string }[] = [];
 		for (const entry of entries) {
 			if (!entry.isDirectory()) continue;
+			// THIS PROCESS'S OWN SESSIONS, named: an open session with no fd (a resumed one, or one whose first
+			// record has not been written yet) is exactly what /proc cannot see.
+			if (keepOpen?.has(entry.name)) continue;
+			// A session id is a UUID, and a directory that is not one is not this trace's to remove: the root is
+			// the one thing PI_PROVIDER_TRACE_DIR can point somewhere else, and a wrong root must cost a stale
+			// trace, never somebody's directory.
+			if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(entry.name)) continue;
+			// A trace is a directory holding index.jsonl, and the clock is THAT file, never the directory: a
+			// UUID-named directory with anything else in it is not this extension's to remove, however dead it
+			// looks.
 			const dir = path.join(root, entry.name);
-			const st = await fs.promises.stat(path.join(dir, "index.jsonl")).catch(() => fs.promises.stat(dir));
-			if (Date.now() - st.mtimeMs > RETENTION_MS) await fs.promises.rm(dir, { recursive: true, force: true });
+			const st = await fs.promises.stat(path.join(dir, "index.jsonl")).catch(() => undefined);
+			if (st && Date.now() - st.mtimeMs > RETENTION_MS) candidates.push({ name: entry.name, dir });
 		}
-	}).catch(() => {});
+		if (!candidates.length) return;
+		const held = openSessionDirs(root);
+		for (const c of candidates) {
+			if (held.has(c.name)) continue;
+			await fs.promises.rm(c.dir, { recursive: true, force: true });
+		}
+	}).catch(() => { });
 }
 
 export default function (pi: ExtensionAPI): void {
@@ -327,7 +414,11 @@ export default function (pi: ExtensionAPI): void {
 	};
 	const isAnthropic = (api: unknown) => api === "anthropic-messages";
 
-	pi.on("session_start", () => prune(root));
+	pi.on("session_start", (event, ctx) => {
+		const own = new Set(traces.keys());
+		try { own.add(ctx.sessionManager.getSessionId()); } catch { }
+		prune(root, own);
+	});
 	pi.on("before_provider_request", (event, ctx) => {
 		if (!isAnthropic(ctx.model?.api)) return undefined;
 		try { traceFor(ctx.sessionManager.getSessionId()).request(event.payload, ctx.model?.provider); } catch {}
