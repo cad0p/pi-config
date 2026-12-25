@@ -172,8 +172,11 @@ const STDOUT_TARGETS = new Set([
 /** A replacement that visibly masks the value it replaces. */
 const MASK_MARKER = /(?:redacted|hidden|\*{2,}|x{4,}|<[^>]*>|\[[^\]]*\]|•+)/i;
 
-/** `s<delim>pattern<delim>replacement<delim>` with a mask replacement. */
-const SUBSTITUTION = /\bs(\S)((?:\\.|(?!\1).)*)\1((?:\\.|(?!\1).)*)\1/g;
+/**
+ * `s<delim>pattern<delim>replacement<delim>` with a mask replacement. A backslash belongs to `\\.` alone:
+ * when both branches could take it, every backslash doubled the work.
+ */
+const SUBSTITUTION = /\bs([^\s\\])((?:\\.|(?!\1)[^\\\n])*)\1((?:\\.|(?!\1)[^\\\n])*)\1/g;
 
 /** Consumers that pass file contents (or a decoded form) to stdout. */
 export const SECRET_PRINT_CONSUMERS = [

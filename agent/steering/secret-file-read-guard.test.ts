@@ -17,6 +17,7 @@
 // uv-tree-guard.test.ts, the other extension-driving test in this folder, is
 // kept out of the include list for the same reason.
 
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,6 +29,7 @@ import {
 	loadHarness,
 } from "@cad0p/pi-steering/testing";
 import config from "./index.ts";
+import { sedScriptMasks } from "./secret-file-read-guard.ts";
 
 const RULE = "no-secret-file-print";
 const PAYLOAD_RULE = "no-secret-file-print-in-payload";
@@ -612,4 +614,25 @@ describe("secret-file-read-guard", () => {
 			assert.ok(performance.now() - from < 2_000);
 		});
 	}
+
+	// In a child process: a regex that backtracks blocks this thread, and with it the test's own timeout.
+	// The "s," never closes, so the match has to fail, which is where a regex that can read a backslash two
+	// ways tries every reading (the same fault froze pi in shared-tmp-guard on 2026-12-25).
+	it("answers at once on a sed script full of backslashes", () => {
+		const program = `
+			const { sedScriptMasks } = await import(${JSON.stringify(new URL("./secret-file-read-guard.ts", import.meta.url).href)});
+			process.stdout.write(String(sedScriptMasks("s," + "\\\\n".repeat(200))));
+		`;
+		const child = spawnSync(process.execPath, ["--input-type=module", "-e", program], {
+			encoding: "utf8",
+			timeout: 20_000,
+		});
+		assert.equal(child.signal, null, "the guard was still matching after 20 s");
+		assert.equal(child.stdout, "false", child.stderr);
+	});
+	it("still reads a mask whose pattern or replacement has escapes", () => {
+		assert.equal(sedScriptMasks("s/a\\/b/<x\\/y>/g"), true);
+		assert.equal(sedScriptMasks("s|=.*|=***|"), true);
+		assert.equal(sedScriptMasks("s/a\\/b/c/"), false);
+	});
 });
