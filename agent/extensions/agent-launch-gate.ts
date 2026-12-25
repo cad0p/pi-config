@@ -176,12 +176,32 @@ export function primaryOf(path: string): { primary: string; dev: boolean } | nul
 		if (leaf === "" || (area.name !== null && !area.name.test(leaf))) continue;
 		const repo = join(area.root, leaf);
 		if (isPrimaryGitDir(repo)) return { primary: repo, dev: false };
-		if (leaf.endsWith("-dev")) {
+		if (leaf.endsWith("-dev") && existsSync(repo)) {
+			// The dev primary itself must be there: a <repo>-dev that was removed is not a checkout
+			// (a fresh reader's finding, 2026-12-25).
 			const main = join(area.root, leaf.slice(0, -"-dev".length));
 			if (isPrimaryGitDir(main)) return { primary: repo, dev: true };
 		}
 	}
 	return null;
+}
+
+/**
+ * The origin branch a new worktree should be cut from: `dev` where that repo has one, `main` where it
+ * does not (about half of the public checkouts have no dev branch, and `--from origin/dev` there is
+ * a command that fails — a fresh reader's finding, 2026-12-25).
+ */
+function fromRef(primary: string): string {
+	try {
+		const out = spawnSync(
+			"git",
+			["-C", primary, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/dev"],
+			{ encoding: "utf8", timeout: 5_000 },
+		);
+		return out.status === 0 && (out.stdout ?? "").trim() !== "" ? "origin/dev" : "origin/main";
+	} catch {
+		return "origin/dev";
+	}
 }
 
 /**
@@ -212,7 +232,7 @@ export function judgeStartFolder(
 		block: true,
 		reason:
 			`[agent-launch-gate] refused: ${hit.primary} is the ${hit.dev ? "dev " : ""}primary checkout of ${repo}, and no agent starts there — ` +
-			`pass cwd = a worktree of your own (pc-wt new ${repo} <slug> --branch day/<slug> --from origin/dev), ` +
+			`pass cwd = a worktree of your own (pc-wt new ${repo} <slug> --branch day/<slug> --from ${fromRef(hit.primary)}), ` +
 			`or /data/tmp/agents-start-here for work without code.` +
 			(isolation
 				? ` isolation "worktree" copies this folder's HEAD, and that is only right when the folder is on dev.`
