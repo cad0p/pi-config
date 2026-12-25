@@ -21,11 +21,11 @@
 // WHERE THE REAL WINDOW COMES FROM. The installed pi's own catalogue, offline: the model runtime is
 // created with modelsPath null (so NO override is applied and every number is the catalogue's) and with
 // the network off. TWO runtimes are read — the release's bundled presets, and the same catalogue plus
-// the cached refresh in models-store.json — and a model's window is the SMALLEST either gives it: a
-// refresh can be newer than the bundle, and a lower guess can only make this skip a model, never widen
-// one. --catalog
-// FILE reads a list written elsewhere instead (the shape pc-tenant's models-catalog.json has, which is
-// the one list every piercloud carries), and --runtime FILE names the model-runtime file itself.
+// the refresh pi keeps beside it in models-store.json, read as the document it is — and a model's
+// window is the SMALLEST either gives it: a refresh can be narrower than the bundle, and a lower number
+// can only make this skip a model, never widen one. --catalog FILE reads a list written elsewhere
+// instead (the shape pc-tenant's models-catalog.json has, which is the one list every piercloud
+// carries), and --runtime FILE names the model-runtime file itself.
 //
 // WHAT IT WRITES. agent/models.json, in pi's own style (two spaces, an array of plain values on one
 // line), and only inside providers.<row>.modelOverrides. Nothing else in the file changes, no other
@@ -93,7 +93,11 @@ function render(value, depth) {
 // may lower are taken out of it. A row's own list is the only one a provider's override is compared
 // against: another row's window for the same id is another provider's answer.
 function fromCatalogue(document, where) {
-  const providers = document?.providers;
+  // A catalogue written for a slice is {"providers": {...}}; pi's own cache is the rows themselves
+  // ({"<row>": {"models": [...]}}). The second is taken only when it is that shape.
+  const direct = document !== null && typeof document === "object" && !Array.isArray(document) &&
+    Object.values(document).some((row) => row !== null && typeof row === "object" && Array.isArray(row.models));
+  const providers = document?.providers ?? (direct ? document : undefined);
   if (!providers || typeof providers !== "object") {
     console.error("apply: " + where + " has no providers map, so no window can be compared");
     process.exit(2);
@@ -118,8 +122,8 @@ function fromCatalogue(document, where) {
 
 // The installed pi's own catalogue, offline and with NO override applied (modelsPath null): the same
 // bytes pi starts from, so a comparison against it is a comparison against what this machine runs.
-async function fromInstalledPi(piDir) {
-  const runtimeFile = findRuntime(piDir);
+async function fromInstalledPi(piDir, runtimePath) {
+  const runtimeFile = runtimePath === undefined ? findRuntime(piDir) : resolve(runtimePath);
   const agentDir = piDir ?? process.env.PI_CODING_AGENT_DIR ?? join(process.env.HOME ?? "", ".pi", "agent");
   const module = await import(pathToFileURL(runtimeFile).href);
   const ModelRuntime = module.ModelRuntime;
@@ -127,26 +131,32 @@ async function fromInstalledPi(piDir) {
     console.error("apply: " + runtimeFile + " has no ModelRuntime.create, so this pi cannot be read");
     process.exit(2);
   }
-  const offline = { modelsPath: null, allowModelNetwork: false, refreshOnCreate: false };
-  const store = join(agentDir, "models-store.json");
-  const runtimes = [await ModelRuntime.create(offline)];
-  if (existsSync(store)) runtimes.push(await ModelRuntime.create({ ...offline, modelsStorePath: store }));
+  // ONE runtime, and no models-store beside it: with modelsPath null pi picks an in-memory store, so
+  // its modelsStorePath is read by nobody. The cached refresh is the file it is, read below.
+  const runtime = await ModelRuntime.create({ modelsPath: null, allowModelNetwork: false, refreshOnCreate: false });
   const providers = {};
-  for (const runtime of runtimes) {
-    for (const model of runtime.getAllModels()) {
-      const list = (providers[model.provider] ??= []);
-      const seen = list.find((one) => one.id === model.id);
-      if (seen === undefined) {
-        list.push({ id: model.id, contextWindow: model.contextWindow, maxTokens: model.maxTokens });
-        continue;
+  for (const model of runtime.getAllModels()) {
+    (providers[model.provider] ??= []).push({ id: model.id, contextWindow: model.contextWindow, maxTokens: model.maxTokens });
+  }
+  const rows = fromCatalogue({ providers }, "the installed pi's catalogue");
+  // What pi refreshed from pi.dev and keeps in models-store.json: the same shape, one entry per row.
+  // Only ever lower, so a model takes the SMALLER of the two windows and a row the store lacks is
+  // untouched.
+  const store = join(agentDir, "models-store.json");
+  if (existsSync(store)) {
+    for (const [row, cached] of fromCatalogue(readJson(store, "the cached catalogue"), store)) {
+      const into = rows.get(row) ?? new Map();
+      for (const [id, fields] of cached) {
+        const seen = into.get(id) ?? {};
+        for (const field of FIELDS) {
+          if (fields[field] !== undefined && (seen[field] === undefined || fields[field] < seen[field])) seen[field] = fields[field];
+        }
+        into.set(id, seen);
       }
-      for (const field of FIELDS) {
-        const value = model[field];
-        if (Number.isInteger(value) && value > 0 && (seen[field] === undefined || value < seen[field])) seen[field] = value;
-      }
+      rows.set(row, into);
     }
   }
-  return fromCatalogue({ providers }, "the installed pi's catalogue");
+  return rows;
 }
 
 // The model runtime of the pi on this machine: as pi's own installer lays it out (agent/install/
@@ -202,7 +212,7 @@ if (!models?.providers || typeof models.providers !== "object") {
 }
 const catalogue = options.catalog
   ? fromCatalogue(readJson(resolve(options.catalog), "the catalogue"), options.catalog)
-  : await fromInstalledPi(options.piDir);
+  : await fromInstalledPi(options.piDir, options.runtime);
 
 const additions = [];
 let kept = 0;
