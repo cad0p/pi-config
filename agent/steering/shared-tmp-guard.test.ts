@@ -1,3 +1,5 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { after, before, describe, it } from "node:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -118,6 +120,24 @@ describe("shared-tmp-guard on a machine that opted in", () => {
 	});
 	it("still blocks git when the /tmp path is a target, not a message", async () => {
 		await expectBlocks(harness, { cwd: "/home/u/repo", command: "git clone https://example.com/x /tmp/x" });
+	});
+	// 2026-12-25: the substitution regex could read a backslash two ways, so a `node -e` script with 44 of them
+	// on one line froze pi, and every subagent in it, for over an hour. In a child process, because a regex that
+	// backtracks blocks this thread and with it the test's own timeout. The "s," never closes: the match has to
+	// fail, which is where the old regex tried every reading.
+	it("answers at once on a command full of backslashes", () => {
+		const program = `
+			const { sharedTmpGuardPlugin } = await import(${JSON.stringify(new URL("./shared-tmp-guard.ts", import.meta.url).href)});
+			const command = "node -e s," + "\\\\n".repeat(200) + " > /tmp/x";
+			process.stdout.write(String(sharedTmpGuardPlugin.predicates.touchesSharedTmp(true, { input: { command } })));
+		`;
+		const child = spawnSync(process.execPath, ["--input-type=module", "-e", program], {
+			encoding: "utf8",
+			timeout: 20_000,
+			env: { ...process.env, PI_STEERING_SCRATCH_ROOT_FILE: onFile },
+		});
+		assert.equal(child.signal, null, "the guard was still matching after 20 s");
+		assert.equal(child.stdout, "true", child.stderr);
 	});
 	it("does not match /tmpfoo or /var/tmpx", async () => {
 		await expectAllows(harness, { cwd: "/home/u/repo", command: "cp a /tmpfoo/b && cp a /var/tmpx/b" });

@@ -71,9 +71,13 @@ function hitsSharedTmp(text: string): boolean {
  * engine has projected it, so the quoting is gone and a walker sees
  * `sed s|/tmp/a|/data/tmp/a| f` as a pipe chain (sed, /tmp/a, /data/tmp/a, f).
  * The expression cannot be found that way; this can.
+ *
+ * `[^\\\n]`, never `.`: a backslash belongs to `\\.` alone. When both branches
+ * could take it, every backslash doubled the work and 44 of them froze pi
+ * (2026-12-25).
  */
 const SUBSTITUTION =
-	/(?<![\w-])s([^\w\s\\])(?:\\.|(?!\1).)*?\1(?:\\.|(?!\1).)*?\1/g;
+	/(?<![\w-])s([^\w\s\\])(?:\\.|(?!\1)[^\\\n])*?\1(?:\\.|(?!\1)[^\\\n])*?\1/g;
 
 /**
  * The command with every substitution expression blanked out.
