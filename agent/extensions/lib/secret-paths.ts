@@ -31,8 +31,21 @@
  *   - a program text that mentions one (mentionsSecretPath), for
  *     `python -c 'print(open(".../auth.json").read())'` and its cousins,
  *     where the path is inside a quoted program and never an operand.
+ *
+ * ONE FILE OF THE CLASS IS PUBLIC, and it is decided ON DISK (isPublicPinsFile,
+ * 2026-12-28): pc-tenant's `image/pins.env` holds version pins, urls and
+ * sha256s — 787 revisions and 145 key names were read to establish that no
+ * value in it is a credential (lane steer-mend). Lanes that must read their own
+ * pins were refused on every build, which is the shape that teaches an agent to
+ * route around a guard. So exactly ONE spelling of ONE file is let out, and
+ * only after the filesystem and the checkout's own git config agree: the
+ * operand's real path, inside the real path of a checkout whose origin names
+ * cad0p/pc-tenant. That is the only on-disk question this module asks; every
+ * path that cannot be decided is a secret path, as before.
  */
+import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
+import { isAbsolute } from "node:path";
 
 /** process.env.HOME, else the OS user's home — read once, like ./local-helpers.ts. */
 export const HOME: string = (() => {
@@ -374,6 +387,167 @@ export function globCouldMatchSecret(pattern: string, home: string = HOME): bool
 	return names && !benign;
 }
 
+/**
+ * THE ONE `.env` THAT IS NOT A SECRET — pc-tenant's `image/pins.env`.
+ *
+ * WHY IT EXISTS. The `.env` class is right: it is where a service keeps the
+ * values it must not print. pc-tenant keeps ONE file under that name that holds
+ * none: the version pins a build reads (urls, versions, sha256s, filenames,
+ * severities — 787 revisions and 145 key names checked, lane steer-mend). Every
+ * lane that builds a slice had to read it, and every one of them was refused,
+ * so the class was teaching agents to look for a way around it. The answer is
+ * not a wider class: it is exactly this file, in exactly one repo.
+ *
+ * WHAT IS REQUIRED (all of it, or the path stays secret):
+ *   - the cleaned operand is ABSOLUTE and ends `/image/pins.env`, with no `.`
+ *     or `..` segment and no glob: a relative word has no root to judge;
+ *   - the file exists, is a regular file, and its REAL path is that same string
+ *     — so a symlink to it, a symlink standing in for `image/`, or a checkout
+ *     reached through a link is refused (one spelling, the real one);
+ *   - the root above `image/pins.env` is a git checkout of
+ *     cad0p/pc-tenant: `<root>/.git` (a directory, or a `gitdir:` file whose
+ *     `commondir` is honoured, which is how a WORKTREE of the repo resolves),
+ *     and the `[remote "origin"] url` in that shared config names the repo.
+ *     Any other checkout — pc-host, a fork, a mirror path — is refused.
+ *
+ * Every failure above answers "not public", and the caller keeps the file in
+ * the secret class: undecidable is refused, never allowed. This is the module's
+ * only filesystem question, and it is asked only for an operand whose base name
+ * already ends in `.env` (see isSecretPath), so an ordinary command pays a
+ * string comparison and nothing else.
+ *
+ * WHAT STAYS REFUSED ON PURPOSE: `*.pins.env`, `.env.*`, a bare `pins.env`
+ * at a checkout's top level, another folder named `image/`, a second `.env`
+ * named in the same command, a glob that could name one (`image/*.env`), and
+ * the interpreter shape (`python3 -c 'open("…/image/pins.env").read()'` goes
+ * through mentionsSecretPath, which no exemption touches).
+ */
+export const PINS_ENV_TAIL = "/image/pins.env";
+
+/** The one repository, whose origin url lets the file out of the class. */
+const PINS_REPO_OWNER = "cad0p";
+const PINS_REPO_REPO = "pc-tenant";
+
+/** A git config or a `.git` file is small; anything bigger is not one. */
+const SMALL_FILE_MAX = 1 << 20;
+
+/** Up to SMALL_FILE_MAX bytes of a regular file, or "" when it cannot be read. */
+function readSmallFile(path: string): string {
+	try {
+		const st = statSync(path);
+		if (!st.isFile() || st.size > SMALL_FILE_MAX) return "";
+		return readFileSync(path, "utf8");
+	} catch {
+		return "";
+	}
+}
+
+/**
+ * The git COMMON dir of the checkout at `root`, or "" when it cannot be
+ * decided. A worktree has a FILE at `.git` holding `gitdir: <its own dir>`,
+ * whose `commondir` (usually `../..`) is where config, objects and remotes
+ * live; a primary checkout has the directory itself. Both are resolved through
+ * realpath, so a link inside the checkout is not a second way in.
+ */
+function gitCommonDir(root: string): string {
+	const dotGit = root + "/.git";
+	try {
+		if (statSync(dotGit).isDirectory()) return realpathSync(dotGit);
+	} catch {
+		return "";
+	}
+	const declared = /^gitdir:[ \t]*(.+)$/m.exec(readSmallFile(dotGit))?.[1]?.trim() ?? "";
+	if (declared === "") return "";
+	let gitdir: string;
+	try {
+		gitdir = realpathSync(isAbsolute(declared) ? declared : root + "/" + declared);
+		if (!statSync(gitdir).isDirectory()) return "";
+	} catch {
+		return "";
+	}
+	const common = readSmallFile(gitdir + "/commondir").trim();
+	if (common === "") return gitdir;
+	try {
+		return realpathSync(isAbsolute(common) ? common : gitdir + "/" + common);
+	} catch {
+		return "";
+	}
+}
+
+/** `[remote "origin"] url` of a git config, or "" when it names none. */
+function originUrl(config: string): string {
+	let inOrigin = false;
+	for (const line of config.split("\n")) {
+		const text = line.trim();
+		if (text.startsWith("[")) {
+			inOrigin = /^\[\s*remote\s+"origin"\s*\]$/i.test(text);
+			continue;
+		}
+		if (!inOrigin) continue;
+		const url = /^url\s*=\s*(.*)$/i.exec(text)?.[1]?.trim() ?? "";
+		if (url !== "") return url.replace(/^"(.*)"$/, "$1");
+	}
+	return "";
+}
+
+/**
+ * Does `root` name a checkout of cad0p/pc-tenant? Judge the OWNER/NAME pair of
+ * the origin url, whatever spelling git wrote it in:
+ *   `https://github.com/cad0p/pc-tenant.git`, `git@github.com:cad0p/pc-tenant`,
+ *   `ssh://git@github.com/cad0p/pc-tenant.git`.
+ * A fork, another repo, or a mirror path (`/srv/mirror/pc-tenant`) does not
+ * carry that pair and is refused. Nothing here is printed: the url may carry a
+ * credential, and only the last two segments are ever compared.
+ */
+export function isPcTenantCheckout(root: string): boolean {
+	if (root === "" || !isAbsolute(root)) return false;
+	const common = gitCommonDir(root);
+	if (common === "") return false;
+	const url = originUrl(readSmallFile(common + "/config"));
+	if (url === "") return false;
+	const parts = url
+		.replace(/\/+$/, "")
+		.replace(/\.git$/, "")
+		.split(/[/:]/)
+		.filter((part) => part !== "");
+	const n = parts.length;
+	if (n < 2) return false;
+	return (
+		(parts[n - 2] ?? "").toLowerCase() === PINS_REPO_OWNER &&
+		(parts[n - 1] ?? "").toLowerCase() === PINS_REPO_REPO
+	);
+}
+
+/**
+ * Is this operand EXACTLY the real path of `<pc-tenant checkout>/image/pins.env`?
+ * Every question it cannot answer (no such file, a link, a `.`/`..`, a
+ * relative word, a checkout of another repo, a config it cannot read) answers
+ * false, which leaves the operand in the secret class. See the block above for
+ * what each clause is for.
+ */
+export function isPublicPinsFile(candidate: string, home: string = HOME): boolean {
+	const raw = candidate.trim();
+	if (raw === "" || raw.startsWith("-") || raw.length > PATH_MAX) return false;
+	if (isGlob(raw)) return false;
+	const p = cleanPath(raw, home);
+	if (!p.startsWith("/") || !p.endsWith(PINS_ENV_TAIL)) return false;
+	if (p.slice(0, -PINS_ENV_TAIL.length) === "") return false;
+	if (p.split("/").some((segment) => segment === "." || segment === "..")) return false;
+	const root = p.slice(0, -PINS_ENV_TAIL.length);
+	try {
+		// One spelling only: the real path of the file itself. A link to it, a
+		// link standing in for `image/`, or a checkout reached through a link
+		// all fail here, and failing is a refusal.
+		if (realpathSync(p) !== p) return false;
+		if (!statSync(p).isFile()) return false;
+		if (lstatSync(p).isSymbolicLink()) return false;
+		if (lstatSync(root + "/image").isSymbolicLink()) return false;
+	} catch {
+		return false;
+	}
+	return isPcTenantCheckout(root);
+}
+
 /** Is this operand one of the known secret files (glob-aware)? */
 export function isSecretPath(candidate: string, home: string = HOME): boolean {
 	const raw = candidate.trim();
@@ -390,7 +564,10 @@ export function isSecretPath(candidate: string, home: string = HOME): boolean {
 	// ~/.ssh/id_* private keys; *.pub is the public half and is allowed.
 	if (/\.ssh\/id_[^/]*$/.test(p) && !/\.pub$/.test(p)) return true;
 	if (base === ".env" || base.startsWith(".env.") || base.endsWith(".env")) {
-		return true;
+		// One member of this class is not a secret: pc-tenant's own
+		// image/pins.env. The cheap suffix test above is what keeps every other
+		// .env (and every glob that could name one) on the refusing side.
+		return !isPublicPinsFile(p, home);
 	}
 	if (SECRET_DATA_EXT.test(base) && SECRET_NAME.test(base)) {
 		return !SECRET_NAMES_ONLY.test(base);

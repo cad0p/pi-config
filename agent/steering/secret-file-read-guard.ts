@@ -20,7 +20,12 @@
  *   ~/.config/rclone/rclone.conf ~/.config/restic/password
  *   restic password files (`.config/restic/password`, `restic/password`)
  *   *.env / .env / .env.* anywhere (incl. .local/*.env; see
- *   ~/.config/restic/b2.env on this host)
+ *   ~/.config/restic/b2.env on this host) — EXCEPT one file, 2026-12-28:
+ *   pc-tenant's own `image/pins.env` holds public version pins and is let
+ *   out, by its real path only, inside a checkout of cad0p/pc-tenant
+ *   (isPublicPinsFile in ../extensions/lib/secret-paths.ts). Every other
+ *   .env, every glob that could name one, and every spelling that cannot be
+ *   decided (a link, a `..`, a relative word, another repo) stays refused.
  *   *.pem / *.key private keys
  *   ~/.ssh/id_* (not *.pub)
  *   a data file whose NAME says it carries secrets (#93): a base name
@@ -1039,7 +1044,7 @@ export const printsSecretFileInPayload = definePredicate<BooleanLeafArgs>(
 
 /** Agent-facing message: what happened, and the non-printing ways. */
 const REASON =
-	"This command would print a known secret file (.npmrc, .netrc, .pypirc, .docker/config.json, .config/gh/hosts.yml, .aws/credentials, .git-credentials, *.env/.env*, *.pem/*.key, ~/.ssh/id_*, rclone.conf, restic password, pi's own sign-in files ~/.pi/agent/auth.json and mcp-auth.json (the basename counts anywhere), a *secret*/\"secrets\" data file such as .local/mail-secrets.yml, or any file in a system folder that holds only secrets, such as /run/credentials and a service's own folder under /etc — and a GLOB that could name one of them counts as one: `~/.pi/agent/*.json` is the incident shape) into the session transcript — a printed token is a token that must be rotated (incidents: a live npm auth token from `cat ~/.npmrc`; every mailbox password from a line-range `sed` over a secrets YAML; pi's own provider tokens from `cat ~/.pi/agent/*.json | head`). Ask for NAMES, not contents: `jq keys FILE` (or keys_unsorted/length/type) prints no value, hash it (sha256sum FILE), compare silently (cmp -s FILE OTHER), check existence/permissions (test -f, stat, ls -l), count matches (grep -c), or print a masked view with the tool that reads it (sed -E 's/(=|: ).*/\\1<redacted>/' FILE). For the Bitwarden session, read it into the environment (BW_SESSION=\"$(cat ~/.bw-session)\") and never echo it. The read tool on one of these paths is refused too (agent/extensions/secret-read-guard.ts), so use the same NAMES-only commands with it.";
+	"This command would print a known secret file (.npmrc, .netrc, .pypirc, .docker/config.json, .config/gh/hosts.yml, .aws/credentials, .git-credentials, *.env/.env*, *.pem/*.key, ~/.ssh/id_*, rclone.conf, restic password, pi's own sign-in files ~/.pi/agent/auth.json and mcp-auth.json (the basename counts anywhere), a *secret*/\"secrets\" data file such as .local/mail-secrets.yml, or any file in a system folder that holds only secrets, such as /run/credentials and a service's own folder under /etc — and a GLOB that could name one of them counts as one: `~/.pi/agent/*.json` is the incident shape) into the session transcript — a printed token is a token that must be rotated (incidents: a live npm auth token from `cat ~/.npmrc`; every mailbox password from a line-range `sed` over a secrets YAML; pi's own provider tokens from `cat ~/.pi/agent/*.json | head`). Ask for NAMES, not contents: `jq keys FILE` (or keys_unsorted/length/type) prints no value, hash it (sha256sum FILE), compare silently (cmp -s FILE OTHER), check existence/permissions (test -f, stat, ls -l), count matches (grep -c), or print a masked view with the tool that reads it (sed -E 's/(=|: ).*/\\1<redacted>/' FILE). For the Bitwarden session, read it into the environment (BW_SESSION=\"$(cat ~/.bw-session)\") and never echo it. The read tool on one of these paths is refused too (agent/extensions/secret-read-guard.ts), so use the same NAMES-only commands with it. ONE .env is NOT a secret and is readable: pc-tenant's own image/pins.env (public version pins, urls and sha256s), given as its REAL path inside a checkout of cad0p/pc-tenant — no symlink, no '..', no glob, and no other .env in the same command.";
 
 /** The same for a command line that runs somewhere else. */
 const PAYLOAD_REASON =
