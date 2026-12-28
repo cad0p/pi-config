@@ -2,7 +2,7 @@
   "name": "@cad0p/pi-session-name-notice",
   "version": "0.1.0",
   "type": "module",
-  "description": "Tell the model the name of the session it answers in, on pi and in a piercloud's durable agent.",
+  "description": "Tells the agent the name of the chat it answers in, as in the pi CLI.",
   "engines": {
     "node": ">=22.19.0"
   },
@@ -20,6 +20,7 @@
   ],
   "keywords": [
     "pi-package",
+    "pi-roam-plugin",
     "pi",
     "pi-durable",
     "session",
