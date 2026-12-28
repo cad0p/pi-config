@@ -2,7 +2,7 @@
   "name": "@cad0p/pi-system-prompt",
   "version": "0.3.0",
   "type": "module",
-  "description": "Name the harness \"Pi\" in the system prompt every provider receives, on pi, in a piercloud's durable agent and in Pi Roam.",
+  "description": "Writes \"Pi\" for the word \"pi\" in the system prompt, as in the pi CLI. Some subscriptions refuse the lowercase word. It also adds two lines the pi CLI has: be concise, and which model this is.",
   "engines": {
     "node": ">=22.19.0"
   },
@@ -28,6 +28,7 @@
   },
   "keywords": [
     "pi-package",
+    "pi-roam-plugin",
     "pi",
     "pi-durable",
     "system-prompt",
