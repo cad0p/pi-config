@@ -25,7 +25,8 @@
 #                    (default: the shims/ directory beside this script)
 # The budgets are the slice files' business: pc-memory-budget sizes them from the machine's own
 # RAM (one rule for a laptop, a slice and an agent's environment) and pc-harness-install writes
-# them as drop-ins. This script only charges the command to them.
+# them as drop-ins. This script charges the command to them and sets the one per-command
+# ceiling (3G/256M above); a command that needs more leaves through the pc-work.slice escape.
 #
 # 2026-12-28: each scope has its own MemoryMax=3G and MemorySwapMax=256M, not only the
 # slice's 12G/2G. On 2026-12-28 16:32Z one tool command (timeout 60 python3 store.py) grew to
