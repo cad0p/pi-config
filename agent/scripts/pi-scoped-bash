@@ -25,7 +25,18 @@
 #                    (default: the shims/ directory beside this script)
 # The budgets are the slice files' business: pc-memory-budget sizes them from the machine's own
 # RAM (one rule for a laptop, a slice and an agent's environment) and pc-harness-install writes
-# them as drop-ins. This script only charges the command to them.
+# them as drop-ins. This script charges the command to them and sets the one per-command
+# ceiling (3G/256M above); a command that needs more leaves through the pc-work.slice escape.
+#
+# 2026-12-28: each scope has its own MemoryMax=3G and MemorySwapMax=256M, not only the
+# slice's 12G/2G. On 2026-12-28 16:32Z one tool command (timeout 60 python3 store.py) grew to
+# 9.4G in its scope, pushed pc-tools.slice past its 10G MemoryHigh, and oomd then killed small
+# innocent scopes by pressure on the parent slice (the shared browser on :9333, other lanes'
+# commands). At 3G the kernel kills this command alone, early. When a command legitimately
+# needs more, give it its own scope under pc-work.slice:
+#   systemd-run --user --scope --slice=pc-work.slice -p MemoryMax=4G -p MemorySwapMax=0 -- <cmd>
+# A memory kill prints that hint on stderr (exit 137). --collect stays, so a capped command
+# leaves no failed pc-* unit for pc-failed-unit-watch to page.
 #
 # 2026-12-18: the scope now names its owner. A scope is supposed to end with its command and nine
 # of them did not (seven fake Chrome-DevTools stubs still LISTENING on 9411-9417 after 34.6-36.8 h);
@@ -33,6 +44,9 @@
 # name. `--setenv` and not `--property=Environment=`: a scope has no [Service] section, and
 # systemd-run refuses that property with "Unknown assignment".
 pc_tools_slice=${PI_TOOLS_SLICE:-pc-tools.slice}
+# Per-scope cap: one tool command may not take the slice's whole budget (see 2026-12-28 above).
+tool_memory_max=3G
+tool_memory_swap_max=256M
 pi_shims=${PI_SHIMS_DIR-__default__}
 if [ "$pi_shims" = __default__ ]; then
   pi_shims=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/shims
@@ -54,10 +68,17 @@ if [ -z "${PI_TOOLS_SCOPED:-}" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -S "${XDG
       *":$pi_shims:"*) ;;
       *) [ -n "$pi_shims" ] && [ -d "$pi_shims" ] && PATH=$pi_shims:$PATH && export PATH ;;
     esac
-    exec systemd-run --user --scope --quiet --collect --expand-environment=no --slice="$pc_tools_slice" \
+    systemd-run --user --scope --quiet --collect --expand-environment=no --slice="$pc_tools_slice" \
       --property="Description=pc-tool owner=$$" \
       --setenv="PC_TOOL_OWNER=$$" \
+      --property="MemoryMax=$tool_memory_max" \
+      --property="MemorySwapMax=$tool_memory_swap_max" \
       --unit="pc-tool-$$-RANDOM" -- "$BASH" "$@"
+    rc=$?
+    if [ "$rc" -eq 137 ]; then
+      printf '%s\n' "pi-scoped-bash: command killed at $tool_memory_max (scope MemoryMax=$tool_memory_max MemorySwapMax=$tool_memory_swap_max). If it really needs more, run it in its own scope: systemd-run --user --scope --slice=pc-work.slice -p MemoryMax=4G -p MemorySwapMax=0 -- <command>" >&2
+    fi
+    exit "$rc"
   fi
 fi
 # Darwin: no cgroups and no user systemd, so containment is impossible -- there is nothing
