@@ -24,8 +24,8 @@ importers:
         specifier: 0.2.0-20261228.2
         version: 0.2.0-20261228.2
       '@cad0p/pi-heartbeat':
-        specifier: 0.0.1-20261211.0
-        version: 0.0.1-20261211.0
+        specifier: 0.0.1-20261228.4
+        version: 0.0.1-20261228.4
       '@cad0p/pi-napkin':
         specifier: 0.7.3-20261228.1
         version: 0.7.3-20261228.1
@@ -75,12 +75,6 @@ packages:
     engines: {node: '>=22.16'}
     hasBin: true
 
-  '@cad0p/pi-background-work@0.0.1-20261028.2':
-    resolution: {integrity: sha512-9aWiyX9KihIW8gzc1Qmu289UAmm3iq71X9Gi5nK6lQt5DbD4YGd5G5zV9jUDgcq9X2i/hBjsuUQ0qjexytbUng==}
-    engines: {node: '>=22.19.0'}
-    peerDependencies:
-      '@earendil-works/pi-coding-agent': '*'
-
   '@cad0p/pi-background-work@0.0.2':
     resolution: {integrity: sha512-nxDW5qiUl2euPLd60dclimAYos+rpvK3iMRl4FVh+z2NI6VED0Emm0Et8oc/xEtlkOpTP81ew983FoKSgGNZWQ==}
     engines: {node: '>=22.19.0'}
@@ -119,8 +113,8 @@ packages:
     resolution: {integrity: sha512-MUEZwz63jW3PAbLyPab8ow+xT7AHPz4sPIh5L7UrD+8Iqku98n56+4FM58QRPyVtOLW//IgwuAthQrtB5V3uvg==}
     engines: {node: '>=22.19.0'}
 
-  '@cad0p/pi-heartbeat@0.0.1-20261211.0':
-    resolution: {integrity: sha512-C9EPliHkaQEFgDsFrmR80067NRFs1pSeGFAQK9YzRKcXlYXJjMBHPpEzkthZFxUwWKW2Z60pGH1W4z0oh66RKg==}
+  '@cad0p/pi-heartbeat@0.0.1-20261228.4':
+    resolution: {integrity: sha512-xn9+B3jcK+Gfj3PF7WQHUflBG6HOvSHCs+Ct1HLR5ja45MF7mkt1Ma+xdQC1KfRApHr7NcRP7N6T08pkL946mQ==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
       '@earendil-works/pi-coding-agent': '>=0.84.0'
@@ -353,8 +347,6 @@ snapshots:
     optionalDependencies:
       glimpseui: 0.3.7
 
-  '@cad0p/pi-background-work@0.0.1-20261028.2': {}
-
   '@cad0p/pi-background-work@0.0.2': {}
 
   '@cad0p/pi-background-work@0.0.2-20261224.0': {}
@@ -369,9 +361,9 @@ snapshots:
 
   '@cad0p/pi-fallback-provider@0.2.0-20261228.2': {}
 
-  '@cad0p/pi-heartbeat@0.0.1-20261211.0':
+  '@cad0p/pi-heartbeat@0.0.1-20261228.4':
     dependencies:
-      '@cad0p/pi-background-work': 0.0.1-20261028.2
+      '@cad0p/pi-background-work': 0.0.2-20261224.0
 
   '@cad0p/pi-napkin@0.7.0-20260814.0':
     dependencies:
