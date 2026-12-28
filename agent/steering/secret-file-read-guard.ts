@@ -465,6 +465,14 @@ export const printsSecretFile = definePredicate<BooleanLeafArgs>(
 				listsSecret(op) ||
 				(op.startsWith("if=") && isSecretPath(op.slice(3))),
 		);
+		// wordValue trims, and a quoted trailing space names a DIFFERENT file
+		// (`cat '<pc-tenant>/image/pins.env '` opens `pins.env `). Judged on the
+		// trimmed word alone, the one exempt .env would wave that through, so a
+		// word trimming changed and the raw word itself counts as a read.
+		const shortened = (ctx.input.args ?? []).some((w) => {
+			const raw = w.value ?? w.text ?? "";
+			return raw !== raw.trim() && isSecretPath(raw);
+		});
 		if (isInterpreter(basename)) {
 			// The path is inside the program text, not an operand. Only -c / -e
 			// shapes reach here as a program; `python script.py` mentions
@@ -475,8 +483,8 @@ export const printsSecretFile = definePredicate<BooleanLeafArgs>(
 				(program !== undefined && mentionsSecretPath(program)) || modulePrints(operands);
 			return mentions === expected;
 		}
-		if (secretOperands.length === 0) return false === expected;
-		return consumerPrints(basename, operands) === expected;
+		if (secretOperands.length === 0 && !shortened) return false === expected;
+		return (shortened || consumerPrints(basename, operands)) === expected;
 	},
 );
 

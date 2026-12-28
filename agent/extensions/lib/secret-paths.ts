@@ -377,7 +377,10 @@ const BENIGN_GLOB_PROBES = [
 export function globCouldMatchSecret(pattern: string, home: string = HOME): boolean {
 	const p = cleanPath(pattern, home);
 	if (p === "" || p.length > PATH_MAX) return false;
-	if (!isGlob(p)) return isSecretPath(p, home);
+	// The raw word, not the cleaned one: an exemption that has to see the
+	// operand as it was written (isPublicPinsFile) must not be handed a
+	// trimmed copy of it.
+	if (!isGlob(p)) return isSecretPath(pattern, home);
 	if (inSecretFolder(p)) return true;
 	if (SECRET_DIRS.some((dir) => p.includes("/" + dir + "/"))) return true;
 	if (agentDirGlobReachesSignIn(p)) return true;
@@ -452,6 +455,10 @@ function readSmallFile(path: string): string {
 function gitCommonDir(root: string): string {
 	const dotGit = root + "/.git";
 	try {
+		// A `.git` that is a LINK is an alias someone made by hand; a
+		// `gitdir:` file is how a worktree legitimately points elsewhere, so
+		// only the directory case is required not to be a link.
+		if (lstatSync(dotGit).isSymbolicLink()) return "";
 		if (statSync(dotGit).isDirectory()) return realpathSync(dotGit);
 	} catch {
 		return "";
@@ -473,6 +480,15 @@ function gitCommonDir(root: string): string {
 		return "";
 	}
 }
+
+/**
+ * The host the one repository lives on. A checkout whose origin is
+ * `https://git.example.org/cad0p/pc-tenant` carries the owner/name pair and is
+ * still not GitHub's copy, so the spelling is checked as well as the pair:
+ * https, ssh and scp forms, and nothing else.
+ */
+const PINS_HOST =
+	/^(?:https?:\/\/(?:[^@/]+@)?github\.com(?::\d+)?\/|ssh:\/\/(?:[^@/]+@)?github\.com(?::\d+)?\/|git@github\.com:)/i;
 
 /** `[remote "origin"] url` of a git config, or "" when it names none. */
 function originUrl(config: string): string {
@@ -504,7 +520,7 @@ export function isPcTenantCheckout(root: string): boolean {
 	const common = gitCommonDir(root);
 	if (common === "") return false;
 	const url = originUrl(readSmallFile(common + "/config"));
-	if (url === "") return false;
+	if (url === "" || !PINS_HOST.test(url)) return false;
 	const parts = url
 		.replace(/\/+$/, "")
 		.replace(/\.git$/, "")
@@ -526,6 +542,13 @@ export function isPcTenantCheckout(root: string): boolean {
  * what each clause is for.
  */
 export function isPublicPinsFile(candidate: string, home: string = HOME): boolean {
+	// The word as the shell will open it: one matching pair of quotes removed,
+	// NOTHING else. A trailing space, a stray quote or a trailing slash names a
+	// different file (or no file), and cleanPath would quietly drop it — so the
+	// test is made here, before any cleaning.
+	const word = candidate.replace(/^(["'])([\s\S]*)\1$/, "$2");
+	if (word !== word.trim()) return false;
+	if (!word.endsWith(PINS_ENV_TAIL)) return false;
 	const raw = candidate.trim();
 	if (raw === "" || raw.startsWith("-") || raw.length > PATH_MAX) return false;
 	if (isGlob(raw)) return false;
@@ -567,7 +590,10 @@ export function isSecretPath(candidate: string, home: string = HOME): boolean {
 		// One member of this class is not a secret: pc-tenant's own
 		// image/pins.env. The cheap suffix test above is what keeps every other
 		// .env (and every glob that could name one) on the refusing side.
-		return !isPublicPinsFile(p, home);
+		// `candidate`, not `p`: cleanPath trims and unquotes, and a file whose
+		// own name ends in a space or a quote is a DIFFERENT file from the one
+		// this exemption is about.
+		return !isPublicPinsFile(candidate, home);
 	}
 	if (SECRET_DATA_EXT.test(base) && SECRET_NAME.test(base)) {
 		return !SECRET_NAMES_ONLY.test(base);
