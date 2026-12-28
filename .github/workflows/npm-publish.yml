@@ -205,8 +205,10 @@ jobs:
           #
           # So: ask the REGISTRY, not the cache. `--prefer-online` revalidates,
           # and the registry's own version endpoint has no cache in front of it on
-          # this side at all. Six tries, ten seconds apart, each of them a fresh
-          # question.
+          # this side at all. Thirty tries, ten seconds apart (five minutes), each
+          # of them a fresh question: run 52410507230 failed all four publishes at
+          # about one minute, and the registry showed the versions 10 to 60 seconds
+          # after each job had ended.
           on_registry() {
             npm view --prefer-online "$NAME@$VERSION" version 2>/dev/null | grep -q "$VERSION" && return 0
             # The version endpoint answers 200 for a published version and 404
@@ -216,12 +218,12 @@ jobs:
               "https://registry.npmjs.org/$(printf '%s' "$NAME" | sed 's|/|%2f|')/$VERSION")
             [ "$status" = "200" ]
           }
-          for i in $(seq 1 6); do
+          for i in $(seq 1 30); do
             if on_registry; then
               echo "$NAME@$VERSION is on the registry (try $i)"
               exit 0
             fi
             sleep 10
           done
-          echo "::error::$NAME@$VERSION is not on the registry a minute after the publish job said it published it, asked fresh each time (npm view --prefer-online and the registry's own version endpoint)"
+          echo "::error::$NAME@$VERSION is not on the registry five minutes after the publish job said it published it, asked fresh each time (npm view --prefer-online and the registry's own version endpoint)"
           exit 1
