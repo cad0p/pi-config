@@ -20,7 +20,15 @@
  *   ~/.config/rclone/rclone.conf ~/.config/restic/password
  *   restic password files (`.config/restic/password`, `restic/password`)
  *   *.env / .env / .env.* anywhere (incl. .local/*.env; see
- *   ~/.config/restic/b2.env on this host)
+ *   ~/.config/restic/b2.env on this host) — unless the file is COMMITTED in
+ *   its repository and its bytes are the committed ones (version pins, a
+ *   sample). Decided on disk by ../extensions/lib/committed-env.ts, only for
+ *   an operand spelled as a literal absolute path: the walker cannot always
+ *   say where another one will be read (`pushd`, a `cd` that fails, a HOME
+ *   set on the line). And only when that read is the ONE command of the call:
+ *   the file is judged before the line runs, and `./setup.sh && cat .env`
+ *   would print what the script has just filled in. A command line that runs elsewhere (the payload rule below)
+ *   never gets this way out: the file there is not the one on this disk.
  *   *.pem / *.key private keys
  *   ~/.ssh/id_* (not *.pub)
  *   a data file whose NAME says it carries secrets (#93): a base name
@@ -119,6 +127,7 @@ import type {
 	BooleanLeafArgs,
 	Plugin,
 	PredicateShape,
+	PredicateWord,
 } from "@cad0p/pi-steering";
 // The list and the glob/program judgements live under extensions/lib so the
 // READ-tool guard (./extensions/secret-read-guard.ts) decides membership with
@@ -137,12 +146,16 @@ import {
 	SECRET_SUFFIXES,
 } from "../extensions/lib/secret-paths.ts";
 
+import { isCommittedEnvFile } from "../extensions/lib/committed-env.ts";
+
 // secret-echo-guard.ts reads this name from here; the implementation is the
 // shared one above.
 export { isSecretPath } from "../extensions/lib/secret-paths.ts";
 
 declare global {
 	interface PiSteeringPredicates {
+		/** `when.countsCommandsOfCall` — counts the call's commands; never true. */
+		countsCommandsOfCall: PredicateShape<boolean>;
 		/**
 		 * `when.printsSecretFile` — this bash ref is a printing
 		 * consumer whose operand is a known secret file. Boolean leaf.
@@ -233,6 +246,38 @@ export const SECRET_PRINT_CONSUMERS = [
 /** The operand value a predicate should judge (already env-resolved). */
 function wordValue(w: { value?: string; text?: string }): string {
 	return (w.value ?? w.text ?? "").trim();
+}
+
+/**
+ * How many commands each tool call has, substitutions and wrapped ones
+ * included. The engine shows a predicate one command at a time, but every
+ * command of a call shares one `exec`, so that is the call's name here. The
+ * counting rule below stands first and sees them all before the print rule
+ * asks. If it did not run, there is no count and nothing is let out.
+ */
+const commandsInCall = new WeakMap<object, number>();
+
+/** `when.countsCommandsOfCall`: counts, and never fires. */
+export const countsCommandsOfCall = definePredicate<BooleanLeafArgs>((_args, ctx) => {
+	if (ctx.input?.tool === "bash" && typeof ctx.exec === "function") {
+		commandsInCall.set(ctx.exec, (commandsInCall.get(ctx.exec) ?? 0) + 1);
+	}
+	return false;
+});
+
+/**
+ * Is this operand a .env whose content its repository already holds? Every
+ * word that gave this operand must be spelled as an absolute path, without a
+ * variable or ~, so that what is judged is what the command opens.
+ */
+function isCommittedOperand(op: string, words: readonly PredicateWord[]): boolean {
+	const from = words.filter((w) => wordValue(w) === op);
+	return (
+		from.length > 0 &&
+		from.every((w) => {
+			return /^["']?\//.test(w.rawText) && !/[$`]/.test(w.rawText) && isCommittedEnvFile(w.value);
+		})
+	);
 }
 
 /** grep/rg output is safe only when it cannot print a matching line. */
@@ -470,8 +515,11 @@ export const printsSecretFile = definePredicate<BooleanLeafArgs>(
 				(program !== undefined && mentionsSecretPath(program)) || modulePrints(operands);
 			return mentions === expected;
 		}
+		// The disk is asked last, and only when the command would print.
+		const stillSecret = (): boolean =>
+			commandsInCall.get(ctx.exec) !== 1 || secretOperands.some((op) => !isCommittedOperand(op, words));
 		if (secretOperands.length === 0) return false === expected;
-		return consumerPrints(basename, operands) === expected;
+		return (consumerPrints(basename, operands) && stillSecret()) === expected;
 	},
 );
 
@@ -1039,7 +1087,7 @@ export const printsSecretFileInPayload = definePredicate<BooleanLeafArgs>(
 
 /** Agent-facing message: what happened, and the non-printing ways. */
 const REASON =
-	"This command would print a known secret file (.npmrc, .netrc, .pypirc, .docker/config.json, .config/gh/hosts.yml, .aws/credentials, .git-credentials, *.env/.env*, *.pem/*.key, ~/.ssh/id_*, rclone.conf, restic password, pi's own sign-in files ~/.pi/agent/auth.json and mcp-auth.json (the basename counts anywhere), a *secret*/\"secrets\" data file such as .local/mail-secrets.yml, or any file in a system folder that holds only secrets, such as /run/credentials and a service's own folder under /etc — and a GLOB that could name one of them counts as one: `~/.pi/agent/*.json` is the incident shape) into the session transcript — a printed token is a token that must be rotated (incidents: a live npm auth token from `cat ~/.npmrc`; every mailbox password from a line-range `sed` over a secrets YAML; pi's own provider tokens from `cat ~/.pi/agent/*.json | head`). Ask for NAMES, not contents: `jq keys FILE` (or keys_unsorted/length/type) prints no value, hash it (sha256sum FILE), compare silently (cmp -s FILE OTHER), check existence/permissions (test -f, stat, ls -l), count matches (grep -c), or print a masked view with the tool that reads it (sed -E 's/(=|: ).*/\\1<redacted>/' FILE). For the Bitwarden session, read it into the environment (BW_SESSION=\"$(cat ~/.bw-session)\") and never echo it. The read tool on one of these paths is refused too (agent/extensions/secret-read-guard.ts), so use the same NAMES-only commands with it.";
+	"This command would print a known secret file (.npmrc, .netrc, .pypirc, .docker/config.json, .config/gh/hosts.yml, .aws/credentials, .git-credentials, *.env/.env*, *.pem/*.key, ~/.ssh/id_*, rclone.conf, restic password, pi's own sign-in files ~/.pi/agent/auth.json and mcp-auth.json (the basename counts anywhere), a *secret*/\"secrets\" data file such as .local/mail-secrets.yml, or any file in a system folder that holds only secrets, such as /run/credentials and a service's own folder under /etc — and a GLOB that could name one of them counts as one: `~/.pi/agent/*.json` is the incident shape) into the session transcript — a printed token is a token that must be rotated (incidents: a live npm auth token from `cat ~/.npmrc`; every mailbox password from a line-range `sed` over a secrets YAML; pi's own provider tokens from `cat ~/.pi/agent/*.json | head`). Ask for NAMES, not contents: `jq keys FILE` (or keys_unsorted/length/type) prints no value, hash it (sha256sum FILE), compare silently (cmp -s FILE OTHER), check existence/permissions (test -f, stat, ls -l), count matches (grep -c), or print a masked view with the tool that reads it (sed -E 's/(=|: ).*/\\1<redacted>/' FILE). For the Bitwarden session, read it into the environment (BW_SESSION=\"$(cat ~/.bw-session)\") and never echo it. The read tool on one of these paths is refused too (agent/extensions/secret-read-guard.ts), so use the same NAMES-only commands with it. A .env is refused unless it is COMMITTED: a file whose bytes are the ones in its repository's last commit (or that differs only in lines setting a version or a checksum) is readable, when that read is the only command of the call (no &&, no pipe: use grep, head or sed -n on the file itself) and the path is written out from / (no ~, no variable, no glob, no link). An untracked, ignored or otherwise changed one stays refused, and committing a file to get at it puts its secret into the history for good.";
 
 /** The same for a command line that runs somewhere else. */
 const PAYLOAD_REASON =
@@ -1048,6 +1096,16 @@ const PAYLOAD_REASON =
 	"; so does every file `cat` is refused on here. Ask for what you need without the value: names and rights (`ls -l`, `stat`), whether two are the same (`sha256sum`, `cmp -s`), whether a line is there (`grep -c`, `grep -l`), the keys of a JSON file (`jq keys FILE`), a masked view made by the reading tool (`sed -E 's/(=|: ).*/\\1<redacted>/' FILE`). A program over there that needs the value reads the file itself; a copy goes into a file over there (`> FILE` inside the quotes).";
 
 export const secretFileReadGuardRules = [
+	{
+		// Never refuses anything. It has to stand before no-secret-file-print,
+		// which reads its count.
+		name: "secret-file-print-counts-commands",
+		where: "both" as const,
+		tool: "bash" as const,
+		command: { any: true } as const,
+		when: { countsCommandsOfCall: true },
+		reason: "This rule only counts the commands of a call for no-secret-file-print and never refuses one.",
+	},
 	{
 		name: "no-secret-file-print",
 		where: "both" as const,
@@ -1117,5 +1175,5 @@ export const secretFileReadGuardPlugin = {
 		deno: {},
 		ruby: {},
 	},
-	predicates: { printsSecretFile, printsSecretFileInPayload },
+	predicates: { countsCommandsOfCall, printsSecretFile, printsSecretFileInPayload },
 } as const satisfies Plugin;
