@@ -19,10 +19,25 @@
  * tries a subagent screen out is the one that LOOKS like a mutation of the
  * owner's config and is not one: both ends are the throwaway tree's.
  *
+ * AND THE SAME LANE, WRITTEN IN DIRECTLY (decision 9863721e, choice A, main
+ * 2026-12-29; the question text is /data/tmp/main-say/t3784.txt). Asked "may
+ * agents write agent files inside a throwaway sandbox?", the answer was yes, and
+ * that the rule lets agent files under `/data/tmp/roam-sandbox/` through from
+ * now on, everywhere else unchanged. So the same tree, and only the rule's own
+ * names in it, may be WRITTEN and EDITED, not only copied into:
+ *
+ *   write / edit <root>/<lane>/.pi/agent/agents/… or …/.pi/agent/settings.json
+ *
+ * It buys nothing the copy above did not: the sandbox is one of ours, its agent
+ * dir is a file of a throwaway tree, and the owner's own `~/.pi` stays closed —
+ * `isSandboxAgentFile` refuses a path whose existing part resolves outside the
+ * sandbox root (a lane folder that is a link into the agent dir).
+ *
  * REFUSED — everything else, exactly as `no-agent-config-bash-mutation` refuses
- * it today:
- *   - a write or an edit in `~/.pi/agent/agents/` or `settings.json` (the write
- *     and edit arms of the same guard: untouched);
+ * it today, and as `no-agent-config-write` / `no-agent-config-edit` refuse it
+ * outside a sandbox lane:
+ *   - a write or an edit in `~/.pi/agent/agents/` or `settings.json`, and in any
+ *     path that is not a sandbox lane's own agent dir;
  *   - `sed`, `tee`, `mv`, `chmod`, `python`, `node`, `bash -c …` naming an agent
  *     file: only a `cp` ref can be carved out;
  *   - a copy the other way round — sandbox → `~/.pi/agent`, or agent file →
@@ -210,5 +225,41 @@ export const isSandboxAgentCopy = definePredicate<BooleanLeafArgs>((args, ctx) =
 	return !escapesSandbox(dest, root);
 });
 
-/** The rule this carve-out narrows, by name. */
+/** The rules this file narrows, by name. */
 export const SANDBOX_AGENT_COPY_RULE = "no-agent-config-bash-mutation";
+export const SANDBOX_AGENT_FILE_RULES = ["no-agent-config-write", "no-agent-config-edit"] as const;
+
+/** The names the guard protects, under a lane's own `.pi/agent/`: the agent files and the settings file. */
+const PROTECTED_NAMES = /^(?:agents\/|settings\.json$)/;
+
+/**
+ * `when.sandboxAgentFile` — a write or an edit of a throwaway sandbox's OWN agent
+ * file: `<root>/<lane>/.pi/agent/agents/…`, or the settings file beside it.
+ * Decision 9863721e, choice A. FALSE for every other path, for anything that is
+ * not write/edit, and for a path any existing part of which resolves outside the
+ * sandbox root, so the guard stands exactly as it did.
+ */
+export const isSandboxAgentFile = definePredicate<BooleanLeafArgs>((args, ctx) => {
+	if (unwrapBooleanLeafArg(args) !== true) return false;
+	const tool = ctx.input?.tool;
+	if (tool !== "write" && tool !== "edit") return false;
+	const path = typeof ctx.input?.path === "string" ? ctx.input.path : "";
+	// A settled absolute path: no tilde, no `$VAR`, no glob, no `.` or `..` segment (a rewrite of the owner's own file
+	// through `<root>/<lane>/../../.pi` is exactly what this must not let past).
+	if (!isSettledAbsolute(path)) return false;
+	const root = sandboxRoot();
+	const agents = agentsDir();
+	// A root that IS the agent dir, or holds it, can never be a sandbox.
+	if (under(root, agents) || under(agents, root)) return false;
+	if (!under(path, root) || path === root) return false;
+	const rest = path.slice(root.length + 1);
+	const cut = rest.indexOf(sep);
+	if (cut < 0) return false;
+	const lane = rest.slice(0, cut);
+	if (!LANE.test(lane)) return false;
+	// Inside that lane: its own `.pi/agent`, and nothing else.
+	const inside = rest.slice(cut + 1);
+	const prefix = [".pi", "agent"].join(sep) + sep;
+	if (!inside.startsWith(prefix)) return false;
+	return PROTECTED_NAMES.test(inside.slice(prefix.length)) && !escapesSandbox(path, root);
+});

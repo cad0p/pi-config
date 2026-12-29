@@ -480,7 +480,7 @@ import { homedir } from "node:os";
 import { dirname, join, sep } from "node:path";
 // The one copy of an agent definition the owner allows OUT of ~/.pi/agent/agents
 // (owner answer 2026-12-24 16:09Z), and nothing else.
-import { isSandboxAgentCopy } from "./agent-config-copy-out.ts";
+import { isSandboxAgentCopy, isSandboxAgentFile } from "./agent-config-copy-out.ts";
 
 declare global {
 	/**
@@ -572,6 +572,9 @@ const agentConfigGuardPlugin = {
 		// a Roam sandbox's own folder is allowed, and nothing else is.
 		// ./agent-config-copy-out.ts decides; its header lists every refusal.
 		sandboxAgentCopy: isSandboxAgentCopy,
+		// Owner answer 2026-12-29 (decision 9863721e, choice A): an agent may WRITE and EDIT a throwaway sandbox's own agent
+		// files, the same names the guard protects in the owner's pi, and nowhere else. ./agent-config-copy-out.ts decides.
+		sandboxAgentFile: isSandboxAgentFile,
 	},
 	exemptions: [
 		// Narrower than the rule: the SAME ref must be a plain cp out of the agents
@@ -579,6 +582,10 @@ const agentConfigGuardPlugin = {
 		// tee, a flag, a `..`, a symlink, an unresolved variable, or a second
 		// command on the line all keep the refusal.
 		{ rule: "no-agent-config-bash-mutation", when: { sandboxAgentCopy: true } },
+		// The same tree, written into rather than copied into: <root>/<lane>/.pi/agent/agents/… and the settings file beside
+		// it, and nothing else. The owner's own ~/.pi/agent stays refused, and a lane that links out is refused with it.
+		{ rule: "no-agent-config-write", when: { sandboxAgentFile: true } },
+		{ rule: "no-agent-config-edit", when: { sandboxAgentFile: true } },
 	],
 };
 

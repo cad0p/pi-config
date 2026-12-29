@@ -165,6 +165,37 @@ describe("agent-config-guard: a lane that is a link", () => {
 			await expectRuleFires(harness, { cwd: HOME, command: `cp ${AGENT}/agents/general-purpose.md ${lane}/link.txt` }, RULE);
 		});
 	});
+/**
+ * THE SAME TREE, WRITTEN INTO (decision 9863721e, choice A, 2026-12-29): an agent may write and edit a throwaway
+ * sandbox's own agent files and settings, and nothing else. Every case below is one the owner's pi still refuses or
+ * still allows exactly as before; the first four are the exemption, the rest are its edges.
+ */
+describe("agent files inside a sandbox lane", () => {
+	const harness = loadHarness({ config });
+	const name = "no-agent-config-write";
+
+	it("allows write of a lane's agent file", async () => {
+		await expectAllows(harness, { write: { path: `${LANE}/.pi/agent/agents/keeper.md`, content: "You keep notes." } });
+	});
+	it("allows a lane's settings file", async () => {
+		await expectAllows(harness, { edit: { path: `${LANE}/home/.pi/agent/settings.json`, edits: [] } });
+	});
+	it("still blocks the owner's own agent file", async () => {
+		await expectRuleFires(harness, { write: { path: `${AGENT}/agents/keeper.md`, content: "" } }, name);
+	});
+	it("still blocks the owner's own settings file", async () => {
+		await expectRuleFires(harness, { edit: { path: `${AGENT}/settings.json`, edits: [] } }, "no-agent-config-edit");
+	});
+	it("blocks a dot-dot path that climbs out of the lane", async () => {
+		await expectRuleFires(harness, { write: { path: `${LANE}/../../.pi/agent/agents/x.md`, content: "" } }, name);
+	});
+	it("blocks a lane that is no lane folder", async () => {
+		await expectRuleFires(harness, { write: { path: "/data/tmp/roam-sandbox/.cache/.pi/agent/agents/x.md", content: "" } }, name);
+	});
+	it("blocks a path outside a lane, in the sandbox root", async () => {
+		await expectRuleFires(harness, { write: { path: "/data/tmp/roam-sandbox/.pi/agent/agents/x.md", content: "" } }, name);
+	});
+});
 	it("blocks a sandbox root that holds the agent dir", async () => {
 		const before = process.env["ROAM_SANDBOX_ROOT"];
 		process.env["ROAM_SANDBOX_ROOT"] = AGENT;
