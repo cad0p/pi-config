@@ -19,14 +19,15 @@
  * tries a subagent screen out is the one that LOOKS like a mutation of the
  * owner's config and is not one: both ends are the throwaway tree's.
  *
- * AND THE SAME LANE, WRITTEN IN DIRECTLY (decision 9863721e, choice A, main
- * 2026-12-29; the question text is /data/tmp/main-say/t3784.txt). Asked "may
- * agents write agent files inside a throwaway sandbox?", the answer was yes, and
- * that the rule lets agent files under `/data/tmp/roam-sandbox/` through from
- * now on, everywhere else unchanged. So the same tree, and only the rule's own
- * names in it, may be WRITTEN and EDITED, not only copied into:
+ * AND THE SAME LANE, WRITTEN IN DIRECTLY (decision 9863721e, choice A, the
+ * owner, 2026-12-29). Asked "may agents write agent files inside a throwaway
+ * sandbox?", the answer was yes, and that the rule lets agent files under
+ * `/data/tmp/roam-sandbox/` through from now on, everywhere else unchanged. So
+ * the same tree, and only the rule's own names in it, may be WRITTEN and EDITED,
+ * not only copied into — in whichever of the drawn homes a lane has:
  *
- *   write / edit <root>/<lane>/.pi/agent/agents/… or …/.pi/agent/settings.json
+ *   write / edit <root>/<lane>/.pi/agent/…, <root>/<lane>/home/.pi/agent/…,
+ *   or <root>/<lane>/person/.pi/agent/… — agents/… or settings.json only
  *
  * It buys nothing the copy above did not: the sandbox is one of ours, its agent
  * dir is a file of a throwaway tree, and the owner's own `~/.pi` stays closed —
@@ -115,6 +116,12 @@ export function agentsDir(): string {
 	return join(homedir(), ".pi", "agent", "agents");
 }
 
+/** The whole agent dir above it: \`~/.pi/agent\`. Settings and the files beside agents/ live here, and so does what a
+ *  sandbox root that is a link to the home would reach. */
+export function agentDir(): string {
+	return join(homedir(), ".pi", "agent");
+}
+
 /** The sandbox root THIS call runs against (`ROAM_SANDBOX_ROOT`, else the default). */
 export function sandboxRoot(): string {
 	const fromEnv = process.env["ROAM_SANDBOX_ROOT"]?.trim();
@@ -191,16 +198,18 @@ function escapesSandbox(dest: string, root: string): boolean {
 			} catch {
 				return true;
 			}
-			// THE OWNER'S OWN AGENT DIR IS NEVER A SANDBOX, whatever the root resolves to (reader, 2026-12-29): a root that is a
-			// link to the home would otherwise let `<root>/<the owner's user>/.pi/agent/agents/…` through, which is the file this
-			// whole guard exists for. Compared by real path on both sides, so a link to it is the same refusal.
-			let agentsReal: string | null;
+			// THE OWNER'S OWN AGENT DIR IS NEVER A SANDBOX, whatever the root resolves to (reader, 2026-12-29; widened to the whole
+			// agent dir 2026-12-29 by the next reader, who got settings.json through): a root that is a link to the home would
+			// otherwise let `<root>/.pi/agent/settings.json` through — the file that picks the model and the tools every agent
+			// runs with — while agents/ was already refused. THE WHOLE ~/.pi/agent is compared, by real path on both sides, so a
+			// link to it is the same refusal, and the same helper keeps the cp half shut.
+			let agentReal: string | null;
 			try {
-				agentsReal = realpathSync(agentsDir());
+				agentReal = realpathSync(agentDir());
 			} catch {
-				agentsReal = null;
+				agentReal = null;
 			}
-			if (agentsReal !== null && (real === agentsReal || real.startsWith(agentsReal + sep))) return true;
+			if (agentReal !== null && (real === agentReal || real.startsWith(agentReal + sep))) return true;
 			return !(real === rootReal || real.startsWith(rootReal + sep));
 		}
 		const cut = probe.lastIndexOf(sep);
@@ -225,8 +234,8 @@ export const isSandboxAgentCopy = definePredicate<BooleanLeafArgs>((args, ctx) =
 	const sources = words.slice(0, -1);
 	const root = sandboxRoot();
 	const agents = agentsDir();
-	// A root that IS the agent dir, or holds it, can never be a copy target.
-	if (under(root, agents) || under(agents, root)) return false;
+	// A root that IS the agent dir, or holds it, can never be a copy target — the whole ~/.pi/agent, not only agents/.
+	if (under(root, agentDir()) || under(agentDir(), root)) return false;
 	if (!insideLane(dest, root)) return false;
 	for (const source of sources) {
 		if (!inAgentsDir(source, agents)) return false;
@@ -269,9 +278,8 @@ export const isSandboxAgentFile = definePredicate<BooleanLeafArgs>((args, ctx) =
 	// through `<root>/<lane>/../../.pi` is exactly what this must not let past).
 	if (!isSettledAbsolute(path)) return false;
 	const root = sandboxRoot();
-	const agents = agentsDir();
-	// A root that IS the agent dir, or holds it, can never be a sandbox.
-	if (under(root, agents) || under(agents, root)) return false;
+	// A root that IS the agent dir, or holds it, can never be a sandbox — the whole ~/.pi/agent, not only agents/.
+	if (under(root, agentDir()) || under(agentDir(), root)) return false;
 	if (!under(path, root) || path === root) return false;
 	const rest = path.slice(root.length + 1);
 	const cut = rest.indexOf(sep);

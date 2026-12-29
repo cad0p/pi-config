@@ -168,6 +168,40 @@ describe("agent-config-guard: a lane that is a link", () => {
 			await expectRuleFires(harness, { cwd: HOME, command: `cp ${AGENT}/agents/general-purpose.md ${lane}/link.txt` }, RULE);
 		});
 	});
+	// A ROOT THAT ITSELF IS A LINK TO THE HOME (reader, 2026-12-29, second read): `<root>/.pi/agent/settings.json` then IS the
+	// owner's own settings, and the refusal has to compare the whole agent dir, not only agents/ — the reader got settings.json
+	// through the committed predicate this way. A fake home is what makes the case tell the two apart: HOME is what the
+	// predicate reads per call, and settings.json EXISTS there, so the probe resolves it instead of stopping at the link.
+	const fakeHome = join(root, "fake-home");
+	mkdirSync(join(fakeHome, ".pi", "agent", "agents"), { recursive: true });
+	writeFileSync(join(fakeHome, ".pi", "agent", "settings.json"), "{}\n");
+	const homeAsRoot = join(root, "root-as-home");
+	symlinkSync(fakeHome, homeAsRoot);
+	async function withHomeRoot(run: () => Promise<void>): Promise<void> {
+		const beforeHome = process.env["HOME"];
+		const beforeRoot = process.env["ROAM_SANDBOX_ROOT"];
+		process.env["HOME"] = fakeHome;
+		process.env["ROAM_SANDBOX_ROOT"] = homeAsRoot;
+		try {
+			await run();
+		} finally {
+			if (beforeHome === undefined) delete process.env["HOME"];
+			else process.env["HOME"] = beforeHome;
+			if (beforeRoot === undefined) delete process.env["ROAM_SANDBOX_ROOT"];
+			else process.env["ROAM_SANDBOX_ROOT"] = beforeRoot;
+		}
+	}
+	it("blocks the owner's settings through a root that is a link to the home", async () => {
+		await withHomeRoot(async () => {
+			await expectRuleFires(harness, { write: { path: `${homeAsRoot}/.pi/agent/settings.json`, content: "{}" } }, "no-agent-config-write");
+			await expectRuleFires(harness, { edit: { path: `${homeAsRoot}/.pi/agent/settings.json`, edits: [] } }, "no-agent-config-edit");
+		});
+	});
+	it("blocks the owner's agent file through that same root", async () => {
+		await withHomeRoot(async () => {
+			await expectRuleFires(harness, { write: { path: `${homeAsRoot}/.pi/agent/agents/keeper.md`, content: "" } }, "no-agent-config-write");
+		});
+	});
 /**
  * THE SAME TREE, WRITTEN INTO (decision 9863721e, choice A, 2026-12-29): an agent may write and edit a throwaway
  * sandbox's own agent files and settings, and nothing else. Every case below is one the owner's pi still refuses or
