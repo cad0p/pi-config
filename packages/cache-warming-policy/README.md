@@ -43,12 +43,12 @@ closes that gap:
 
 - **What is kept.** The last request of each conversation as it was sent: the chat's words, no key and no header. It lies in
   the chat's own folder, `workers/<chat>/cache/pc-cache-warming` (0600, the server's own user). No backup takes a folder
-  called `cache`. It is deleted when the warming ends, at the latest 30 minutes after the request; when Pi Roam was away
-  at that moment, at its next start.
-- **Who refreshes.** Pi Roam, as long as it does. A few seconds after the moment it should have, the kept request is sent
-  again from here, by the same rule and with the same end. That end counts from the request, not from the restart.
-- **When it stops.** The cache went cold meanwhile, the model or its address changed, the answer left the conversation's
-  context (a rewind, a compaction), or one refresh read less than half of its prompt from the cache. So a request that
+  called `cache`. It is deleted when the warming ends, at the latest 30 minutes after the request, or an hour while the
+  agent works; when Pi Roam was away at that moment, once the chat is started again.
+- **Who refreshes.** Pi Roam, as long as it does. When its refresh isn't done two seconds before the last moment for it,
+  the kept request is sent again from here, by the same rule and with the same end. That end counts from the request, not from the restart.
+- **When it stops.** The cache went cold meanwhile, the model or its address changed, the conversation's context begins
+  elsewhere (a rewind, a compaction), or one refresh read less than half of its prompt from the cache. So a request that
   never matches costs one refresh and not one every few minutes.
 - **A chat nobody has open.** A task that sleeps until the warming's end is stored beside the request, and Pi Roam starts
   every chat with such a task again. The task never wakes the agent, and pi-tree-navigator's idle rewind doesn't wait for it.

@@ -35,6 +35,8 @@ const IDLE_LIMIT_MS = 30 * 60_000;
 const RUNNING_LIMIT_MS = 60 * 60_000;
 /** A request is stored when its run ends; before that, once no other followed it for this long: a command is at work. */
 const SETTLED_MS = 20_000;
+/** So long before the last moment of a refresh this one is sent. */
+const LAST_MS = 2_000;
 /** The provider APIs whose request body is a flat object, with the fields that cap its answer. Others are not kept. */
 const FLAT = new Set(["anthropic-messages", "openai-responses", "openai-codex-responses", "azure-openai-responses", "openai-completions"]);
 const CAPS = ["max_tokens", "max_output_tokens", "max_completion_tokens"];
@@ -61,6 +63,8 @@ type Kept = {
 	/** The answer's own time, which finds it in the conversation, and its prompt's size. */
 	readonly answerAt: number;
 	readonly tokens: number;
+	/** Where the conversation's context began: a compaction moves it, also when that answer stays in the context. */
+	readonly head: string | null;
 };
 /** A conversation's last request. */
 type Sent = {
@@ -72,6 +76,9 @@ type Sent = {
 	/** Worth a refresh while nobody writes, too. */
 	idles?: boolean;
 	stored?: boolean;
+	/** It was refreshed from here, and how many such refreshes are not counted yet. */
+	again?: boolean;
+	counting?: number;
 	/** Until it is stored, and until it is refreshed from here. */
 	storing?: ReturnType<typeof setTimeout>;
 	timer?: ReturnType<typeof setTimeout>;
@@ -106,6 +113,8 @@ export function warmAgain(host: Parameters<typeof contribute>[0], facet: FacetSe
 		let sealed = false;
 		/** Each conversation's last request, of this worker or the one before it. */
 		const sent = new Map<ConversationId, Sent>();
+		/** Conversations whose refresh by Pi Roam came after the one from here: it is at work, only slow. Left to it from then on. */
+		const slow = new Set<ConversationId>();
 		let lender: Runtime | undefined;
 		const held = () => {
 			if (!sealed) busy.set([...sent.values()].filter((one) => one.timer !== undefined).length);
@@ -182,6 +191,8 @@ export function warmAgain(host: Parameters<typeof contribute>[0], facet: FacetSe
 			},
 			abort: (_task, lent, context) => lent.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context),
 		});
+		/** Whether the agent is at work in a conversation. */
+		const works = async (conversation: ConversationId) => (await harness.value?.durable.snapshot(LiveDoc, conversation, BACKGROUND_CONTEXT))?.run !== undefined;
 		/** What is stored of a conversation; undefined: nothing that can be read. */
 		const head = (conversation: number): Kept | undefined => {
 			try {
@@ -203,7 +214,7 @@ export function warmAgain(host: Parameters<typeof contribute>[0], facet: FacetSe
 				hold: async (_task, own, context) => {
 					// A later request moved the end: the same task sleeps on, so a conversation never has two.
 					const kept = head(Number(own.conversationId));
-					const until = kept === undefined ? 0 : kept.startedAt + IDLE_LIMIT_MS;
+					const until = kept === undefined ? 0 : kept.startedAt + ((await works(Number(own.conversationId) as unknown as ConversationId)) ? RUNNING_LIMIT_MS : IDLE_LIMIT_MS);
 					if (until <= Date.now()) clear(Number(own.conversationId));
 					await own.commit(
 						() => (until > Date.now() ? { status: "sleeping", until, checkpoint: { phase: "hold" } } : { status: "terminal", outcome: { status: "completed", result: null } }),
@@ -213,17 +224,21 @@ export function warmAgain(host: Parameters<typeof contribute>[0], facet: FacetSe
 			},
 			abort: (_task, own, context) => own.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context),
 		});
-		const hold = async (conversation: ConversationId, one: Sent) => {
+		const hold = async (conversation: ConversationId, one: Sent, ended: boolean) => {
 			const open = harness.value;
 			if (one.stored !== true || one.idles !== true || open === undefined || open.closing || sealed) return;
 			const { tasks } = await open.durable.inspect(BACKGROUND_CONTEXT);
 			if (tasks.some(({ record }) => record.kind === Hold.definition.name && record.conversationId === conversation)) return;
-			if (!(await topLevel({ commit: open.durable.commit.bind(open.durable), conversationId: conversation }, BACKGROUND_CONTEXT))) return;
+			if (!(await topLevel({ commit: open.durable.commit.bind(open.durable), conversationId: conversation }, BACKGROUND_CONTEXT))) {
+				// A subagent that is done is refreshed no more: nothing is left behind.
+				if (ended) drop(conversation, one);
+				return;
+			}
 			await open.durable.commit(async (tx) => void (await tx.createTask(Hold, null, { ownership: { kind: "conversation" }, conversationId: conversation, background: true })), BACKGROUND_CONTEXT);
 		};
-		const settled = (conversation: ConversationId, one: Sent) => {
+		const settled = (conversation: ConversationId, one: Sent, ended = false) => {
 			store(one);
-			hold(conversation, one).catch((error) => {
+			hold(conversation, one, ended).catch((error) => {
 				if (!sealed) reportError("cache-warming: this chat is not started again after a restart", error, BACKGROUND_CONTEXT);
 			});
 		};
@@ -266,7 +281,7 @@ export function warmAgain(host: Parameters<typeof contribute>[0], facet: FacetSe
 							if (one?.kept === undefined || sealed) return;
 							clearTimeout(one.storing);
 							// Too small to be worth it while nobody writes: nothing is left behind.
-							if (one.idles === true) settled(api.conversationId, one);
+							if (one.idles === true) settled(api.conversationId, one, true);
 							else drop(api.conversationId, one);
 						},
 					}),
@@ -291,6 +306,7 @@ export function warmAgain(host: Parameters<typeof contribute>[0], facet: FacetSe
 			// Not worth a refresh even while the agent works: never kept.
 			if (pays(model, tokens, "streaming") !== "warm") return;
 			one.idles = pays(model, tokens, "idle") === "warm";
+			const head = (await (await harness.value?.durable.conversation(conversation, context as never))?.context(context as never))?.head;
 			const sessionId = (await harness.value?.durable.snapshot(ProviderDoc, conversation, context as never))?.sessionId;
 			return {
 				v: 1,
@@ -306,27 +322,35 @@ export function warmAgain(host: Parameters<typeof contribute>[0], facet: FacetSe
 				...(sessionId === undefined ? {} : { sessionId }),
 				answerAt: message.timestamp,
 				tokens,
+				head: head === undefined ? null : String(head.id),
 			};
 		};
 
 		line.refreshed = (conversation) => {
 			const one = sent.get(conversation);
 			if (one?.kept === undefined) return;
+			if (one.counting) one.counting -= 1;
+			else if (one.again === true) slow.add(conversation);
 			one.kept.at = Date.now();
 			arm(conversation, one);
 			// Stored already, or waiting for that: then only its time changes on the disk.
 			if (one.stored === true) store(one);
 		};
 
-		/** Sets the timer: a little after Pi Roam's own refresh, or by chance in what is left when that moment has passed. */
+		/** Sets the timer: as late as a refresh may be, so that Pi Roam's own is done, or by chance in what is left of that. */
 		const arm = (conversation: ConversationId, one: Sent) => {
 			clearTimeout(one.timer);
 			const { kept } = one;
 			if (kept === undefined) return;
 			const now = Date.now();
 			const last = lastAt(kept);
-			const due = dueAt(kept) + Math.floor(((last - dueAt(kept)) * 2) / 3);
+			const due = Math.max(dueAt(kept), last - LAST_MS);
 			if (now > last || due > kept.startedAt + RUNNING_LIMIT_MS) return drop(conversation, one);
+			// Only a request of this worker has Pi Roam's own warming.
+			if (one.asked !== undefined && slow.has(conversation)) {
+				one.timer = undefined;
+				return held();
+			}
 			one.timer = setTimeout(
 				() => {
 					refresh(conversation, one, kept).catch((error) => {
@@ -351,14 +375,15 @@ export function warmAgain(host: Parameters<typeof contribute>[0], facet: FacetSe
 			const cache = providers.get(kept.provider)?.();
 			const same = cache?.warm === true && cache.retention === kept.retention && model.baseUrl === kept.baseUrl;
 			if (!same || !(await goesOn(open, conversation, kept))) return drop(conversation, one);
-			const works = (await open.durable.snapshot(LiveDoc, conversation, BACKGROUND_CONTEXT))?.run !== undefined;
-			if (!works) {
+			const running = await works(conversation);
+			if (!running) {
 				const top = await topLevel({ commit: open.durable.commit.bind(open.durable), conversationId: conversation }, BACKGROUND_CONTEXT);
 				if (!top || Date.now() > kept.startedAt + IDLE_LIMIT_MS) return drop(conversation, one);
 			}
-			if (pays(model, kept.tokens, works ? "streaming" : "idle") !== "warm" || !alive(kept)) return drop(conversation, one);
+			if (pays(model, kept.tokens, running ? "streaming" : "idle") !== "warm" || !alive(kept)) return drop(conversation, one);
 			if (sent.get(conversation) !== one) return;
 			const sentAt = Date.now();
+			one.again = true;
 			const { reasoning, sessionId, retention } = kept;
 			const options = getCacheWarmingRequestOptions(
 				{ cacheRetention: retention, ...(reasoning === undefined ? {} : { reasoning }), ...(sessionId === undefined ? {} : { sessionId }) },
@@ -370,12 +395,14 @@ export function warmAgain(host: Parameters<typeof contribute>[0], facet: FacetSe
 			if (message.stopReason === "aborted" || open.closing) return;
 			if (message.stopReason === "error") throw new Error(message.errorMessage ?? "the refresh was refused");
 			const { usage } = message;
+			one.counting = (one.counting ?? 0) + 1;
 			line.before?.(conversation, await open.durable.snapshot(UsageDoc, conversation, BACKGROUND_CONTEXT));
 			await open.durable.commit((tx) => recordUsage(tx, conversation, "models", message.provider + "/" + (message.responseModel ?? message.model), usage), BACKGROUND_CONTEXT);
 			if (sent.get(conversation) !== one) return;
 			// It was cold after all, and this paid for the prompt: never twice.
 			if (usage.cacheRead * 2 < kept.tokens) return drop(conversation, one);
-			kept.at = sentAt;
+			// Pi Roam's own refresh may have come in while this one was on its way.
+			kept.at = Math.max(kept.at, sentAt);
 			if (one.stored === true) store(one);
 			arm(conversation, one);
 		};
@@ -386,7 +413,8 @@ export function warmAgain(host: Parameters<typeof contribute>[0], facet: FacetSe
 			if (chat === undefined) return false;
 			const { model } = await chat.agent(BACKGROUND_CONTEXT);
 			if (model?.provider !== kept.provider || model.modelId !== kept.model) return false;
-			const { messages } = await chat.context(BACKGROUND_CONTEXT);
+			const { head, messages } = await chat.context(BACKGROUND_CONTEXT);
+			if ((head === undefined ? null : String(head.id)) !== kept.head) return false;
 			return messages.some((message) => message.role === "assistant" && message.timestamp === kept.answerAt);
 		};
 
