@@ -196,7 +196,7 @@ describe("agent files inside a sandbox lane", () => {
 		await expectAllows(harness, { write: { path: `${LANE}/home/.pi/agent/notes.md`, content: "" } });
 	});
 	it("still refuses another app's .pi under the lane", async () => {
-		await expectRuleFires(harness, { write: { path: `${LANE}/home/.config/pi/agents/keeper.md`, content: "" } }, name);
+		await expectRuleFires(harness, { write: { path: `${LANE}/home/app/.pi/agent/agents/keeper.md`, content: "" } }, name);
 	});
 	it("still blocks the owner's own agent file", async () => {
 		await expectRuleFires(harness, { write: { path: `${AGENT}/agents/keeper.md`, content: "" } }, name);
