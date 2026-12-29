@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+- Also a Pi Roam plugin: the same line in every chat and helper that may use a classifier model. Nothing changes in the pi CLI.
+
 ## 0.2.0
 
 - `shared/render.js`: `MAX_ROUTES` is **1**. The line keeps exactly the one route it has always named — the shipped default, with its ZDR promise — and a second usable provider no longer adds a name to it (owner ruling, 2026-12-22: "a list that grows by itself would send text to providers nobody chose"). One route is still named when the default is not usable, with no claim.

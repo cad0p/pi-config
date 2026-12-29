@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0
+
+- Also a Pi Roam plugin: the agent knows the name of the chat it answers in. Nothing changes in the pi CLI.
+- The sentence no longer says "piercloud": it is the same in every bb and Pi Roam.
+
 ## 0.1.0
 
 - The sentences a session's name is announced with, and the one rule for what a name may contain, in `shared/notice.js`: a name is flattened and cut to 64 characters, never escaped, and a name that flattens to nothing is no name at all.

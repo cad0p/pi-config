@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.2.2
+
+- Shows in Pi Roam's npm search (`keywords:pi-roam-plugin`). Nothing changes in how it works.
+
+## 0.2.1
+
+- In Pi Roam a script keeps what a stopped command had printed, and is told when a read is only a part of the file.
+
+## 0.2.0
+
+- Also a Pi Roam plugin: the same 120 seconds in every chat and helper.
+- Needs pi 1.2.0 or newer.
+
 ## [0.1.1] - 2026-12-11
 
 <!-- USER-EDITABLE SECTION START -->

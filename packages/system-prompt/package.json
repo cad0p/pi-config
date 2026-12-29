@@ -1,6 +1,6 @@
 {
   "name": "@cad0p/pi-system-prompt",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "type": "module",
   "description": "Writes \"Pi\" for the word \"pi\" in the system prompt, as in the pi CLI. Some subscriptions refuse the lowercase word. It also adds two lines the pi CLI has: be concise, and which model this is.",
   "engines": {

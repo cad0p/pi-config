@@ -6,7 +6,7 @@ import { join } from "node:path";
 import create, { NAME, SECTION_KEY, conversationName } from "../durable/index.js";
 
 const root = join(import.meta.dirname, "..");
-const SENTENCE = (name) => 'Your session is named "' + name + '". That is how this thread is addressed on this piercloud.';
+const SENTENCE = (name) => 'Your session is named "' + name + '". That is the name people and other sessions know it by.';
 
 /** The host object pc-agentd hands a durable half, cut to what this one reads. */
 function host(names = {}) {
