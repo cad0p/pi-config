@@ -1,7 +1,7 @@
 import { after, describe, it } from "node:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { expectAllows, expectBlocks, expectRuleFires, loadHarness } from "@cad0p/pi-steering/testing";
 import config from "./index.ts";
 
@@ -129,6 +129,9 @@ describe("agent-config-guard: a lane that is a link", () => {
 	writeFileSync(join(lane, "keep.txt"), "x");
 	symlinkSync(lane, join(root, "linked-lane"));
 	symlinkSync(AGENT, join(root, "escaping-lane"));
+	// A root that is a link to the home (reader, 2026-12-29): with it, `<root>/<the owner's user>/.pi/agent/agents/…` is the
+	// owner's own agent file, so the write must be refused however the root is spelled.
+	symlinkSync(homedir(), join(root, "home-link"));
 	after(() => rmSync(root, { recursive: true, force: true }));
 
 	/** The predicate reads ROAM_SANDBOX_ROOT per call, so this root is the one it
@@ -163,6 +166,105 @@ describe("agent-config-guard: a lane that is a link", () => {
 		symlinkSync(join(lane, "keep.txt"), join(lane, "link.txt"));
 		await withRoot(async () => {
 			await expectRuleFires(harness, { cwd: HOME, command: `cp ${AGENT}/agents/general-purpose.md ${lane}/link.txt` }, RULE);
+		});
+	});
+	// A ROOT THAT ITSELF IS A LINK TO THE HOME'S PARENT (reader, 2026-12-29, second read — and its correction): the path is
+	// `<root>/<the owner's user>/.pi/agent/settings.json`, so the LANE is the user's folder and the tail is a lane's own
+	// `.pi/agent`. Linked to the home itself the lane would be ".pi", which LANE refuses before any link is looked at — a case
+	// that passes for the wrong reason. A fake home is what makes it tell the two apart: HOME is what the predicate reads per
+	// call, and settings.json EXISTS there, so the probe resolves it instead of stopping at the link.
+	const fakeHome = join(root, "fake-home");
+	mkdirSync(join(fakeHome, ".pi", "agent", "agents"), { recursive: true });
+	writeFileSync(join(fakeHome, ".pi", "agent", "settings.json"), "{}\n");
+	const homeAsRoot = join(root, "root-as-home");
+	symlinkSync(dirname(fakeHome), homeAsRoot);
+	async function withHomeRoot(run: () => Promise<void>): Promise<void> {
+		const beforeHome = process.env["HOME"];
+		const beforeRoot = process.env["ROAM_SANDBOX_ROOT"];
+		process.env["HOME"] = fakeHome;
+		process.env["ROAM_SANDBOX_ROOT"] = homeAsRoot;
+		try {
+			await run();
+		} finally {
+			if (beforeHome === undefined) delete process.env["HOME"];
+			else process.env["HOME"] = beforeHome;
+			if (beforeRoot === undefined) delete process.env["ROAM_SANDBOX_ROOT"];
+			else process.env["ROAM_SANDBOX_ROOT"] = beforeRoot;
+		}
+	}
+	it("blocks the owner's settings through a root that is a link to the home's parent", async () => {
+		await withHomeRoot(async () => {
+			await expectRuleFires(harness, { write: { path: `${homeAsRoot}/fake-home/.pi/agent/settings.json`, content: "{}" } }, "no-agent-config-write");
+			await expectRuleFires(harness, { edit: { path: `${homeAsRoot}/fake-home/.pi/agent/settings.json`, edits: [] } }, "no-agent-config-edit");
+		});
+	});
+	it("blocks the owner's agent file through that same root", async () => {
+		await withHomeRoot(async () => {
+			await expectRuleFires(harness, { write: { path: `${homeAsRoot}/fake-home/.pi/agent/agents/keeper.md`, content: "" } }, "no-agent-config-write");
+		});
+	});
+/**
+ * THE SAME TREE, WRITTEN INTO (decision 9863721e, choice A, 2026-12-29): an agent may write and edit a throwaway
+ * sandbox's own agent files and settings, and nothing else. Every case below is one the owner's pi still refuses or
+ * still allows exactly as before; the first four are the exemption, the rest are its edges.
+ */
+describe("agent files inside a sandbox lane", () => {
+	const harness = loadHarness({ config });
+	const name = "no-agent-config-write";
+
+	it("allows write of a lane's agent file", async () => {
+		await expectAllows(harness, { write: { path: `${LANE}/.pi/agent/agents/keeper.md`, content: "You keep notes." } });
+	});
+	it("allows a lane's settings file", async () => {
+		await expectAllows(harness, { edit: { path: `${LANE}/home/.pi/agent/settings.json`, edits: [] } });
+	});
+	// THE TWO HOMES THE SANDBOX TOOL ACTUALLY MAKES (reader, 2026-12-29): the person's home is `<lane>/home`, and with
+	// --two-users it is `<lane>/person`. A try of a sandbox's own agent screen writes there, so both must be allowed.
+	it("allows the agent file in the home the sandbox gives the person", async () => {
+		await expectAllows(harness, { write: { path: `${LANE}/home/.pi/agent/agents/keeper.md`, content: "You keep notes." } });
+	});
+	it("allows the agent file in the person's own home (--two-users)", async () => {
+		await expectAllows(harness, { write: { path: `${LANE}/person/.pi/agent/agents/keeper.md`, content: "You keep notes." } });
+	});
+	// No rule protects a sandbox file that is no agent file: this stays allowed exactly as it was (reader, 2026-12-29).
+	it("still allows a file in that home that is no agent file", async () => {
+		await expectAllows(harness, { write: { path: `${LANE}/home/.pi/agent/notes.md`, content: "" } });
+	});
+	it("still refuses another app's .pi under the lane", async () => {
+		await expectRuleFires(harness, { write: { path: `${LANE}/home/app/.pi/agent/agents/keeper.md`, content: "" } }, name);
+	});
+	it("still blocks the owner's own agent file", async () => {
+		await expectRuleFires(harness, { write: { path: `${AGENT}/agents/keeper.md`, content: "" } }, name);
+	});
+	it("still blocks the owner's own settings file", async () => {
+		await expectRuleFires(harness, { edit: { path: `${AGENT}/settings.json`, edits: [] } }, "no-agent-config-edit");
+	});
+	it("blocks a dot-dot path that climbs out of the lane", async () => {
+		await expectRuleFires(harness, { write: { path: `${LANE}/../../.pi/agent/agents/x.md`, content: "" } }, name);
+	});
+	it("blocks a lane that is no lane folder", async () => {
+		await expectRuleFires(harness, { write: { path: "/data/tmp/roam-sandbox/.cache/.pi/agent/agents/x.md", content: "" } }, name);
+	});
+	it("blocks a path outside a lane, in the sandbox root", async () => {
+		await expectRuleFires(harness, { write: { path: "/data/tmp/roam-sandbox/.pi/agent/agents/x.md", content: "" } }, name);
+	});
+});
+	it("blocks a write whose root is a link to the home, reaching the owner's own agent dir", async () => {
+		const user = homedir().slice(homedir().lastIndexOf("/") + 1);
+		await withRoot(async () => {
+			await expectRuleFires(
+				harness,
+				{ write: { path: `${root}/home-link/${user}/.pi/agent/agents/keeper.md`, content: "" } },
+				"no-agent-config-write",
+			);
+		});
+	});
+	it("blocks a write into a lane whose .pi is a link out of the sandbox", async () => {
+		const out = join(root, "out");
+		mkdirSync(join(out, "agent", "agents"), { recursive: true });
+		symlinkSync(join(out, "agent"), join(lane, ".pi"));
+		await withRoot(async () => {
+			await expectRuleFires(harness, { write: { path: `${lane}/.pi/agent/agents/keeper.md`, content: "" } }, "no-agent-config-write");
 		});
 	});
 	it("blocks a sandbox root that holds the agent dir", async () => {
