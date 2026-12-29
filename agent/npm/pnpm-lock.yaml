@@ -27,8 +27,8 @@ importers:
         specifier: 0.1.0-20261229.3
         version: 0.1.0-20261229.3
       '@cad0p/pi-napkin':
-        specifier: 0.7.3-20261229.2
-        version: 0.7.3-20261229.2
+        specifier: 0.7.3-20261229.5
+        version: 0.7.3-20261229.5
       '@cad0p/pi-pioneer-provider':
         specifier: 0.2.4-20261102.0
         version: 0.2.4-20261102.0
@@ -70,8 +70,8 @@ packages:
     resolution: {integrity: sha512-ZAzS1Wxn5j/sxAbfa2QI6/5vK/aDgb38earcESDqp8h6O/4lepNqsFMOOV/TYkIbL1U8ZgpCuTGgp9Wm81843A==}
     hasBin: true
 
-  '@cad0p/napkin@0.14.0-20261229.0':
-    resolution: {integrity: sha512-+16e/2fPicsxApj0zwYUNCdziypdpMrTcOFGVe8VyA/X4QiUQfaU4u7VWQlx5Nb/8x7ayl8Uz0XgeBAeEOBqXA==}
+  '@cad0p/napkin@0.14.0-20261229.1':
+    resolution: {integrity: sha512-aXJJtcrEaW+EmqMt0JkaaUD1DSzs6vi5+0ecnPgBkPZ976WSyJKLSrs1TNEWM4+xTZAsTO81ZUsMJSOEHT60eQ==}
     engines: {node: '>=22.16'}
     hasBin: true
 
@@ -132,8 +132,8 @@ packages:
       '@earendil-works/pi-tui': '>=0.74.0'
       '@sinclair/typebox': ^0.34.49
 
-  '@cad0p/pi-napkin@0.7.3-20261229.2':
-    resolution: {integrity: sha512-YzVmMnAneGWCy9yWhXeVhV1Siw6FC9vCWWnKBZXtZKXsBWXTotsstWPnmzyC2/pYY2uLPlm8yFCNUaxjM4a9KQ==}
+  '@cad0p/pi-napkin@0.7.3-20261229.5':
+    resolution: {integrity: sha512-+DlrIhI/myZkyEB83n0bHhllKWyOiL343ztFjyg8PLWELa4aRDSSQ4JzOBO/Y6j9/qUMhbibz10ophWvcqodxQ==}
     peerDependencies:
       '@earendil-works/pi-coding-agent': '>=0.86.0'
       '@earendil-works/pi-tui': '>=0.74.0'
@@ -344,7 +344,7 @@ snapshots:
     optionalDependencies:
       glimpseui: 0.3.7
 
-  '@cad0p/napkin@0.14.0-20261229.0':
+  '@cad0p/napkin@0.14.0-20261229.1':
     dependencies:
       chalk: 5.6.2
       commander: 14.0.3
@@ -381,9 +381,9 @@ snapshots:
     dependencies:
       '@cad0p/napkin': 0.14.0
 
-  '@cad0p/pi-napkin@0.7.3-20261229.2':
+  '@cad0p/pi-napkin@0.7.3-20261229.5':
     dependencies:
-      '@cad0p/napkin': 0.14.0-20261229.0
+      '@cad0p/napkin': 0.14.0-20261229.1
       '@cad0p/pi-background-work': 0.0.2-20261224.0
       '@cad0p/unbash-walker': 0.1.0-20260904.0
       unbash: 4.0.11
