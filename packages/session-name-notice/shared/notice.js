@@ -43,7 +43,7 @@ export function cleanName(name) {
 export function notice(name) {
   const clean = cleanName(name);
   if (clean === undefined) return undefined;
-  return 'Your session is named "' + clean + '". That is how this thread is addressed on this piercloud.';
+  return 'Your session is named "' + clean + '". That is the name people and other sessions know it by.';
 }
 
 /**

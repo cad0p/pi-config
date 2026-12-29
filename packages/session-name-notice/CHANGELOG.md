@@ -3,6 +3,7 @@
 ## 0.2.0
 
 - Also a Pi Roam plugin: the agent knows the name of the chat it answers in. Nothing changes in the pi CLI.
+- The sentence no longer says "piercloud": it is the same in every bb and Pi Roam.
 
 ## 0.1.0
 
