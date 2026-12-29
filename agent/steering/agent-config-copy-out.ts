@@ -191,6 +191,16 @@ function escapesSandbox(dest: string, root: string): boolean {
 			} catch {
 				return true;
 			}
+			// THE OWNER'S OWN AGENT DIR IS NEVER A SANDBOX, whatever the root resolves to (reader, 2026-12-29): a root that is a
+			// link to the home would otherwise let `<root>/<the owner's user>/.pi/agent/agents/…` through, which is the file this
+			// whole guard exists for. Compared by real path on both sides, so a link to it is the same refusal.
+			let agentsReal: string | null;
+			try {
+				agentsReal = realpathSync(agentsDir());
+			} catch {
+				agentsReal = null;
+			}
+			if (agentsReal !== null && (real === agentsReal || real.startsWith(agentsReal + sep))) return true;
 			return !(real === rootReal || real.startsWith(rootReal + sep));
 		}
 		const cut = probe.lastIndexOf(sep);
@@ -232,12 +242,23 @@ export const SANDBOX_AGENT_FILE_RULES = ["no-agent-config-write", "no-agent-conf
 /** The names the guard protects, under a lane's own `.pi/agent/`: the agent files and the settings file. */
 const PROTECTED_NAMES = /^(?:agents\/|settings\.json$)/;
 
+/** Where a lane's agent dir is, from the lane's own folder: the three the sandbox tool makes (see isSandboxAgentFile). */
+const AGENT_DIRS = [
+	[".pi", "agent"].join(sep) + sep,
+	["home", ".pi", "agent"].join(sep) + sep,
+	["person", ".pi", "agent"].join(sep) + sep,
+];
+
 /**
  * `when.sandboxAgentFile` — a write or an edit of a throwaway sandbox's OWN agent
- * file: `<root>/<lane>/.pi/agent/agents/…`, or the settings file beside it.
- * Decision 9863721e, choice A. FALSE for every other path, for anything that is
- * not write/edit, and for a path any existing part of which resolves outside the
- * sandbox root, so the guard stands exactly as it did.
+ * file: `agents/…` or `settings.json` under a lane's own agent dir, which is
+ * `<root>/<lane>/.pi/agent/`, `<root>/<lane>/home/.pi/agent/` (the home the sandbox
+ * gives the person) or `<root>/<lane>/person/.pi/agent/` (that home when the agents
+ * run as another user: --two-users). Decision 9863721e, choice A. FALSE for every
+ * other path, for anything that is not write/edit, for a lane folder that is no lane,
+ * and for a path whose existing part resolves outside the sandbox root OR inside the
+ * owner's own `~/.pi/agent` (a root that is a link to the home would otherwise reach
+ * it), so the guard stands exactly as it did.
  */
 export const isSandboxAgentFile = definePredicate<BooleanLeafArgs>((args, ctx) => {
 	if (unwrapBooleanLeafArg(args) !== true) return false;
@@ -257,9 +278,12 @@ export const isSandboxAgentFile = definePredicate<BooleanLeafArgs>((args, ctx) =
 	if (cut < 0) return false;
 	const lane = rest.slice(0, cut);
 	if (!LANE.test(lane)) return false;
-	// Inside that lane: its own `.pi/agent`, and nothing else.
+	// Inside that lane: its own `.pi/agent`, and nothing else. WHICH `.pi/agent` A LANE HAS (reader, 2026-12-29): the sandbox
+	// tool gives the person a home, so the agent dir is `<lane>/home/.pi/agent` (its DEFAULT home), or `<lane>/person/.pi/agent`
+	// when the agents run as another user than the server (--two-users). `<lane>/.pi/agent` is the lane's own, for a tool that
+	// sets HOME to it. All three are the same throwaway tree; nothing outside it is named here.
 	const inside = rest.slice(cut + 1);
-	const prefix = [".pi", "agent"].join(sep) + sep;
-	if (!inside.startsWith(prefix)) return false;
-	return PROTECTED_NAMES.test(inside.slice(prefix.length)) && !escapesSandbox(path, root);
+	const tail = AGENT_DIRS.find((prefix) => inside.startsWith(prefix));
+	if (tail === undefined) return false;
+	return PROTECTED_NAMES.test(inside.slice(tail.length)) && !escapesSandbox(path, root);
 });
