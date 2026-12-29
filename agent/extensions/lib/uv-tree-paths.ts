@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 /**
- * uv-tree-paths — where the laptop's SHARED Python lives, and how one path
+ * uv-tree-paths — where the machine's SHARED Python lives, and how one path
  * word is judged against it.
  *
  * WHY THIS IS A SEPARATE, PURE MODULE. The rule that refuses agent writes
@@ -274,8 +274,8 @@ export function redirectWritesIntoSharedUvTree(
  */
 export const SHARED_UV_WRITE_REASON =
 	"Refused: this writes into the machine's SHARED Python (~/.local/share/uv/python, ~/.local/share/uv/tools, or a ~/.local/bin/python* link). " +
-	"Those trees are ONE interpreter for every lane, tool and venv on this laptop — and a venv's bin/python3 is only a SYMLINK into them, so a write aimed at your own venv lands in the shared binary. " +
-	"That is exactly what happened on 2026-12-20 13:17:01Z: a lane wrote a 319-byte /bin/sh shim through a venv's bin/python3 onto cpython-3.13.16 itself; the shim exec'd the path it was written to, so every python3.13 tool on the host spun for about 45 minutes and two concurrent lanes died. The same shape broke it on 2026-12-19 01:36Z. " +
-	"Instead: make your own venv where you may write — 'uv venv --python 3.13 /data/tmp/<lane>/venv', then '/data/tmp/<lane>/venv/bin/python'. uv's own provisioning (uv venv, uv run, uv tool run, its caches and tool venvs) is uv's to write. " +
-	"If the shared interpreter is ALREADY broken, do not patch it by hand: run the announced repair (pc-host's tools/pc-python-repair.sh, in the pc-host clone THIS machine carries — it takes a lock, installs into a scratch dir, verifies the new interpreter, then swaps atomically). " +
+	"Those trees are ONE interpreter for every tool, agent and venv on this machine — and a venv's bin/python3 is only a SYMLINK into them, so a write aimed at your own venv lands in the shared binary. " +
+	"It has happened: a small shell script written to a venv's bin/python3 replaced the shared interpreter, called itself without end, and every Python tool on the machine hung for 45 minutes. " +
+	"Instead: make your own venv where you may write — 'uv venv --python 3.13 <your folder>/venv', then '<your folder>/venv/bin/python'. uv's own provisioning (uv venv, uv run, uv tool run, its caches and tool venvs) is uv's to write. " +
+	"If the shared interpreter is ALREADY broken, do not patch it by hand: run this machine's own repair script when it has one (a pc-python-repair.sh), else 'uv python install --reinstall 3.13'. " +
 	"Reading and exec'ing the interpreters stays allowed: '<the uv python dir>/cpython-3.13-*/bin/python3 -c \"import sys\"' passes.";

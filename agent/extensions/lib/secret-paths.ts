@@ -13,7 +13,7 @@
  * list lives here, imports nothing but node builtins, and both surfaces read it.
  *
  * Incident this file grew a new member for (2026-12-24): a helper ran
- * `cat /home/pier/.pi/agent/*.json | head`, and pi's OWN sign-in file
+ * `cat ~/.pi/agent/*.json | head`, and pi's OWN sign-in file
  * (~/.pi/agent/auth.json — provider tokens) came out in the transcript. The
  * glob carried it past every path in the list, and neither the list nor any
  * consumer would have stopped a plain `cat` of it either. Bearer credentials
@@ -400,7 +400,7 @@ export function isSecretPath(candidate: string, home: string = HOME): boolean {
 
 /**
  * Does a PROGRAM TEXT mention a secret path? The interpreter shape:
- * `python3 -c 'import json;print(open("/home/pier/.pi/agent/auth.json").read())'`
+ * `python3 -c 'import json;print(open("/home/me/.pi/agent/auth.json").read())'`
  * carries its path inside a quoted program, never as an operand, so the
  * operand scan above cannot see it. Deliberately narrow: the known suffixes,
  * the known basenames and the name classes, as substrings.
