@@ -2,7 +2,9 @@
 # Build the piercloud archive: pi-cache-warming-policy-<version>-pc.tar.gz and its .sha256.
 #
 # The archive's root (no top directory) is the folder Pi Roam loads as its plugin pc.cachewarming: plugin.json,
-# plugin.ts, worker.ts, rule.ts (the CLI's own rule, from agent/extensions/lib), durable/ (bb's half), package.json and LICENSE. Reproducible: sorted names, fixed
+# plugin.ts, worker.ts (the rule for Pi Roam, and the run of refreshes its line is about), web.tsx and line.module.css (the
+# line a person sees), contract.ts, live.ts, remote.ts and warmed.ts (what the two share), rule.ts (the CLI's own rule, from
+# agent/extensions/lib), durable/ (bb's half), package.json, README.md and LICENSE. Reproducible: sorted names, fixed
 # owner, mode and mtime, gzip without a name or a time, so CI and a local pack agree byte for byte.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -12,7 +14,7 @@ version=${2:-$(node -p "require('$root/plugin.json').version")}
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 cp -r "$root/durable" "$stage/"
-cp "$root/LICENSE" "$root/plugin.json" "$root/plugin.ts" "$root/worker.ts" "$stage/"
+cp "$root"/{LICENSE,README.md,plugin.json,plugin.ts,contract.ts,live.ts,remote.ts,warmed.ts,worker.ts,web.tsx,line.module.css} "$stage/"
 cp "$root/../../agent/extensions/lib/cache-warming-rule.ts" "$stage/rule.ts"
 node -e '
 const fs = require("fs");

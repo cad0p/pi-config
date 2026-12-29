@@ -1,0 +1,57 @@
+# Cache warming
+
+The pi CLI's cache warming, in Pi Roam and in bb: the same rule there, and — in Pi Roam only, for now — the same line
+saying what the refreshes cost.
+
+## The rule
+
+`rule.ts` is the pi CLI's own `agent/extensions/lib/cache-warming-rule.ts`: warm when `p × missCost − warmCost` is at
+least a floor, with `p = 0.4` while idle (pi's own answer uses 0.15) and pi's `p = 1` during a run, and a floor of one cent
+(pi's own is five). `PI_CACHE_WARM_P` and `PI_CACHE_WARM_MIN` still tune it, as in the CLI.
+
+Neither app has an event for this decision. pc-tenant's patch `one-rule-for-warming` makes Pi Roam ask the function under
+`Symbol.for("pi.cache-warming-decision")` with the prices pi worked out, and use pi's own answer when nothing answers.
+`worker.ts` puts it there for Pi Roam, `durable/index.ts` for bb, which asks under the same key. pi's own 30-minute idle
+limit and one-hour limit are not changed by it.
+
+## The line
+
+The CLI draws one dim line for the refreshes that kept a chat warm, `Cache warmed: $0.001234`, the total of the run, and
+extends it in place as more refreshes come (pi's `formatCacheWarmingUsage`). Here it is the same: one quiet line in
+the chat it warmed, there from the first refresh. `warmed.ts` holds the sentence and `web.tsx` draws it. bb still gets the
+rule only (`durable/index.ts`), and no line: pc-agentd's own half would have to say it.
+
+Pi Roam's warming stores no entry — a refresh commits nothing but the conversation's usage — so what a refresh cost is
+the growth of that usage beside the commit. `pc-cache-miss` reads the same commit to know when a chat was last kept warm.
+
+Durable cannot change an entry once it is stored, so the line has two halves:
+
+- **While the run goes on** the total lives in the worker's memory (`live.ts`) and the page reads it as a served object
+  (`remote.ts`), with the rights of the session. It stands after the chat's last row, above the messages that wait, in the
+  place pc-tenant's patch `a-line-at-the-end-of-the-rows` (0135) gives any plugin. A page loaded in the middle reads it again.
+- **When the run ends** `worker.ts` writes one entry with the whole total: on the conversation's next entry (a command's
+  result, the person is back), or 30 minutes in, pi's own idle limit; while the agent still works, at pi's one-hour limit.
+  The entry carries the time of the run's first refresh, and the page hides the live line once it has drawn that entry.
+
+The stored line comes after the entry that ended the run, so after a command's result and not before it.
+
+## On and off
+
+`notices.cacheWarming` in the person's pi `settings.json`, off when it is not there (pi's own default). Both apps read
+the copy slice_pi keeps of that file, `/etc/pc-agent/settings.json`; Pi Roam's service mounts it at
+`~/.config/pi/settings.json` as it was when the service started, so a change counts from its next start.
+
+## Why the model never sees it
+
+The line is an entry with a kind and data and no model message: Pi Roam appends such a write at once, also in the middle
+of a run, because no request carries it. Its name is the run's first refresh, so a run never gets a second line.
+
+## Not carried over
+
+- pi's `(extension override)` note: on a slice the rule is always this plugin's, so there is nothing to compare it with.
+- A run that a restart ends keeps no line: the run lives in the worker, as Pi Roam's own warming timer does.
+
+## Where it lives
+
+`rule.ts` and the words are the pi CLI's; `packages/cache-warming-policy` of the pi-config repository builds this folder
+for a slice, and pc-tenant pins the archive. Change the rule there, never here.
