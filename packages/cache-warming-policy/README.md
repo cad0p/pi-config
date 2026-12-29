@@ -35,6 +35,27 @@ Durable cannot change an entry once it is stored, so the line has two halves:
 
 The stored line comes after the entry that ended the run, so after a command's result and not before it.
 
+## After a restart
+
+Pi Roam's warming lives in the memory of a chat's worker, so a restart of Pi Roam ended it, and so does a change of its
+`providers` or `harness` plugin while it runs. The chat's next request then paid for its whole prompt again. `again.ts`
+closes that gap:
+
+- **What is kept.** The last request of each conversation as it was sent: the chat's words, no key and no header. It lies in
+  the chat's own folder, `workers/<chat>/cache/pc-cache-warming` (0600, the server's own user). No backup takes a folder
+  called `cache`. It is deleted when the warming ends, at the latest 30 minutes after the request; when Pi Roam was away
+  at that moment, at its next start.
+- **Who refreshes.** Pi Roam, as long as it does. A few seconds after the moment it should have, the kept request is sent
+  again from here, by the same rule and with the same end. That end counts from the request, not from the restart.
+- **When it stops.** The cache went cold meanwhile, the model or its address changed, the answer left the conversation's
+  context (a rewind, a compaction), or one refresh read less than half of its prompt from the cache. So a request that
+  never matches costs one refresh and not one every few minutes.
+- **A chat nobody has open.** A task that sleeps until the warming's end is stored beside the request, and Pi Roam starts
+  every chat with such a task again. The task never wakes the agent, and pi-tree-navigator's idle rewind doesn't wait for it.
+
+Only providers whose request body is a flat object are covered (Anthropic, OpenAI and what speaks like them). A crash in
+the first 20 seconds of a long command loses the warming of that command, because its request isn't stored yet.
+
 ## On and off
 
 `notices.cacheWarming` in the person's pi `settings.json`, off when it is not there (pi's own default). Both apps read
@@ -49,7 +70,7 @@ of a run, because no request carries it. Its name is the run's first refresh, so
 ## Not carried over
 
 - pi's `(extension override)` note: on a slice the rule is always this plugin's, so there is nothing to compare it with.
-- A run that a restart ends keeps no line: the run lives in the worker, as Pi Roam's own warming timer does.
+- A run of refreshes that a restart ends keeps no line: it lives in the worker. The refreshes after the restart begin a new one.
 
 ## Where it lives
 

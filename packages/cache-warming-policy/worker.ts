@@ -27,6 +27,7 @@ import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import * as workerApi from "@earendil-works/pi-roam/v1/worker";
 import type { CommitPublication, Conversation, ConversationId } from "@earendil-works/pi-roam/v1/worker";
 import { type OpenHarness, SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness";
+import { type Line, warmAgain } from "./again.ts";
 import { CACHE_WARMED } from "./contract.ts";
 import { hideAllRuns, hideRun, liveRuns, onLiveRuns, showRun } from "./live.ts";
 import { cacheWarmingPlugin } from "./plugin.ts";
@@ -55,7 +56,10 @@ type Spend = Readonly<Record<string, number>>;
 /** One run of refreshes: when its first was stored, what the run has cost, and how many it holds. */
 type Run = { at: number; total: number; refreshes: number };
 
-export default defineFacet((host) => {
+export default defineFacet((host, facet) => {
+	/** After a restart another half refreshes (again.ts), and this one counts it like any refresh. */
+	const line: Line = {};
+	warmAgain(host, facet, line);
 	host.serve(
 		WarmingRemote,
 		(_params, _principal, _admitted, self) => {
@@ -85,6 +89,9 @@ export default defineFacet((host) => {
 		const harness = self.registry(SessionHarness);
 		/** Each model's spend when the last usage change was seen: a refresh is what comes after it. */
 		const seen = new Map<ConversationId, Spend>();
+		line.before = (conversation, usage) => {
+			if (!seen.has(conversation)) seen.set(conversation, spendOf(usage as Parameters<typeof spendOf>[0]));
+		};
 		/** The runs under way. A restart ends them: Pi Roam's own warming dies with the process too. */
 		const runs = new Map<ConversationId, Run>();
 		const timers = new Map<ConversationId, ReturnType<typeof setTimeout>>();
@@ -202,6 +209,7 @@ export default defineFacet((host) => {
 
 			const advance = (open: OpenHarness, changes: CommitPublication["changes"]) => {
 				const refreshed = refreshOf(changes);
+				if (refreshed !== undefined) line.refreshed?.(refreshed);
 				// Every usage change moves the measure, whether it came alone (a refresh) or beside an answer.
 				const grown: [ConversationId, Spend, Spend | undefined][] = [];
 				for (const change of changes) {
