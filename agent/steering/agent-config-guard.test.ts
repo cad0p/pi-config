@@ -1,7 +1,7 @@
 import { after, describe, it } from "node:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { expectAllows, expectBlocks, expectRuleFires, loadHarness } from "@cad0p/pi-steering/testing";
 import config from "./index.ts";
 
@@ -168,15 +168,16 @@ describe("agent-config-guard: a lane that is a link", () => {
 			await expectRuleFires(harness, { cwd: HOME, command: `cp ${AGENT}/agents/general-purpose.md ${lane}/link.txt` }, RULE);
 		});
 	});
-	// A ROOT THAT ITSELF IS A LINK TO THE HOME (reader, 2026-12-29, second read): `<root>/.pi/agent/settings.json` then IS the
-	// owner's own settings, and the refusal has to compare the whole agent dir, not only agents/ — the reader got settings.json
-	// through the committed predicate this way. A fake home is what makes the case tell the two apart: HOME is what the
-	// predicate reads per call, and settings.json EXISTS there, so the probe resolves it instead of stopping at the link.
+	// A ROOT THAT ITSELF IS A LINK TO THE HOME'S PARENT (reader, 2026-12-29, second read — and its correction): the path is
+	// `<root>/<the owner's user>/.pi/agent/settings.json`, so the LANE is the user's folder and the tail is a lane's own
+	// `.pi/agent`. Linked to the home itself the lane would be ".pi", which LANE refuses before any link is looked at — a case
+	// that passes for the wrong reason. A fake home is what makes it tell the two apart: HOME is what the predicate reads per
+	// call, and settings.json EXISTS there, so the probe resolves it instead of stopping at the link.
 	const fakeHome = join(root, "fake-home");
 	mkdirSync(join(fakeHome, ".pi", "agent", "agents"), { recursive: true });
 	writeFileSync(join(fakeHome, ".pi", "agent", "settings.json"), "{}\n");
 	const homeAsRoot = join(root, "root-as-home");
-	symlinkSync(fakeHome, homeAsRoot);
+	symlinkSync(dirname(fakeHome), homeAsRoot);
 	async function withHomeRoot(run: () => Promise<void>): Promise<void> {
 		const beforeHome = process.env["HOME"];
 		const beforeRoot = process.env["ROAM_SANDBOX_ROOT"];
@@ -191,15 +192,15 @@ describe("agent-config-guard: a lane that is a link", () => {
 			else process.env["ROAM_SANDBOX_ROOT"] = beforeRoot;
 		}
 	}
-	it("blocks the owner's settings through a root that is a link to the home", async () => {
+	it("blocks the owner's settings through a root that is a link to the home's parent", async () => {
 		await withHomeRoot(async () => {
-			await expectRuleFires(harness, { write: { path: `${homeAsRoot}/.pi/agent/settings.json`, content: "{}" } }, "no-agent-config-write");
-			await expectRuleFires(harness, { edit: { path: `${homeAsRoot}/.pi/agent/settings.json`, edits: [] } }, "no-agent-config-edit");
+			await expectRuleFires(harness, { write: { path: `${homeAsRoot}/fake-home/.pi/agent/settings.json`, content: "{}" } }, "no-agent-config-write");
+			await expectRuleFires(harness, { edit: { path: `${homeAsRoot}/fake-home/.pi/agent/settings.json`, edits: [] } }, "no-agent-config-edit");
 		});
 	});
 	it("blocks the owner's agent file through that same root", async () => {
 		await withHomeRoot(async () => {
-			await expectRuleFires(harness, { write: { path: `${homeAsRoot}/.pi/agent/agents/keeper.md`, content: "" } }, "no-agent-config-write");
+			await expectRuleFires(harness, { write: { path: `${homeAsRoot}/fake-home/.pi/agent/agents/keeper.md`, content: "" } }, "no-agent-config-write");
 		});
 	});
 /**

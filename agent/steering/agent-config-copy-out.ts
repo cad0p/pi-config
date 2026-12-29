@@ -199,17 +199,19 @@ function escapesSandbox(dest: string, root: string): boolean {
 				return true;
 			}
 			// THE OWNER'S OWN AGENT DIR IS NEVER A SANDBOX, whatever the root resolves to (reader, 2026-12-29; widened to the whole
-			// agent dir 2026-12-29 by the next reader, who got settings.json through): a root that is a link to the home would
-			// otherwise let `<root>/.pi/agent/settings.json` through — the file that picks the model and the tools every agent
-			// runs with — while agents/ was already refused. THE WHOLE ~/.pi/agent is compared, by real path on both sides, so a
-			// link to it is the same refusal, and the same helper keeps the cp half shut.
-			let agentReal: string | null;
-			try {
-				agentReal = realpathSync(agentDir());
-			} catch {
-				agentReal = null;
+			// agent dir by the next reader, who got settings.json through): a root that is a link to the home's parent lets
+			// `<root>/<the owner's user>/.pi/agent/settings.json` through — the file that picks the model and the tools every
+			// agent runs with — while agents/ was already refused. THE WHOLE ~/.pi/agent is compared, by real path on both sides,
+			// and so is agents/ on its own: if that folder were itself a link out of the agent dir, it must still be refused.
+			for (const guarded of [agentDir(), agentsDir()]) {
+				let guardedReal: string | null;
+				try {
+					guardedReal = realpathSync(guarded);
+				} catch {
+					guardedReal = null;
+				}
+				if (guardedReal !== null && (real === guardedReal || real.startsWith(guardedReal + sep))) return true;
 			}
-			if (agentReal !== null && (real === agentReal || real.startsWith(agentReal + sep))) return true;
 			return !(real === rootReal || real.startsWith(rootReal + sep));
 		}
 		const cut = probe.lastIndexOf(sep);
