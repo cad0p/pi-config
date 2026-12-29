@@ -21,8 +21,8 @@ const ROOT = realpathSync(mkdtempSync(join(tmpdir(), "steering-committed-env-"))
 const REPO = join(ROOT, "a project");
 const PLAIN = join(ROOT, "project");
 
-const SHA_A = "a1".repeat(32);
-const SHA_B = "b2".repeat(32);
+const SHA_A = "0123456789abcdef".repeat(4);
+const SHA_B = "fedcba9876543210".repeat(4);
 const COMMITTED = [
 	"# versions of what the image is built from",
 	"TOOL_VERSION=1.2.3",
@@ -129,7 +129,7 @@ describe("a .env that is committed in its repository", () => {
 		const pins = join(PLAIN, "image/pins.env");
 		for (const command of [
 			"grep -n VERSION " + pins,
-			"head -3 " + pins + " | cut -c1-80",
+			"cat \"" + pins + "\"",
 			"diff " + pins + " " + join(PLAIN, "moved.env"),
 			"sed -n 1,3p " + PLAIN + "/image/../image/pins.env",
 		]) await expectAllows(harness, { command });
@@ -139,6 +139,19 @@ describe("a .env that is committed in its repository", () => {
 			"cat '" + pins + " '",
 			"cd " + PLAIN + " && cat image/pins.env",
 			"F=" + pins + "; cat $F",
+			// The file is judged before the line runs: nothing else may be on it.
+			PLAIN + "/setup.sh && cat " + pins,
+			"cp /srv/filled " + pins + " && cat " + pins,
+			"echo A=1 > " + pins + "; cat " + pins,
+			"sh -c 'setup; cat " + pins + "'",
+			"setup; sh -c 'cat " + pins + "'",
+			"cat " + pins + " <<< $(setup)",
+			"X=$(setup) cat " + pins,
+			"for i in 1 2; do cat " + pins + "; setup; done",
+			"head -3 " + pins + " | cut -c1-80",
+			"sudo cat " + pins,
+			// Where the shell's own home is not known, ~ is not followed.
+			"false && HOME=/other; cat ~/x.env",
 		]) await expectBlocks(harness, { command }, { rule: RULE });
 	});
 
@@ -183,6 +196,10 @@ describe("a .env that is committed in its repository", () => {
 			COMMITTED + "NEW_VERSION=1.0.0\n",
 			COMMITTED + "TOKEN_SHA256=" + SHA_B + "\n",
 		]) assert.equal(onlyPinsChanged(COMMITTED, now), false, now);
-		assert.equal(onlyPinsChanged("API_KEY_VERSION=1.0\n", "API_KEY_VERSION=2.0\n"), false);
+		for (const name of ["API_KEY_VERSION", "HMAC_SHA256", "WEBHOOK_SHA256", "JWT_SHA256", "SIGNING_DIGEST"]) {
+			assert.equal(onlyPinsChanged(name + "=" + SHA_A + "\n", name + "=" + SHA_B + "\n"), false, name);
+		}
+		// A row of zeros waits for somebody's own value.
+		assert.equal(onlyPinsChanged("APP_SHA256=" + "0".repeat(64) + "\n", "APP_SHA256=" + SHA_B + "\n"), false);
 	});
 });

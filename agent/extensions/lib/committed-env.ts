@@ -52,7 +52,10 @@ function git(dir: string, args: readonly string[]): Buffer {
 		if (!name.startsWith("GIT_")) env[name] = value;
 	}
 	env.GIT_OPTIONAL_LOCKS = "0";
+	// A partial clone must not fetch what it lacks: no network, and no program
+	// that its config names for one. The second line is for a git before 2.45.
 	env.GIT_NO_LAZY_FETCH = "1";
+	env.GIT_ALLOW_PROTOCOL = "none";
 	env.GIT_NO_REPLACE_OBJECTS = "1";
 	env.GIT_TERMINAL_PROMPT = "0";
 	return execFileSync("git", ["--no-pager", "-C", dir, ...args], {
@@ -79,10 +82,16 @@ const ASSIGNMENT = /^(?:export )?([A-Za-z_]\w*)=(["']?)([\w.:/+~@%,-]*)\2$/;
 const PIN_NAME = /(?:^|_)(?:VERSION|SHA|SHA1|SHA256|SHA512|SUM|CHECKSUM|DIGEST|COMMIT|FILENAME)$/i;
 
 /** ... and never this, whatever it ends in. */
-const SECRET_WORD = /SECRET|TOKEN|PASS|PWD|KEY|CRED|AUTH|PRIVATE|SALT|COOKIE|SESSION|SEED/i;
+const SECRET_WORD =
+	/SECRET|TOKEN|PASS|PWD|KEY|CRED|AUTH|PRIVATE|SALT|COOKIE|SESSION|SEED|HMAC|SIGN|HOOK|JWT|CRYPT|CIPHER|NONCE|PEPPER|LICEN[CS]E/i;
 
 const VERSION = /^v?\d{1,8}(?:\.\d{1,8}){1,3}(?:[-+][0-9A-Za-z]{1,12}(?:\.\d{1,8}){0,3})?$/;
 const CHECKSUM = /^(?:sha(?:256|512)[:-])?(?:[0-9a-f]{40}|[0-9a-f]{64}|[0-9a-f]{128})$/;
+
+/** A real checksum, not a row of zeros that waits for somebody's own value. */
+function isRealChecksum(value: string): boolean {
+	return CHECKSUM.test(value) && new Set(value.replace(/^sha\d+[:-]/, "")).size >= 8;
+}
 
 /** A value with its checksums and numbers taken out: the shape that must stay. */
 function shapeOf(value: string): string {
@@ -112,7 +121,7 @@ export function onlyPinsChanged(committed: string, now: string): boolean {
 		const old = before.get(name);
 		if (old === undefined || old === "" || !PIN_NAME.test(name) || SECRET_WORD.test(name)) return false;
 		if (VERSION.test(old)) return VERSION.test(value);
-		if (CHECKSUM.test(old)) return CHECKSUM.test(value) && value.length === old.length;
+		if (CHECKSUM.test(old)) return isRealChecksum(old) && CHECKSUM.test(value) && value.length === old.length;
 		// A file name that carries the version or the checksum. No address: it
 		// can hold a sign-in.
 		return /FILENAME$/i.test(name) && !/[@:]/.test(value) && shapeOf(value) === shapeOf(old);
