@@ -7,7 +7,7 @@ One rule in the agent's system prompt that names the classifier route it can use
 The bullet is rendered from what is actually usable, not hardcoded — and it names **one** route:
 
 - The shipped default, `@cf/cloudflare/clef-flash` on `cloudflare-workers-ai`, is the route the bullet names, with the only retention claim it makes (zero data retention), because that claim is one we checked.
-- A second usable classifier does **not** change the line (owner ruling, 2026-12-22: a list that grows by itself would send text to providers nobody chose). `MAX_ROUTES` is 1; the others are dropped however many there are, and the same routes always render the same bytes.
+- A second usable classifier does **not** change the line: a list that grows by itself would send text to providers nobody chose. `MAX_ROUTES` is 1; the others are dropped however many there are, and the same routes always render the same bytes.
 - If the default is not usable but some other classifier is, one of those is named instead, with no claim. When nothing is usable there is no bullet at all, so the model is never told to use a route that cannot answer.
 
 ## Two halves, one sentence
@@ -19,12 +19,18 @@ The bullet is rendered from what is actually usable, not hardcoded — and it na
 
 Both call `shared/render.js`, so the same routes produce the same bytes on either host.
 
-This rule lives in `cad0p/pi-config` under `packages/classification-guideline/` (moved there on 2026-12-22, one directory per extension), and pi-config's `agent/settings.json` pins it by path. The standalone `cad0p/pi-classification-guideline` repository is the same code until it is retired.
+## Install
 
-## Install (pi)
+In the pi CLI:
 
 ```sh
-pi install git:github.com/cad0p/pi-config
+pi install npm:@cad0p/pi-classification-guideline
+```
+
+In Pi Roam, with this command or with **Add plugin** on the Plugins page:
+
+```sh
+pi-roam plugin install npm:@cad0p/pi-classification-guideline
 ```
 
 ## The piercloud archive

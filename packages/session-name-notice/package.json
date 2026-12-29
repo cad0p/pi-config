@@ -1,6 +1,6 @@
 {
   "name": "@cad0p/pi-session-name-notice",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "Tells the agent the name of the chat it answers in, as in the pi CLI.",
   "engines": {

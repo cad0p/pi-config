@@ -1,6 +1,6 @@
 {
   "name": "@cad0p/pi-bash-timeout",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "type": "module",
   "description": "Stops a bash command after 120 seconds unless the call names its own timeout, as in the pi CLI. A script keeps what a stopped command had printed, and is told when a read is only a part of the file.",
   "engines": {

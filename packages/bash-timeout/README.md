@@ -8,22 +8,16 @@ The native `bash` tool has no default timeout — a hanging command blocks the a
 
 ## Install
 
-Stable npm release:
+In the pi CLI:
 
-```bash
+```sh
 pi install npm:@cad0p/pi-bash-timeout
 ```
 
-Pre-release npm snapshots from `main` are published with the `next` dist-tag:
+In Pi Roam, with this command or with **Add plugin** on the Plugins page:
 
-```bash
-pi install npm:@cad0p/pi-bash-timeout@next
-```
-
-You can also install directly from the git source when testing unreleased branches:
-
-```bash
-pi install git:github.com/cad0p/pi-config
+```sh
+pi-roam plugin install npm:@cad0p/pi-bash-timeout
 ```
 
 ## What it does
@@ -75,35 +69,13 @@ Key points:
 
 ## Requirements
 
-- **pi 0.99+** with at least one model provider configured (needed for `pi.getSettings()`).
-- Peer dependencies (the source of truth is `package.json` `peerDependencies`):
-  - `@earendil-works/pi-coding-agent >=0.99.0`
-  - `typebox ^1.0.0` (used to declare the tool's parameter schema; bundled with pi but listed explicitly so a standalone install resolves correctly).
+The pi CLI 1.2.0 or newer, or Pi Roam.
 
 ## Configuration
 
 The default timeout is hardcoded to 120 seconds. To change it, edit `DEFAULT_TIMEOUT_SECONDS` in `shared/timeout.js`.
 
 `shellPath` and `shellCommandPrefix` from `settings.json` are honoured exactly like the built-in bash tool honours them, and are re-read on every command, so a `/settings` change applies without a restart.
-
-## Publishing
-
-This repo uses [`cad0p/semver-calver-release`](https://github.com/cad0p/semver-calver-release)'s npm-package workflow:
-
-- Pushes to `main` compute the next hybrid SemVer + CalVer version, tag a GitHub prerelease, and publish to npm with the `next` dist-tag.
-- Curated release PRs from `release/from-v*` branches bump the base `package.json` version and publish stable npm releases.
-- npm publishing uses GitHub OIDC / npm trusted publishing via `.github/workflows/release.yml` (`id-token: write`) and `publishConfig.access: public`.
-
-### One-time: enable npm trusted publishing
-
-Before the first `npm publish` from CI can succeed, the package must be linked to the GitHub workflow as a trusted publisher. This requires npm ≥ 11.15.0 and 2FA enabled on the account (granular tokens with bypass-2FA are not supported):
-
-```bash
-npm install -g npm@^11.15.0   # if older
-npm trust github @cad0p/pi-bash-timeout --file release.yml --repository cad0p/pi-bash-timeout --allow-publish --yes
-```
-
-After this, every push to `main` publishes a calver snapshot to npm with the `next` dist-tag, and curated `release/from-v*` PRs publish stable releases. This is already configured — verify with `npm trust list @cad0p/pi-bash-timeout`.
 
 ## License
 
