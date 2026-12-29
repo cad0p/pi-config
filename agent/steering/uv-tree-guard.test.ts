@@ -217,7 +217,8 @@ describe("uv-tree-guard", { skip: NO_UV_TREE }, () => {
 		const reason = SHARED_UV_WRITE_REASON;
 		assert.ok(reason.includes("SHARED Python"), "names the shared tree");
 		assert.ok(reason.includes("SYMLINK"), "explains the venv symlink");
-		assert.ok(reason.includes("2026-12-20 13:17:01Z"), "names the incident");
+		assert.ok(reason.includes("It has happened"), "names the incident");
+		assert.ok(!/laptop|pc-host|\/data\/tmp/.test(reason), "is right on every machine");
 		assert.ok(reason.includes("uv venv --python 3.13"), "names the cure");
 		assert.ok(reason.includes("-repair.sh"), "names the repair tool");
 		assert.ok(reason.includes("Reading and exec'ing the interpreters stays allowed"), "names what still passes");
