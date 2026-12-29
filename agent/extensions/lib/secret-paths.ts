@@ -31,6 +31,11 @@
  *   - a program text that mentions one (mentionsSecretPath), for
  *     `python -c 'print(open(".../auth.json").read())'` and its cousins,
  *     where the path is inside a quoted program and never an operand.
+ *
+ * This module judges NAMES and never touches the disk. The one way out of the
+ * class, a .env that is committed in its repository, is a question about the
+ * file itself: ./committed-env.ts, asked by the two surfaces after this list
+ * has said "secret".
  */
 import { homedir } from "node:os";
 
@@ -374,6 +379,38 @@ export function globCouldMatchSecret(pattern: string, home: string = HOME): bool
 	return names && !benign;
 }
 
+/** `.env`, `.env.local`, `app.env`. */
+function isEnvName(base: string): boolean {
+	return base === ".env" || base.startsWith(".env.") || base.endsWith(".env");
+}
+
+/** Is this cleaned path a secret for any other reason than a .env name? */
+function isSecretBeyondEnv(p: string): boolean {
+	if (inSecretFolder(p)) return true;
+	const base = p.slice(p.lastIndexOf("/") + 1);
+	if (SECRET_SUFFIXES.some((s) => p === s || p.endsWith("/" + s))) return true;
+	if ((SECRET_BASENAMES as readonly string[]).includes(base)) return true;
+	// ~/.ssh/id_* private keys; *.pub is the public half and is allowed.
+	if (/\.ssh\/id_[^/]*$/.test(p) && !/\.pub$/.test(p)) return true;
+	if (SECRET_DATA_EXT.test(base) && SECRET_NAME.test(base)) {
+		return !SECRET_NAMES_ONLY.test(base);
+	}
+	return base.endsWith(".pem") || base.endsWith(".key");
+}
+
+/**
+ * Is this absolute path in the class ONLY because it is called .env? A .env in
+ * a folder that holds nothing but secrets (~/.config/restic/b2.env) is more
+ * than that. Only such a file may be let out by ./committed-env.ts.
+ */
+export function isEnvFileOnly(p: string): boolean {
+	return (
+		isEnvName(p.slice(p.lastIndexOf("/") + 1)) &&
+		!SECRET_DIRS.some((dir) => p.includes("/" + dir + "/")) &&
+		!isSecretBeyondEnv(p)
+	);
+}
+
 /** Is this operand one of the known secret files (glob-aware)? */
 export function isSecretPath(candidate: string, home: string = HOME): boolean {
 	const raw = candidate.trim();
@@ -381,21 +418,7 @@ export function isSecretPath(candidate: string, home: string = HOME): boolean {
 	if (isGlob(raw)) return globCouldMatchSecret(raw, home);
 	const p = cleanPath(raw, home);
 	if (p === "") return false;
-	if (inSecretFolder(p)) return true;
-	const base = p.slice(p.lastIndexOf("/") + 1);
-	if (SECRET_SUFFIXES.some((s) => p === s || p.endsWith("/" + s))) {
-		return true;
-	}
-	if ((SECRET_BASENAMES as readonly string[]).includes(base)) return true;
-	// ~/.ssh/id_* private keys; *.pub is the public half and is allowed.
-	if (/\.ssh\/id_[^/]*$/.test(p) && !/\.pub$/.test(p)) return true;
-	if (base === ".env" || base.startsWith(".env.") || base.endsWith(".env")) {
-		return true;
-	}
-	if (SECRET_DATA_EXT.test(base) && SECRET_NAME.test(base)) {
-		return !SECRET_NAMES_ONLY.test(base);
-	}
-	return base.endsWith(".pem") || base.endsWith(".key");
+	return isEnvName(p.slice(p.lastIndexOf("/") + 1)) || isSecretBeyondEnv(p);
 }
 
 /**
