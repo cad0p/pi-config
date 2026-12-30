@@ -100,6 +100,17 @@ describe("kill-all-guard", () => {
 		assert.equal(scriptKillsAll(good + "kill -9 $(cat $CG/" + PROCS + ")"), false);
 	});
 
+	it("a path held against its unit's name is checked, with an exit on any other", () => {
+		const head = "CG=/sys/fs/cgroup$(" + SHOW + " mine)\n";
+		const tail = "\nfor p in $(cat $CG/" + PROCS + "); do kill $p; done";
+		assert.equal(scriptKillsAll(head + 'case "$CG" in */mine.service) ;; *) exit 1;; esac' + tail), false);
+		assert.equal(scriptKillsAll(head + "[[ $CG == */mine.service ]] || exit 1" + tail), false);
+		assert.equal(scriptKillsAll(head + "if [[ $CG != */mine.service ]]; then\n  exit 1\nfi" + tail), false);
+		assert.equal(scriptKillsAll(head + "[[ $CG == */mine.service ]] || echo odd" + tail), true);
+		assert.equal(scriptKillsAll(head + 'case "$CG" in */mine.service) ;; *) echo odd;; esac' + tail), true);
+		assert.equal(scriptKillsAll(head + 'case "$1" in */mine.service) ;; *) exit 1;; esac' + tail), true);
+	});
+
 	it("a kill of something else beside a read is left alone", () => {
 		const report = "pids() {\n  cat \"$dir/" + PROCS + "\"\n}\n\"$@\" &\ncmd_pid=$!\nfor p in $(pids); do ps -p $p; done\n";
 		assert.equal(scriptKillsAll(report + 'kill -TERM "$cmd_pid"'), false);
