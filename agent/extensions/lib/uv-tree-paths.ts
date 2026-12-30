@@ -72,6 +72,9 @@ export function inSharedUvTree(path: string, home: string = HOME): boolean {
  * (rm, mv, chmod, truncate, shred, find -delete) ask this; a writer that
  * creates a file asks the narrower question.
  *
+ * ~/.local/bin holds the owner's other programs too, so there only the folder
+ * itself, a python* name, and a glob that can match one are covered.
+ *
  * The ancestor question stops at ~/.local/share/uv and ~/.local/bin: '/' and
  * '$HOME' are ancestors too, and refusing THOSE here would shadow the rails
  * that already speak for them (no-rm-rf-slash, rm-relative-guard) with a
@@ -81,7 +84,17 @@ export function inSharedUvTree(path: string, home: string = HOME): boolean {
 export function coversSharedUvTree(path: string, home: string = HOME): boolean {
 	if (inSharedUvTree(path, home)) return true;
 	const shareRoot = join(home, ".local", "share", "uv");
-	return under(path, shareRoot) || under(path, localBinDir(home));
+	return under(path, shareRoot) || coversLocalBinPython(path, home);
+}
+
+/** ~/.local/bin itself, python* in it, or a glob there ('*', 'p*') that can match python*. */
+function coversLocalBinPython(path: string, home: string): boolean {
+	const dir = localBinDir(home);
+	if (path === dir) return true;
+	if (dirname(path) !== dir) return false;
+	const name = basename(path);
+	const literal = /^[^*?[{]*/.exec(name)?.[0] ?? "";
+	return literal.startsWith("python") || (literal !== name && "python".startsWith(literal));
 }
 
 /** Expand a leading ~, $HOME or brace-HOME in one word. */

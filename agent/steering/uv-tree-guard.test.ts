@@ -173,6 +173,17 @@ describe("uv-tree-guard", { skip: NO_UV_TREE }, () => {
 		assert.equal(bashHitsSharedUv("rm", ["-rf", HOME], ["/data"], HOME), false);
 		assert.equal(bashHitsSharedUv("rm", ["-rf", join(HOME, ".local/share/uv")], ["/data"], HOME), true);
 	});
+	it("leaves the other programs in ~/.local/bin alone, and still covers python* there", () => {
+		// 2026-12-30: chmod +x on a tool of our own in ~/.local/bin was refused with a message about Python.
+		const bin = join(HOME, ".local/bin");
+		for (const name of ["no-such-tool", "no-such-*"]) {
+			assert.equal(bashHitsSharedUv("chmod", ["+x", join(bin, name)], ["/data"], HOME), false, name);
+			assert.equal(bashHitsSharedUv("rm", [join(bin, name)], ["/data"], HOME), false, name);
+		}
+		for (const name of ["", "python3.99", "python*", "p*", "*", "{a,python3}"]) {
+			assert.equal(bashHitsSharedUv("rm", ["-rf", join(bin, name)], ["/data"], HOME), true, name);
+		}
+	});
 	it("allows find without a deleting action", async () => {
 		await expectAllows(harness, { command: "find " + join(UV, "python") + " -name python3.13" });
 	});
