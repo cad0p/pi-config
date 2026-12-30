@@ -42,14 +42,14 @@ importers:
         specifier: 0.1.0-20261211.0
         version: 0.1.0-20261211.0(@cad0p/pi-steering@0.3.0-20261229.3)
       '@cad0p/pi-subagents-tintinweb':
-        specifier: 0.22.0-20261229.6
-        version: 0.22.0-20261229.6
+        specifier: 0.22.0-20261229.7
+        version: 0.22.0-20261229.7
       '@cad0p/pi-timestamps':
         specifier: 0.2.0-20261102.0
         version: 0.2.0-20261102.0
       '@cad0p/pi-tree-navigator':
-        specifier: 0.4.0-20261229.2
-        version: 0.4.0-20261229.2(typebox@1.3.37)
+        specifier: 0.4.0-20261229.3
+        version: 0.4.0-20261229.3(typebox@1.3.37)
       '@cad0p/pi-usage':
         specifier: 0.11.6-20261229.0
         version: 0.11.6-20261229.0
@@ -168,8 +168,8 @@ packages:
     peerDependencies:
       '@earendil-works/pi-coding-agent': '>=0.79.1'
 
-  '@cad0p/pi-subagents-tintinweb@0.22.0-20261229.6':
-    resolution: {integrity: sha512-i0i83xUoFNdXINh56yKnF0QW+KfoUs+CpZFiwhGAMQ82UqEhB+WI7n9CYfv2+xUdSwhktdpV1/3lU4NLX6IwSA==}
+  '@cad0p/pi-subagents-tintinweb@0.22.0-20261229.7':
+    resolution: {integrity: sha512-y53bH7Lc5vVm/3wNOotwWV24QRxHLxekVQ51lfOWjN7syfPP+LtWWAdyFQy4hTct1tJSx1uk+hihsjlCTHQcdA==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
       '@earendil-works/pi-ai': '>=1.8.0'
@@ -187,8 +187,8 @@ packages:
       '@earendil-works/pi-coding-agent': '>=0.80.4'
       '@earendil-works/pi-tui': '>=0.80.4'
 
-  '@cad0p/pi-tree-navigator@0.4.0-20261229.2':
-    resolution: {integrity: sha512-fhTfeI9rheM3rp9BCKBKUgZ+SXXk924AvslwfmDj1bFdADcFKdq+N9uAMcKM1S3HdLsyEe/N2qyQPciOb2sWnA==}
+  '@cad0p/pi-tree-navigator@0.4.0-20261229.3':
+    resolution: {integrity: sha512-mJqR3ureQou5WzYZTcQDIrg9+DHfalvTvwszgFGkquI+d/0KPd4giPJyWFV0VIG3sSkLBM2TjghMxIIVINO/Ig==}
     peerDependencies:
       '@earendil-works/pi-agent-core': '>=0.87.0'
       '@earendil-works/pi-ai': '>=0.87.0'
@@ -412,7 +412,7 @@ snapshots:
       jiti: 2.7.0
       unbash: 3.0.0
 
-  '@cad0p/pi-subagents-tintinweb@0.22.0-20261229.6':
+  '@cad0p/pi-subagents-tintinweb@0.22.0-20261229.7':
     dependencies:
       '@cad0p/pi-background-work': 0.0.2
       croner: 10.0.1
@@ -420,7 +420,7 @@ snapshots:
 
   '@cad0p/pi-timestamps@0.2.0-20261102.0': {}
 
-  '@cad0p/pi-tree-navigator@0.4.0-20261229.2(typebox@1.3.37)':
+  '@cad0p/pi-tree-navigator@0.4.0-20261229.3(typebox@1.3.37)':
     dependencies:
       '@cad0p/pi-background-work': 0.0.2-20261224.0
       typebox: 1.3.37
