@@ -353,6 +353,9 @@ import { devShmGuardPlugin, devShmRules } from "./dev-shm-guard.ts";
 // passes the engine's `no-rm-rf-slash` (which wants `/`), and on a slice the
 // home is the person's whole machine (./home-guard.ts). `where: "both"`.
 import { homeGuardPlugin } from "./home-guard.ts";
+// 2026-12-30, twice: a script killed the pids below its unit's control group, the unit was gone,
+// the folder became the root of the tree and every process of the user died (./kill-all-guard.ts).
+import { killAllGuardPlugin } from "./kill-all-guard.ts";
 // Owner lesson 2026-12-10 ("if you clean up caches sometimes are there for a
 // reason and the reason here is to make the builds faster"): an unscoped
 // docker cache wipe is refused, because a build about to run reads that cache
@@ -607,6 +610,7 @@ const baseConfig = defineConfig({
 		agentConfigGuardPlugin,
 		devShmGuardPlugin,
 		homeGuardPlugin,
+		killAllGuardPlugin,
 		browserWindowGuardPlugin,
 		sharedTmpGuardPlugin,
 		refWriteGuardPlugin,
