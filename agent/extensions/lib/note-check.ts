@@ -39,7 +39,7 @@ type Lines = readonly [from: number, to: number];
 /** What a chat has read of the text with this digest: these lines, or all of it. */
 type Seen = { readonly text: string; readonly read: readonly Lines[] | "all" };
 
-const isNote = (path: string) => /\.md$/i.test(path);
+export const isNote = (path: string) => /\.md$/i.test(path);
 const digest = (content: string | Uint8Array) => createHash("sha256").update(content).digest("base64");
 
 /** As a person counts them: the newline at the end of a file begins no line. */
