@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@cad0p/pi-background-work':
-        specifier: 0.0.2-20261229.0
-        version: 0.0.2-20261229.0
+        specifier: 0.0.2-20261229.1
+        version: 0.0.2-20261229.1
       '@cad0p/pi-bash-timeout':
         specifier: 0.1.0-20261211.0
         version: 0.1.0-20261211.0(typebox@1.3.37)
@@ -21,11 +21,11 @@ importers:
         specifier: 0.1.5-20261020.7
         version: 0.1.5-20261020.7
       '@cad0p/pi-fallback-provider':
-        specifier: 0.2.0-20261229.5
-        version: 0.2.0-20261229.5
+        specifier: 0.3.0-20261230.2
+        version: 0.3.0-20261230.2
       '@cad0p/pi-heartbeat':
-        specifier: 0.1.0-20261229.3
-        version: 0.1.0-20261229.3
+        specifier: 0.1.0-20261230.0
+        version: 0.1.0-20261230.0
       '@cad0p/pi-napkin':
         specifier: 0.8.1-20261230.0
         version: 0.8.1-20261230.0
@@ -42,17 +42,17 @@ importers:
         specifier: 0.1.0-20261211.0
         version: 0.1.0-20261211.0(@cad0p/pi-steering@0.3.0-20261229.3)
       '@cad0p/pi-subagents-tintinweb':
-        specifier: 0.22.0-20261229.7
-        version: 0.22.0-20261229.7
+        specifier: 0.23.0-20261230.7
+        version: 0.23.0-20261230.7
       '@cad0p/pi-timestamps':
-        specifier: 0.2.0-20261102.0
-        version: 0.2.0-20261102.0
+        specifier: 0.2.0-20261229.0
+        version: 0.2.0-20261229.0
       '@cad0p/pi-tree-navigator':
-        specifier: 0.4.0-20261229.3
-        version: 0.4.0-20261229.3(typebox@1.3.37)
+        specifier: 0.4.0-20261230.2
+        version: 0.4.0-20261230.2(typebox@1.3.37)
       '@cad0p/pi-usage':
-        specifier: 0.11.6-20261229.0
-        version: 0.11.6-20261229.0
+        specifier: 0.13.0-20261230.2
+        version: 0.13.0-20261230.2
       '@getpipher/vision':
         specifier: ^0.5.3
         version: 0.5.3(typebox@1.3.37)
@@ -75,20 +75,14 @@ packages:
     engines: {node: '>=22.16'}
     hasBin: true
 
-  '@cad0p/pi-background-work@0.0.2':
-    resolution: {integrity: sha512-nxDW5qiUl2euPLd60dclimAYos+rpvK3iMRl4FVh+z2NI6VED0Emm0Et8oc/xEtlkOpTP81ew983FoKSgGNZWQ==}
-    engines: {node: '>=22.19.0'}
-    peerDependencies:
-      '@earendil-works/pi-coding-agent': '*'
-
   '@cad0p/pi-background-work@0.0.2-20261224.0':
     resolution: {integrity: sha512-Pp95s65d2A42JY+ZOlLgiKpiIF/X06dpwPyPx70gNB3Lwg5CvS9EE8TpxfFUFS4neDWoCRUJP84MEO83nbVMlg==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
       '@earendil-works/pi-coding-agent': '*'
 
-  '@cad0p/pi-background-work@0.0.2-20261229.0':
-    resolution: {integrity: sha512-owg/NKIS2AOK3bDsr9pWtrrY4WbMd+a+mFc0+kcJozQ/uBIZvNRIgVI8l/zrmsgvED20HzmVx/wCa6zN1GBgYA==}
+  '@cad0p/pi-background-work@0.0.2-20261229.1':
+    resolution: {integrity: sha512-VNn/FXKuphGGyvONX5clBpjHVkX0XF7iK4tk5qhI7+3URjHFUGodsyz3SXZDOyH4l+Na3l8OPMvoJJNk9RYsOg==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
       '@earendil-works/pi-coding-agent': '*'
@@ -115,12 +109,12 @@ packages:
       '@earendil-works/pi-ai': '*'
       '@earendil-works/pi-coding-agent': '*'
 
-  '@cad0p/pi-fallback-provider@0.2.0-20261229.5':
-    resolution: {integrity: sha512-8KV+Uc2XzAB2T3x+McrDSebeUroPQneDJRDaPCUrlNotiacd/3bw5EaDfBXFWYU0IjX75/d/MYS0n4s0SM87Xg==}
+  '@cad0p/pi-fallback-provider@0.3.0-20261230.2':
+    resolution: {integrity: sha512-Nyre9XyMI4RNflBwBSBVKV+TcCHgRa9B1eJrvYh3LEBYhfONe7um8C0fm426dPIG3Ep/SFPImiDgj3DacZErNQ==}
     engines: {node: '>=22.19.0'}
 
-  '@cad0p/pi-heartbeat@0.1.0-20261229.3':
-    resolution: {integrity: sha512-YM0T9rN+5OVVz72coD1h6jl7eRBkMi+9wn7BImDDOgJPk0mY7kwuPMO2A0qU4if+6qRa4KK/YBgSERcP6ARhAA==}
+  '@cad0p/pi-heartbeat@0.1.0-20261230.0':
+    resolution: {integrity: sha512-sTMYvq2y8WyroQgds0aR2OdGa8nJxDGK+5QYDTISkbv9cFX3LyKIWdZRDM5UjzptRNVH8zJW+gRW4vTgVgaKxw==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
       '@earendil-works/pi-coding-agent': '>=0.84.0'
@@ -168,8 +162,8 @@ packages:
     peerDependencies:
       '@earendil-works/pi-coding-agent': '>=0.79.1'
 
-  '@cad0p/pi-subagents-tintinweb@0.22.0-20261229.7':
-    resolution: {integrity: sha512-y53bH7Lc5vVm/3wNOotwWV24QRxHLxekVQ51lfOWjN7syfPP+LtWWAdyFQy4hTct1tJSx1uk+hihsjlCTHQcdA==}
+  '@cad0p/pi-subagents-tintinweb@0.23.0-20261230.7':
+    resolution: {integrity: sha512-a+3+fjpgsW2LHORJ4hesU9E5+arJLn7VaA6oK1SRE2lP6vIYrTwzooseZSBq7FNIbebqbZu22h5zaUAa15IC2g==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
       '@earendil-works/pi-ai': '>=1.8.0'
@@ -181,14 +175,14 @@ packages:
       '@earendil-works/pi-roam':
         optional: true
 
-  '@cad0p/pi-timestamps@0.2.0-20261102.0':
-    resolution: {integrity: sha512-lp9dvY/L+LUvU6bJ+3RRd2atAdMHoXCxvMSYRUbX+fwjokwCdgkYqoHGX81Zx83f7VXqt1XBGOO3zbRKYJNLgw==}
+  '@cad0p/pi-timestamps@0.2.0-20261229.0':
+    resolution: {integrity: sha512-NwyqemTnrTRde570e1gU1OE/uRnpdRof/2fJRZG5CJAX7n3RnKu5yQ1rfoVN9ek2Jchxt3KsJ3WZIwwqEn3y5Q==}
     peerDependencies:
       '@earendil-works/pi-coding-agent': '>=0.80.4'
       '@earendil-works/pi-tui': '>=0.80.4'
 
-  '@cad0p/pi-tree-navigator@0.4.0-20261229.3':
-    resolution: {integrity: sha512-mJqR3ureQou5WzYZTcQDIrg9+DHfalvTvwszgFGkquI+d/0KPd4giPJyWFV0VIG3sSkLBM2TjghMxIIVINO/Ig==}
+  '@cad0p/pi-tree-navigator@0.4.0-20261230.2':
+    resolution: {integrity: sha512-6jQNzI7OugD0VqSHVfD48T+LlkPNkPCnXBMxiO1aukomaSGAYHjTS/8uHfMP99nKbO28/Utw6EHAYfIf0GsyVg==}
     peerDependencies:
       '@earendil-works/pi-agent-core': '>=0.87.0'
       '@earendil-works/pi-ai': '>=0.87.0'
@@ -196,8 +190,8 @@ packages:
       '@earendil-works/pi-tui': '>=0.87.0'
       typebox: ^1.0.0
 
-  '@cad0p/pi-usage@0.11.6-20261229.0':
-    resolution: {integrity: sha512-ZfM2SRohUn5xL3bqZAOoHNrod7/I2gLQX5A7D+DeFUfSEm6BNktcs1tVyoIc2/m9hhIPeBKlqlyN4D3IKZBwwg==}
+  '@cad0p/pi-usage@0.13.0-20261230.2':
+    resolution: {integrity: sha512-C/2kcspvb5d2VkQdZwQZWZ++U5HvHgLBOdCfTyHbiDAYbH7wgvlE1dP1iST5e5ASIi4BifWeTVf/2YCV5aO+dg==}
     engines: {node: '>=22.19.0'}
     hasBin: true
 
@@ -357,11 +351,9 @@ snapshots:
     optionalDependencies:
       glimpseui: 0.3.7
 
-  '@cad0p/pi-background-work@0.0.2': {}
-
   '@cad0p/pi-background-work@0.0.2-20261224.0': {}
 
-  '@cad0p/pi-background-work@0.0.2-20261229.0': {}
+  '@cad0p/pi-background-work@0.0.2-20261229.1': {}
 
   '@cad0p/pi-bash-timeout@0.1.0-20261211.0(typebox@1.3.37)':
     dependencies:
@@ -371,11 +363,11 @@ snapshots:
 
   '@cad0p/pi-deepinfra-provider@0.1.5-20261020.7': {}
 
-  '@cad0p/pi-fallback-provider@0.2.0-20261229.5': {}
+  '@cad0p/pi-fallback-provider@0.3.0-20261230.2': {}
 
-  '@cad0p/pi-heartbeat@0.1.0-20261229.3':
+  '@cad0p/pi-heartbeat@0.1.0-20261230.0':
     dependencies:
-      '@cad0p/pi-background-work': 0.0.2-20261224.0
+      '@cad0p/pi-background-work': 0.0.2-20261229.1
 
   '@cad0p/pi-napkin@0.7.0-20260814.0':
     dependencies:
@@ -412,20 +404,20 @@ snapshots:
       jiti: 2.7.0
       unbash: 3.0.0
 
-  '@cad0p/pi-subagents-tintinweb@0.22.0-20261229.7':
+  '@cad0p/pi-subagents-tintinweb@0.23.0-20261230.7':
     dependencies:
-      '@cad0p/pi-background-work': 0.0.2
+      '@cad0p/pi-background-work': 0.0.2-20261229.1
       croner: 10.0.1
       nanoid: 5.1.16
 
-  '@cad0p/pi-timestamps@0.2.0-20261102.0': {}
+  '@cad0p/pi-timestamps@0.2.0-20261229.0': {}
 
-  '@cad0p/pi-tree-navigator@0.4.0-20261229.3(typebox@1.3.37)':
+  '@cad0p/pi-tree-navigator@0.4.0-20261230.2(typebox@1.3.37)':
     dependencies:
-      '@cad0p/pi-background-work': 0.0.2-20261224.0
+      '@cad0p/pi-background-work': 0.0.2-20261229.1
       typebox: 1.3.37
 
-  '@cad0p/pi-usage@0.11.6-20261229.0': {}
+  '@cad0p/pi-usage@0.13.0-20261230.2': {}
 
   '@cad0p/unbash-walker@0.1.0-20260904.0':
     dependencies:
