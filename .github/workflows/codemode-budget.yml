@@ -14,6 +14,8 @@ permissions:
 
 jobs:
   check:
+    # Its own name: a rule on main can only require a check whose name is unique in the repo.
+    name: codemode budget
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
