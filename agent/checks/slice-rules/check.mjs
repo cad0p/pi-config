@@ -46,6 +46,11 @@ const DENY = [
 const SLICE = {
   "dev-shm-guard.ts": ["no-dev-shm-write", "no-dev-shm-edit", "no-dev-shm-bash"],
   "home-guard.ts": ["no-rm-rf-home-base"],
+  "kill-all-guard.ts": [
+    "no-kill-everything",
+    "no-kill-everything-script",
+    "no-kill-everything-script-edit",
+  ],
   "ref-write-guard.ts": ["no-main-ref-write"],
   "commit-hook-guard.ts": [
     "no-commit-hook-write",
