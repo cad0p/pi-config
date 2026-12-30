@@ -405,6 +405,16 @@ const INLINE_PROGRAM_FLAGS = new Set(["-c", "-e", "--eval", "-E"]);
  */
 const VAULT_TOOL = /(^|\/)pm\.sh$/;
 
+/**
+ * The one other program that may read the vault and print: pc-host's unlock
+ * tool, which types a piercloud's recovery key into its unlock page and prints
+ * its progress, never a value. The owner allowed it on 2026-12-30. It is named by
+ * its whole place in a pc-host checkout or worktree, so a copy anywhere else, or
+ * another program of that name, is judged like every helper.
+ */
+const UNLOCK_TOOL =
+	/^\/home\/[^/]+\/personal\/github\/pc-host(-[A-Za-z0-9._-]+)?\/tools\/verification-browser\/pc_unlock\.py$/;
+
 /** Does this name carry a program suffix? */
 function hasScriptSuffix(name: string): boolean {
 	const lower = name.toLowerCase();
@@ -739,6 +749,7 @@ export async function bwReadInHelper(
 	);
 	for (const program of programs) {
 		if (VAULT_TOOL.test(program)) continue;
+		if (UNLOCK_TOOL.test(resolveWord(cwd, program))) continue;
 		const language = languageOfFile(program) ?? languageOfInterpreter(basename);
 		for (const target of new Set([resolveWord(cwd, program), program])) {
 			const body = await readFile(target, { maxBytes: 262_144 }).catch(() => null);

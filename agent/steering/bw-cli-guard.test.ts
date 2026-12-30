@@ -10,6 +10,7 @@
 // its own, so a capture ($(...)) or a pipe consumer is invisible; those
 // non-printing shapes are refused too (fail-closed).
 
+import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,6 +21,7 @@ import {
 	expectBlocks,
 	loadHarness,
 } from "@cad0p/pi-steering/testing";
+import { bwReadInHelper } from "./bw-cli-guard.ts";
 import config from "./index.ts";
 
 const MINT = "no-bw-session-mint";
@@ -132,7 +134,7 @@ describe("bw-cli-guard", () => {
 		await expectBlocks(harness, { command: "echo " + D + "{BW_SESSION}" }, { rule: ECHO });
 	});
 	it("blocks printf %s of the session variable", async () => {
-		await expectBlocks(harness, { command: "printf '%s\\n' " + D + "BW_SESSION" }, { rule: ECHO });
+		await expectBlocks(harness, { command: "printf '%s\n' " + D + "BW_SESSION" }, { rule: ECHO });
 	});
 	it("blocks echo of the session variable in a label", async () => {
 		await expectBlocks(harness, { command: "echo \"BW_SESSION=" + D + "BW_SESSION\"" }, { rule: ECHO });
@@ -228,7 +230,7 @@ describe("bw-cli-guard", () => {
 		await expectAllows(harness, { command: "echo hello" });
 	});
 	it("allows plain printf", async () => {
-		await expectAllows(harness, { command: "printf 'x\\n'" });
+		await expectAllows(harness, { command: "printf 'x\n'" });
 	});
 	it("allows the guide's env grep verification (0 matches)", async () => {
 		await expectAllows(harness, { command: "env | grep '^BW_SESSION='" });
@@ -408,5 +410,36 @@ describe("bw-cli-guard: the program file, not the prose in it", () => {
 		await expectAllows(harness, {
 			command: "perl -0777 -pe 's/a/b/' " + join(FIXTURES, "README.md"),
 		});
+	});
+});
+
+// ---- the one unlock tool the owner allowed (2026-12-30) -------------------------------------------
+//
+// pc-host's tools/verification-browser/pc_unlock.py reads a recovery key, types it into the unlock
+// page and prints its progress. The file is stood in for here: every path reads as a program that
+// reads the vault and prints, so an allowed one is allowed by its place alone.
+describe("bw-cli-guard: the unlock tool, by its whole place", () => {
+	const READS_AND_PRINTS = "import subprocess\nprint(subprocess.check_output(['bw', 'list', 'items']))\n";
+	const refused = (program: string, cwd = "/home/someone") =>
+		bwReadInHelper(true, {
+			input: { tool: "bash", basename: "python3", args: [{ value: program }] },
+			cwd,
+			readFile: async () => READS_AND_PRINTS,
+		});
+	const TOOL = "tools/verification-browser/pc_unlock.py";
+	const GITHUB = "/home/someone/personal/github/";
+
+	it("allows it in a pc-host checkout and in a worktree, by path and from inside", async () => {
+		assert.equal(await refused(GITHUB + "pc-host/" + TOOL), false);
+		assert.equal(await refused(GITHUB + "pc-host-dev/" + TOOL), false);
+		assert.equal(await refused(TOOL, GITHUB + "pc-host-dev"), false);
+		assert.equal(await refused("./" + TOOL, GITHUB + "pc-host-dev"), false);
+	});
+	it("refuses a copy anywhere else, and every other program beside it", async () => {
+		assert.equal(await refused("/data/tmp/x/" + TOOL), true);
+		assert.equal(await refused("/data/tmp/pc_unlock.py"), true);
+		assert.equal(await refused(GITHUB + "other/" + TOOL), true);
+		assert.equal(await refused(GITHUB + "pc-host/../other/" + TOOL), true);
+		assert.equal(await refused(GITHUB + "pc-host-dev/tools/verification-browser/other.py"), true);
 	});
 });
