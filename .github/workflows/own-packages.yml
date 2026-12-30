@@ -1,0 +1,88 @@
+name: own packages
+
+# A new @next build of one of our own packages gets its PR within minutes, and the PR merges itself
+# once main's required checks are green. What it does is in .github/scripts/own-packages.mjs.
+#
+# The PR is opened with the token of a GitHub App that is installed on this repo alone: checks don't
+# start by themselves on a PR made with the workflow's own token. Off until the App's client id is set.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/scripts/own-packages*
+      - .github/workflows/own-packages.yml
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: own packages script
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: node --test .github/scripts/own-packages.test.mjs
+
+  move:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.OWN_PACKAGES_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: own-packages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: What is newer
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/own-packages.mjs plan
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+        if: steps.plan.outputs.open == 'true'
+        with:
+          version: 11
+
+      # Writes the lock only: nothing is installed and no script of a package runs.
+      - name: The lock
+        if: steps.plan.outputs.open == 'true'
+        working-directory: agent/npm
+        run: pnpm install --lockfile-only --ignore-scripts --ignore-pnpmfile --no-frozen-lockfile --config.auto-install-peers=false
+
+      - name: The App's token, for this repo only
+        id: app
+        if: steps.plan.outputs.open == 'true' || steps.plan.outputs.red != ''
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.OWN_PACKAGES_CLIENT_ID }}
+          private-key: ${{ secrets.OWN_PACKAGES_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open the PR
+        if: steps.plan.outputs.open == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          UPS: ${{ steps.plan.outputs.ups }}
+        run: node .github/scripts/own-packages.mjs open
+
+      - name: A red PR is assigned to the owner, so GitHub mails him
+        if: steps.plan.outputs.red != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          RED: ${{ steps.plan.outputs.red }}
+        run: node .github/scripts/own-packages.mjs assign
