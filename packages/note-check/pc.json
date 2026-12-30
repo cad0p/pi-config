@@ -1,0 +1,13 @@
+{
+  "name": "notecheck",
+  "version": "0.1.0",
+  "durable": "durable/index.ts",
+  "tools": [],
+  "ops": [],
+  "authority": {
+    "network": "none",
+    "filesystem": "none",
+    "secrets": "none"
+  },
+  "disclosure": "Looks at a note, with the chat's own rights, when the agent reads, edits or writes it, and refuses to write a whole note over text the agent hasn't read. It writes nothing itself, sends nothing and keeps only digests, in memory."
+}

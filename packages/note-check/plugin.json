@@ -1,0 +1,7 @@
+{
+  "$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+  "name": "pc.notecheck",
+  "version": "0.1.0",
+  "title": "Note check",
+  "description": "An agent's old copy of a note never replaces what somebody wrote there since."
+}
