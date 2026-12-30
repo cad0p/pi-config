@@ -17,7 +17,8 @@
  *   4. "loginctl kill-user" and "loginctl terminate-user".
  *
  * WHAT COUNTS AS A CHECK. A variable is checked by `\${V:?}`, by `[ -n "$V" ]`, `[ -z "$V" ]` or
- * `[ "$V" ]` (also with [[ and test), or by an if/assert on it in python and javascript. A check on a
+ * `[ "$V" ]` (also with [[ and test), or by an if/assert on it in python and javascript; also by
+ * a `case` or `[[ == ]]` in a script that holds it against a unit's name and stops on any other. A check on a
  * variable that already holds the tree's root is none: it is never empty, and that is the exact
  * shape of the incident. A path that stays narrow with an empty variable
  * (`…/lxc.payload.$NAME/…`) needs no check.
@@ -82,6 +83,23 @@ function isChecked(name: string, text: string): boolean {
 	).test(text);
 }
 
+/**
+ * Does the text hold this variable's path against the name of a unit, and stop on any other?
+ * That is a check even on a path that is never empty: a `case` with an arm for the unit and an exit for the rest.
+ */
+function namesItsUnit(name: string, text: string): boolean {
+	const v = "[\"']?\\$\\{?" + name + "\\}?[\"']?";
+	const held = new RegExp("\\[\\[[ \\t]+" + v + "[ \\t]+(==?|!=)[ \\t]+[^\\s\\]]*\\.(?:service|scope)[\"']?[ \\t]+\\]\\]([^\\n]*\\n?[^\\n]*)").exec(text);
+	if (held !== null) {
+		const stop = held[1] === "!=" ? /^[ \t]*(?:&&|;?\s*then\b).*?\b(?:exit|return|continue|die)\b/s : /^[ \t]*\|\|.*?\b(?:exit|return|continue|die)\b/s;
+		if (stop.test(held[2] ?? "")) return true;
+	}
+	const at = new RegExp("\\bcase[ \\t]+" + v + "[ \\t]+in\\b").exec(text);
+	if (at === null) return false;
+	const arms = text.slice(at.index + at[0].length).split(/\besac\b/, 1)[0] ?? "";
+	return /\.(?:service|scope)["']?\)/.test(arms) && /(?:^|[\s;(])\*\)[^;]*\b(?:exit|return|continue|die)\b/.test(arms);
+}
+
 /** The right side of `NAME=…`, with a substitution kept whole; undefined when the text has none. */
 function assigned(name: string, text: string): string | undefined {
 	const at = new RegExp("(?:^|[\\s;&|({])" + name + "[ \\t]*=[ \\t]*(?=[^=\\s])", "m").exec(text);
@@ -113,6 +131,7 @@ function emptied(path: string, text: string, depth = 0): string {
 	return flat.replace(/\$\{(\w+)[^}]*\}|\$(\w+)/g, (whole, braced?: string, bare?: string, at?: number) => {
 		const name = braced ?? bare ?? "";
 		if (/^\$\{\w+:?\?/.test(whole) && at !== 0) return "checked";
+		if (namesItsUnit(name, text)) return "/checked";
 		const value = assigned(name, text);
 		// It carries a fixed beginning, so it is never empty: what follows the beginning decides.
 		// (A call, `cg = unit_group()`, is no beginning.)
