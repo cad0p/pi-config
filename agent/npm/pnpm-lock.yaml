@@ -12,8 +12,8 @@ importers:
         specifier: 0.0.2-20261229.1
         version: 0.0.2-20261229.1
       '@cad0p/pi-bash-timeout':
-        specifier: 0.1.0-20261211.0
-        version: 0.1.0-20261211.0(typebox@1.3.37)
+        specifier: 0.2.1-20261228.0
+        version: 0.2.1-20261228.0
       '@cad0p/pi-context-view':
         specifier: ^0.10.0
         version: 0.10.0
@@ -49,13 +49,13 @@ importers:
         version: 0.2.0-20261229.0
       '@cad0p/pi-tree-navigator':
         specifier: 0.4.0-20261230.2
-        version: 0.4.0-20261230.2(typebox@1.3.37)
+        version: 0.4.0-20261230.2
       '@cad0p/pi-usage':
         specifier: 0.13.0-20261230.2
         version: 0.13.0-20261230.2
       '@getpipher/vision':
         specifier: ^0.5.3
-        version: 0.5.3(typebox@1.3.37)
+        version: 0.5.3
       mitsupi:
         specifier: github:mitsuhiko/agent-stuff
         version: https://codeload.github.com/mitsuhiko/agent-stuff/tar.gz/0865c849befd2021490679f96a8dee58c84ac857
@@ -87,11 +87,11 @@ packages:
     peerDependencies:
       '@earendil-works/pi-coding-agent': '*'
 
-  '@cad0p/pi-bash-timeout@0.1.0-20261211.0':
-    resolution: {integrity: sha512-AfYKHDiLOT8JAeFRfZ1Ld5BrApWajXQO2DUUsdwesZofe2enZFvhMuk74AUISvLCtsbgovff9jMmMyUsUpaPgQ==}
+  '@cad0p/pi-bash-timeout@0.2.1-20261228.0':
+    resolution: {integrity: sha512-BLKgyuLNMGjb18NaO8XbamDhR3Xj1tt96zzbcG8HtWwEhgezxqOQz7BQ+ubmRwmcOhswtfa2OXHwvshkCcYELg==}
+    engines: {node: '>=22.19.0'}
     peerDependencies:
-      '@earendil-works/pi-coding-agent': '>=0.99.0'
-      typebox: ^1.0.0
+      '@earendil-works/pi-coding-agent': '>=1.2.0'
 
   '@cad0p/pi-context-view@0.10.0':
     resolution: {integrity: sha512-xKZKJHA34OesalHXkyy+GkIxaN6bzf3Wxtc8cy7SijFCrhPOQm+SO00F8rHzS7sNIHauHhRl25M1I8PSNn4Qew==}
@@ -309,9 +309,6 @@ packages:
     resolution: {integrity: sha512-uCC2VHvQRYu+lMh4My/sFNmF2klFymLX1wHJeXnbEJERpV/ZsVuonzerjfrGpIGF7LBVa1O7i9kjiWvJiFck8g==}
     engines: {node: '>=0.10.0'}
 
-  typebox@1.3.37:
-    resolution: {integrity: sha512-k+Qogwk7lztlItGvFf5v4GZPPStFAFehAyOKYeuqIHzi3dfTFqPOTx38JG09hmpcK6TQgctrTD06U/0CTTpM1g==}
-
   unbash@3.0.0:
     resolution: {integrity: sha512-FeFPZ/WFT0mbRCuydiZzpPFlrYN8ZUpphQKoq4EeElVIYjYyGzPMxQR/simUwCOJIyVhpFk4RbtyO7RuMpMnHA==}
     engines: {node: '>=14'}
@@ -355,9 +352,7 @@ snapshots:
 
   '@cad0p/pi-background-work@0.0.2-20261229.1': {}
 
-  '@cad0p/pi-bash-timeout@0.1.0-20261211.0(typebox@1.3.37)':
-    dependencies:
-      typebox: 1.3.37
+  '@cad0p/pi-bash-timeout@0.2.1-20261228.0': {}
 
   '@cad0p/pi-context-view@0.10.0': {}
 
@@ -412,10 +407,9 @@ snapshots:
 
   '@cad0p/pi-timestamps@0.2.0-20261229.0': {}
 
-  '@cad0p/pi-tree-navigator@0.4.0-20261230.2(typebox@1.3.37)':
+  '@cad0p/pi-tree-navigator@0.4.0-20261230.2':
     dependencies:
       '@cad0p/pi-background-work': 0.0.2-20261229.1
-      typebox: 1.3.37
 
   '@cad0p/pi-usage@0.13.0-20261230.2': {}
 
@@ -427,9 +421,7 @@ snapshots:
     dependencies:
       unbash: 4.0.11
 
-  '@getpipher/vision@0.5.3(typebox@1.3.37)':
-    dependencies:
-      typebox: 1.3.37
+  '@getpipher/vision@0.5.3': {}
 
   argparse@1.0.10:
     dependencies:
@@ -487,7 +479,6 @@ snapshots:
   mitsupi@https://codeload.github.com/mitsuhiko/agent-stuff/tar.gz/0865c849befd2021490679f96a8dee58c84ac857:
     dependencies:
       diff: 8.0.4
-      typebox: 1.3.37
 
   nanoid@5.1.16: {}
 
@@ -501,8 +492,6 @@ snapshots:
   sql.js@1.14.1: {}
 
   strip-bom-string@1.0.0: {}
-
-  typebox@1.3.37: {}
 
   unbash@3.0.0: {}
 
