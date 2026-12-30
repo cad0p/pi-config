@@ -1,7 +1,9 @@
 name: own packages
 
-# A new @next build of one of our own packages gets its PR within minutes, and the PR merges itself
-# once main's required checks are green. What it does is in .github/scripts/own-packages.mjs.
+# A successful Auto Release in a package repo dispatches this workflow in pi-config; a successful
+# `npm publish` run here starts it too. The five-minute schedule stays as a backup, and it can still
+# be started by hand. The PR merges itself once main's required checks are green; what it does is in
+# .github/scripts/own-packages.mjs.
 #
 # The PR is opened with the token of a GitHub App that is installed on this repo alone: checks don't
 # start by themselves on a PR made with the workflow's own token. Off until the App's client id is set.
@@ -9,6 +11,10 @@ on:
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
+  workflow_run:
+    workflows: [npm publish]
+    types: [completed]
+    branches: [main]
   pull_request:
     paths:
       - .github/scripts/own-packages*
@@ -30,7 +36,11 @@ jobs:
       - run: node --test .github/scripts/own-packages.test.mjs
 
   move:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.OWN_PACKAGES_CLIENT_ID != ''
+    if: >-
+      github.event_name != 'pull_request'
+      && github.ref == 'refs/heads/main'
+      && vars.OWN_PACKAGES_CLIENT_ID != ''
+      && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
