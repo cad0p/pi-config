@@ -73,7 +73,8 @@ export function inSharedUvTree(path: string, home: string = HOME): boolean {
  * creates a file asks the narrower question.
  *
  * ~/.local/bin holds the owner's other programs too, so there only the folder
- * itself, a python* name, and a glob that can match one are covered.
+ * itself, a python* name, and a name that isn't plain (a glob, a variable) are
+ * covered. A plain name that links into a tree was already followed there.
  *
  * The ancestor question stops at ~/.local/share/uv and ~/.local/bin: '/' and
  * '$HOME' are ancestors too, and refusing THOSE here would shadow the rails
@@ -87,14 +88,13 @@ export function coversSharedUvTree(path: string, home: string = HOME): boolean {
 	return under(path, shareRoot) || coversLocalBinPython(path, home);
 }
 
-/** ~/.local/bin itself, python* in it, or a glob there ('*', 'p*') that can match python*. */
+/** ~/.local/bin itself, python* in it, or a name there that isn't plain: a glob or a variable can stand for python*. */
 function coversLocalBinPython(path: string, home: string): boolean {
 	const dir = localBinDir(home);
 	if (path === dir) return true;
 	if (dirname(path) !== dir) return false;
 	const name = basename(path);
-	const literal = /^[^*?[{]*/.exec(name)?.[0] ?? "";
-	return literal.startsWith("python") || (literal !== name && "python".startsWith(literal));
+	return name.startsWith("python") || !/^[\w.+-]+$/.test(name);
 }
 
 /** Expand a leading ~, $HOME or brace-HOME in one word. */
