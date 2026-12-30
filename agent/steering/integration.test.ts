@@ -75,42 +75,14 @@ before(async () => {
 	// still fails this gate.
 	const BENIGN_DUPLICATE =
 		/^duplicate predicate "when\.(infoOnly|requiresFlagValue)" — plugins "flags" \(kept\) and "github" \(ignored\); first-registered wins$/;
-	// `-t` is `--title` on create and `--subject` on merge, `-l` is
-	// `--label` vs `--license`, etc. (gh overloads letters per
-	// subcommand — the descriptor documents this; the consuming set
-	// dedupes and both facade views resolve). The overloaded SPELLINGS
-	// set is pinned exactly below so a NEW collision fails the gate.
-	const SPELLING_DUP =
-		/^duplicate flag spelling "(.+)" in CLI descriptor "gh" — plugins entry "(.+)" ignored for that spelling \(first-entry "(.+)" wins\)$/;
-	const KNOWN_OVERLOADED_SPELLINGS = [
-		"--template",
-		"-h",
-		"-l",
-		"-p",
-		"-r",
-		"-t",
-		"-t",
-	];
-	const seenSpellingDups: string[] = [];
 	for (const d of diagnostics) {
 		if (d.type === "warning" && BENIGN_DUPLICATE.test(d.message)) continue;
-		const m =
-			d.type === "warning" ? SPELLING_DUP.exec(d.message) : null;
-		if (m && m[1] !== undefined) {
-			seenSpellingDups.push(m[1]);
-			continue;
-		}
 		assert.equal(
 			d.type,
 			"error",
 			`unexpected diagnostic while loading global config: ${d.message}`,
 		);
 	}
-	assert.deepEqual(
-		[...seenSpellingDups].sort(),
-		[...KNOWN_OVERLOADED_SPELLINGS].sort(),
-		"gh descriptor overloaded-spelling set changed — verify against `gh help` + descriptor header, then update KNOWN_OVERLOADED_SPELLINGS",
-	);
 	config = merged;
 });
 
