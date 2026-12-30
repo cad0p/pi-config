@@ -1,0 +1,47 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Only our own packages in agent/npm: every new @next build gets a PR of its own accord, and the PR merges by itself once the checks are green. Everything else is off.",
+  "extends": [
+    "config:recommended",
+    ":disableDependencyDashboard"
+  ],
+  "enabledManagers": [
+    "npm"
+  ],
+  "includePaths": [
+    "agent/npm/**"
+  ],
+  "prHourlyLimit": 0,
+  "prConcurrentLimit": 0,
+  "packageRules": [
+    {
+      "matchPackageNames": [
+        "*"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "followTag: our dated builds are prereleases, which Renovate otherwise skips; npm's next tag names the one to run.",
+      "matchPackageNames": [
+        "@cad0p/**",
+        "@piercloud-net/**"
+      ],
+      "enabled": true,
+      "followTag": "next",
+      "rangeStrategy": "pin",
+      "minimumReleaseAge": null,
+      "groupName": "our own packages",
+      "separateMajorMinor": false,
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": true
+    },
+    {
+      "description": "Has no next tag.",
+      "matchPackageNames": [
+        "@cad0p/pi-context-view"
+      ],
+      "followTag": null
+    }
+  ]
+}

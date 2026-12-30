@@ -17,6 +17,8 @@ permissions:
 
 jobs:
   check:
+    # Its own name: a rule on main can only require a check whose name is unique in the repo.
+    name: model families
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
