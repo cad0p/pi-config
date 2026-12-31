@@ -32,10 +32,10 @@
  *      field, no state;
  *   2. the marker was dropped but the tail is still gone
  *      (`no-write-shrink-truncated-file`) — the write is much smaller than
- *      the copy on disk AND the last thing this session read of that path was
- *      a truncated view. That needs session state (an observer recording what
- *      the read tool actually returned per path) plus a disk read (the size
- *      to compare against), i.e. a predicate.
+ *      the copy on disk AND the reads of that path in this session leave a
+ *      part of it unseen. That needs session state (an observer recording
+ *      which lines the read tool actually returned per path) plus a disk read
+ *      (the size to compare against), i.e. a predicate.
  *
  * Shape 2 was deferred for a day: this global config sat exactly at
  * TypeScript's instantiation-depth limit around `defineConfig(`, and the one
@@ -45,12 +45,13 @@
  * a scratch predicate key both typecheck now).
  *
  * Thresholds for shape 2, chosen to make a false positive expensive to
- * construct: the state must say the LAST read of this exact resolved path
- * returned a truncated view (paging to the end, or any later full read,
- * clears it), the write must be at most 80% of the on-disk size, and at least
- * 4 KiB must be missing. A missing/unreadable/oversized (>8 MiB) disk copy, an
- * unreadable path, or no recorded read at all all allow the write — shape 1
- * still guards the marker, and this half never guesses.
+ * construct: the state must say that the reads of this exact resolved path
+ * together don't cover its lines (paging through all of it, in any order and
+ * also in one round of calls, or any full read, clears it), the write must be
+ * at most 80% of the on-disk size, and at least 4 KiB must be missing. A
+ * missing/unreadable/oversized (>8 MiB) disk copy, an unreadable path, or no
+ * recorded read at all all allow the write — shape 1 still guards the marker,
+ * and this half never guesses.
  *
  * Known gaps, same class as the other local guards:
  *   - a marker smuggled through a shell write (heredoc, sed -i, python3 -c) is
@@ -69,6 +70,7 @@ import type {
 	BooleanLeafArgs,
 	Observer,
 	Plugin,
+	PredicateContext,
 	PredicateShape,
 } from "@cad0p/pi-steering";
 
@@ -119,9 +121,9 @@ export interface FoundNotice {
 	line: number;
 	/** The marker line itself, verbatim. */
 	text: string;
-	/** Last line the truncated view showed, when the marker names a range. */
+	/** Last line the truncated view showed, when the marker names it. */
 	shownEnd?: number;
-	/** Lines the whole file had, when the marker names a range. */
+	/** Lines the whole file had, when the marker names or gives them. */
 	totalLines?: number;
 }
 
@@ -133,10 +135,14 @@ export function findTruncationNotice(text: string): FoundNotice | null {
 		const candidate = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
 		if (!TRUNCATION_NOTICE.test(candidate)) continue;
 		const range = /Showing lines (\d+)-(\d+) of (\d+)/.exec(candidate);
+		const rest = /(\d+) more lines in file\. Use offset=(\d+)/.exec(candidate);
 		const found: FoundNotice = { line, text: candidate };
 		if (range) {
 			found.shownEnd = Number(range[2]);
 			found.totalLines = Number(range[3]);
+		} else if (rest) {
+			found.shownEnd = Number(rest[2]) - 1;
+			found.totalLines = found.shownEnd + Number(rest[1]);
 		}
 		return found;
 	}
@@ -160,23 +166,26 @@ export const TRUNCATION_REASON =
 /**
  * Shape 2 — the marker dropped, the tail still gone.
  *
- * Session state: one entry per (path, truncation state) transition. The
+ * Session state: one entry per read that showed lines not seen before. The
  * observer records what the `read` tool ACTUALLY returned, so "this session
- * only ever saw the head of this file" is a fact, not an inference. The wire
- * format is deliberately tiny — the compare needs the last state, the reason
- * needs nothing.
+ * only ever saw a part of this file" is a fact, not an inference. Each entry
+ * stands alone: reads asked for in one round end in any order, and in Pi Roam
+ * none of them sees what the others record. Only the write looks at them
+ * together.
  */
 export const TRUNCATED_READ_EVENT = "truncated-read-view";
 
-/** One recorded read of a path: was its result truncated, and where did it stop? */
+/** One recorded read of a path: which lines did it show, and was more to come? */
 export interface TruncatedReadView {
 	/** Fully-resolved target path (absolute; `~` expanded). */
 	path: string;
 	/** True when the read result carried a truncation marker. */
 	truncated: boolean;
-	/** Last line the truncated view showed (from the marker's range). */
+	/** First line the read showed. An entry from before this was kept has none. */
+	from?: number;
+	/** Last line it showed; below `from` when it showed no whole line. */
 	shownEnd?: number;
-	/** Lines the whole file had, per the marker. */
+	/** Lines the whole file had, per the marker or counted up to its end. */
 	totalLines?: number;
 }
 
@@ -215,36 +224,85 @@ export function resolveToolPath(raw: string, cwd: string): string {
 	return resolve(cwd, raw);
 }
 
-/** The entry array's last state for `target`, or undefined when never read. */
-export function lastReadView(
+/** The lines one read showed, and how many the file had then. */
+interface Shown {
+	from: number;
+	to: number;
+	total?: number;
+}
+
+/** What the reads of one path showed together. */
+export interface SeenLines {
+	/** The lines seen of the file as it was at the last read. */
+	shown: ReadonlyArray<Shown>;
+	/** Lines it had then, when a read said so. */
+	total?: number;
+}
+
+/** The lines an entry stands for. One without `from` was written by an older guard, where a read to the end meant all. */
+function shownBy(data: Partial<TruncatedReadView>): Shown {
+	const total = typeof data.totalLines === "number" ? data.totalLines : undefined;
+	const old = typeof data.from !== "number";
+	const to = typeof data.shownEnd === "number" ? data.shownEnd : 0;
+	return {
+		from: old ? 1 : (data.from as number),
+		to: old && data.truncated !== true ? Number.POSITIVE_INFINITY : to,
+		...(total !== undefined ? { total } : {}),
+	};
+}
+
+/** Two counts of one file: a last line break may be counted or not. */
+const sameTotal = (a: number, b: number) => Math.abs(a - b) <= 1;
+
+/** What the recorded reads showed of `target`, or undefined when none is recorded. */
+export function seenLines(
 	entries: ReadonlyArray<{ data: unknown }>,
 	target: string,
-): TruncatedReadView | undefined {
-	let last: TruncatedReadView | undefined;
+): SeenLines | undefined {
+	let shown: Shown[] = [];
+	let total: number | undefined;
 	for (const entry of entries) {
 		const data = entry.data as Partial<TruncatedReadView> | null;
 		if (data === null || typeof data !== "object") continue;
 		if (data.path !== target) continue;
-		last = {
-			path: data.path,
-			truncated: data.truncated === true,
-			...(typeof data.shownEnd === "number" ? { shownEnd: data.shownEnd } : {}),
-			...(typeof data.totalLines === "number"
-				? { totalLines: data.totalLines }
-				: {}),
-		};
+		const one = shownBy(data);
+		// Read from the top again, and the file has another length: it is another file now. A read further down
+		// doesn't start over, or an edit between two pages would throw the first page away.
+		if (one.from <= 1 && one.total !== undefined && total !== undefined && !sameTotal(one.total, total)) shown = [];
+		shown.push(one);
+		total = one.total ?? total;
 	}
-	return last;
+	if (shown.length === 0) return undefined;
+	return { shown, ...(total !== undefined ? { total } : {}) };
 }
 
 /**
- * Records, per path, whether the LAST read of it was truncated.
+ * The lines no read showed, as [first, last]; none when the file was seen
+ * whole. The last one of a file whose length no read said is open: Infinity.
+ */
+export function unseenLines(seen: SeenLines): Array<[number, number]> {
+	const gaps: Array<[number, number]> = [];
+	const total = seen.total ?? Number.POSITIVE_INFINITY;
+	let reached = 0;
+	for (const { from, to } of [...seen.shown].sort((a, b) => a.from - b.from)) {
+		if (from > reached + 1 && reached < total) gaps.push([reached + 1, Math.min(from - 1, total)]);
+		reached = Math.max(reached, to);
+	}
+	if (reached < total && !sameTotal(reached, total)) gaps.push([reached + 1, total]);
+	return gaps;
+}
+
+/** How many lines a read that reached the end showed, without what Pi Roam's harness adds after them. */
+function countLines(text: string): number {
+	return text.replace(/\n?<harness>\n[\s\S]*<\/harness>\s*$/, "").split("\n").length;
+}
+
+/**
+ * Records, per path, which lines the reads of it showed.
  *
- * Writes an entry only on a transition — truncated (fresh, or the marker's
- * numbers moved) and cured (a read came back whole) — so a session that pages
- * through a big file leaves one entry, not one per page. The cure entry is
- * what makes shape 2 quiet after the agent does the right thing: read to the
- * end, then write.
+ * Writes an entry only for a read that adds something: one whose lines an
+ * earlier read showed already leaves none, and a file that was only ever read
+ * whole leaves none at all.
  */
 export const truncatedReadObserver = {
 	name: "truncation-guard-truncated-read",
@@ -260,37 +318,34 @@ export const truncatedReadObserver = {
 	onResult: (event, ctx) => {
 		// A read that failed showed nothing of the file: what was seen before still counts.
 		if ((event as { isError?: boolean }).isError === true) return;
-		const input = event.input as { path?: unknown } | null | undefined;
+		const input = event.input as { path?: unknown; offset?: unknown } | null | undefined;
 		const rawPath = typeof input?.path === "string" ? input.path : "";
 		if (rawPath === "") return;
 		const target = resolveToolPath(rawPath, ctx.cwd);
-		const notice = findTruncationNotice(readResultText(event.output));
-		const known = lastReadView(
+		const text = readResultText(event.output);
+		const notice = findTruncationNotice(text);
+		const from = Math.max(1, Math.floor(Number(input?.offset ?? 1)) || 1);
+		const end = from + countLines(text) - 1;
+		const to = notice === null ? end : (notice.shownEnd ?? from - 1);
+		const total = notice === null ? end : notice.totalLines;
+		const known = seenLines(
 			ctx.findEntries<TruncatedReadView>(TRUNCATED_READ_EVENT),
 			target,
 		);
-		if (notice !== null) {
-			const unchanged =
-				known?.truncated === true &&
-				known.shownEnd === notice.shownEnd &&
-				known.totalLines === notice.totalLines;
-			if (unchanged) return;
-			ctx.appendEntry(TRUNCATED_READ_EVENT, {
-				path: target,
-				truncated: true,
-				...(notice.shownEnd !== undefined ? { shownEnd: notice.shownEnd } : {}),
-				...(notice.totalLines !== undefined
-					? { totalLines: notice.totalLines }
-					: {}),
-			} satisfies TruncatedReadView);
-			return;
-		}
-		if (known?.truncated === true) {
-			ctx.appendEntry(TRUNCATED_READ_EVENT, {
-				path: target,
-				truncated: false,
-			} satisfies TruncatedReadView);
-		}
+		// Whole in one read, and nothing to clear.
+		if (notice === null && from === 1 && known === undefined) return;
+		const nothingNew =
+			known !== undefined &&
+			(total === undefined || (known.total !== undefined && sameTotal(total, known.total))) &&
+			known.shown.some((one) => one.from <= from && one.to >= to);
+		if (nothingNew) return;
+		ctx.appendEntry(TRUNCATED_READ_EVENT, {
+			path: target,
+			truncated: notice !== null,
+			from,
+			shownEnd: to,
+			...(total !== undefined ? { totalLines: total } : {}),
+		} satisfies TruncatedReadView);
 	},
 } as const satisfies Observer;
 
@@ -304,8 +359,8 @@ const MAX_KEPT_RATIO = 0.8;
 const COMPARE_MAX_BYTES = 8 * 1024 * 1024;
 
 /**
- * `when.onlySawTruncatedRead` — true when this write replaces a file whose
- * last read this session came back truncated, with much less content than the
+ * `when.onlySawTruncatedRead` — true when this write replaces a file the
+ * reads of this session showed only a part of, with much less content than the
  * copy on disk. Never "unknown": every branch that cannot compare (no state,
  * missing file, oversized file, unreadable) answers `false`, and shape 1's
  * marker rules stay the fail-closed half.
@@ -317,11 +372,11 @@ export const onlySawTruncatedRead = definePredicate<BooleanLeafArgs>(
 		const rawPath = typeof ctx.input.path === "string" ? ctx.input.path : "";
 		if (rawPath === "") return false;
 		const target = resolveToolPath(rawPath, ctx.cwd);
-		const known = lastReadView(
+		const seen = seenLines(
 			ctx.findEntries<TruncatedReadView>(TRUNCATED_READ_EVENT),
 			target,
 		);
-		if (known?.truncated !== true) return false;
+		if (seen === undefined || unseenLines(seen).length === 0) return false;
 		// The safe read (S4): never a sync read on pi's main thread, never a
 		// FIFO/device, capped, and null for anything it declines to open.
 		const onDisk = await ctx.readFile(target, { maxBytes: COMPARE_MAX_BYTES });
@@ -349,6 +404,22 @@ export const TRUNCATION_SHRINK_REASON =
 	"a whole read clears this check; or " +
 	"3) if the shrink is the intent, read the file to the end (same as 2) and then write it. " +
 	"A file with one line over 50 KB never reads without a marker, so for that file only 1 works.";
+
+/** The message with the lines that are still to read: pages asked for at guessed offsets often leave some out between them. */
+export function shrinkReason(ctx: PredicateContext): string {
+	const path = typeof ctx.input?.path === "string" ? ctx.input.path : "";
+	const seen = seenLines(
+		ctx.findEntries<TruncatedReadView>(TRUNCATED_READ_EVENT),
+		resolveToolPath(path, ctx.cwd),
+	);
+	const gaps = seen === undefined ? [] : unseenLines(seen);
+	if (gaps.length === 0) return TRUNCATION_SHRINK_REASON;
+	const named = gaps
+		.slice(0, 5)
+		.map(([first, last]) => (last === Number.POSITIVE_INFINITY ? `${first} to the end` : `${first}-${last}`));
+	if (gaps.length > named.length) named.push(`and ${gaps.length - named.length} more parts`);
+	return `${TRUNCATION_SHRINK_REASON} Lines not read yet: ${named.join(", ")}.`;
+}
 
 /**
  * The guard. The two marker rules test the content field:
@@ -384,7 +455,7 @@ export const truncationGuardRules = [
 		field: "path",
 		pattern: /./,
 		when: { onlySawTruncatedRead: true },
-		reason: TRUNCATION_SHRINK_REASON,
+		reason: shrinkReason,
 	},
 ] as const;
 
@@ -402,9 +473,9 @@ export const truncationGuardPlugin = {
 declare global {
 	interface PiSteeringPredicates {
 		/**
-		 * `when.onlySawTruncatedRead` — the target file's last read this
-		 * session was truncated AND the write carries much less than the
-		 * on-disk copy. Fail-quiet: every uncomparable case is `false`.
+		 * `when.onlySawTruncatedRead` — the reads of the target file this
+		 * session left a part of it unseen AND the write carries much less
+		 * than the on-disk copy. Fail-quiet: every uncomparable case is `false`.
 		 */
 		onlySawTruncatedRead: PredicateShape<boolean>;
 	}
