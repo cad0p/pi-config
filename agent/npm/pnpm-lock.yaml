@@ -24,8 +24,8 @@ importers:
         specifier: 0.3.0-20261230.2
         version: 0.3.0-20261230.2
       '@cad0p/pi-heartbeat':
-        specifier: 0.1.0-20261230.0
-        version: 0.1.0-20261230.0
+        specifier: 0.1.0-20261231.0
+        version: 0.1.0-20261231.0
       '@cad0p/pi-napkin':
         specifier: 0.8.1-20261230.1
         version: 0.8.1-20261230.1
@@ -51,8 +51,8 @@ importers:
         specifier: 0.4.0-20261230.6
         version: 0.4.0-20261230.6
       '@cad0p/pi-usage':
-        specifier: 0.13.0-20261230.2
-        version: 0.13.0-20261230.2
+        specifier: 0.13.0-20261231.0
+        version: 0.13.0-20261231.0
       '@getpipher/vision':
         specifier: ^0.5.3
         version: 0.5.3
@@ -113,8 +113,8 @@ packages:
     resolution: {integrity: sha512-Nyre9XyMI4RNflBwBSBVKV+TcCHgRa9B1eJrvYh3LEBYhfONe7um8C0fm426dPIG3Ep/SFPImiDgj3DacZErNQ==}
     engines: {node: '>=22.19.0'}
 
-  '@cad0p/pi-heartbeat@0.1.0-20261230.0':
-    resolution: {integrity: sha512-sTMYvq2y8WyroQgds0aR2OdGa8nJxDGK+5QYDTISkbv9cFX3LyKIWdZRDM5UjzptRNVH8zJW+gRW4vTgVgaKxw==}
+  '@cad0p/pi-heartbeat@0.1.0-20261231.0':
+    resolution: {integrity: sha512-bAkETIWsxVdw6vigfj9Y+1KZCio7anyebRPuEjUztYy9EC5zGe8/oHagd2ik3fPpUov/Qd078U0YccT0jOpJgw==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
       '@earendil-works/pi-coding-agent': '>=0.84.0'
@@ -190,8 +190,8 @@ packages:
       '@earendil-works/pi-tui': '>=0.87.0'
       typebox: ^1.0.0
 
-  '@cad0p/pi-usage@0.13.0-20261230.2':
-    resolution: {integrity: sha512-C/2kcspvb5d2VkQdZwQZWZ++U5HvHgLBOdCfTyHbiDAYbH7wgvlE1dP1iST5e5ASIi4BifWeTVf/2YCV5aO+dg==}
+  '@cad0p/pi-usage@0.13.0-20261231.0':
+    resolution: {integrity: sha512-QqRJ1+1GgX9gamHGRix4uqkf9L6hV86g5Cm4mf1YxVVpTsOdcAoFOZo8E24yZ2nCBFfwrgC9h+baZM32i/ZGKg==}
     engines: {node: '>=22.19.0'}
     hasBin: true
 
@@ -360,7 +360,7 @@ snapshots:
 
   '@cad0p/pi-fallback-provider@0.3.0-20261230.2': {}
 
-  '@cad0p/pi-heartbeat@0.1.0-20261230.0':
+  '@cad0p/pi-heartbeat@0.1.0-20261231.0':
     dependencies:
       '@cad0p/pi-background-work': 0.0.2-20261229.1
 
@@ -411,7 +411,7 @@ snapshots:
     dependencies:
       '@cad0p/pi-background-work': 0.0.2-20261229.1
 
-  '@cad0p/pi-usage@0.13.0-20261230.2': {}
+  '@cad0p/pi-usage@0.13.0-20261231.0': {}
 
   '@cad0p/unbash-walker@0.1.0-20260904.0':
     dependencies:
