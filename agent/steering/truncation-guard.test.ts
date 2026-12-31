@@ -242,10 +242,10 @@ describe("truncation-guard: a write may not shrink a file this session only saw 
 	}
 
 	/** The read tool's result shape as pi hands it to an observer. */
-	function readResult(path: string, text: string) {
+	function readResult(path: string, text: string, offset?: number) {
 		return {
 			toolName: "read",
-			input: { path },
+			input: { path, ...(offset !== undefined ? { offset } : {}) },
 			content: [{ type: "text", text }],
 		};
 	}
@@ -268,8 +268,24 @@ describe("truncation-guard: a write may not shrink a file this session only saw 
 		return {
 			host,
 			harness,
-			read: (path: string, text: string) =>
-				harness.dispatch(readResult(path, text) as never, ctx(), 0),
+			read: (path: string, text: string, offset?: number) =>
+				harness.dispatch(readResult(path, text, offset) as never, ctx(), 0),
+			/** Reads of one round in Pi Roam: none sees what the others record. */
+			round: async (path: string, pieces: ReadonlyArray<{ text: string; offset?: number }>) => {
+				const before = [...host.entries];
+				const added: Array<(typeof host.entries)[number]> = [];
+				for (const { text, offset } of pieces) {
+					const alone = createRecordingHost();
+					alone.entries.push(...before);
+					await loadHarness({ config, host: alone }).dispatch(
+						readResult(path, text, offset) as never,
+						mockExtensionContext(root, alone.entries),
+						0,
+					);
+					added.push(...alone.entries.slice(before.length));
+				}
+				host.entries.push(...added);
+			},
 			failedRead: (path: string) =>
 				harness.dispatch(
 					{ ...readResult(path, "Offset 9999 is beyond end of file"), isError: true } as never,
@@ -310,6 +326,98 @@ describe("truncation-guard: a write may not shrink a file this session only saw 
 		await s.read(target, big);
 		const kept = big.split(NL).slice(0, 60).join(NL) + NL;
 		assert.equal(await s.evaluate(target, kept), undefined);
+	});
+
+	/** What a read of lines from-to of `big` returns: the mark after them unless they reach its end. */
+	const bigLines = big.split(NL);
+	function piece(from: number, to: number) {
+		const text = bigLines.slice(from - 1, to).join(NL);
+		const mark = `${OPEN}Showing lines ${from}-${to} of ${bigLines.length}. Use offset=${to + 1} to continue.${CLOSE}`;
+		return { offset: from, text: to >= bigLines.length ? text : text + NL + NL + mark };
+	}
+	const short = bigLines.slice(0, 60).join(NL) + NL;
+	const all = [piece(1, 1200), piece(1201, 2400), piece(2401, bigLines.length)];
+
+	it("allows it after all pieces were read in one round, in any order", async () => {
+		for (const order of [[0, 1, 2], [2, 1, 0], [1, 2, 0], [2, 0, 1]]) {
+			const target = file("round.sql", big);
+			const pieces = order.map((i) => all[i]!);
+			const together = await scenario();
+			await together.round(target, pieces);
+			assert.equal(await together.evaluate(target, short), undefined, "one round " + order);
+			const inTurn = await scenario();
+			for (const p of pieces) await inTurn.read(target, p.text, p.offset);
+			assert.equal(await inTurn.evaluate(target, short), undefined, "in turn " + order);
+		}
+	});
+
+	it("blocks when a piece in the middle, or the beginning, was never read", async () => {
+		for (const missing of [0, 1]) {
+			const target = file("gap.sql", big);
+			const s = await scenario();
+			await s.round(target, all.filter((_, i) => i !== missing));
+			const result = (await s.evaluate(target, short)) as { block?: boolean };
+			assert.equal(result?.block, true, "without piece " + missing);
+		}
+	});
+
+	it("names the lines that pages at guessed offsets left out", async () => {
+		const target = file("guessed.sql", big);
+		const s = await scenario();
+		await s.round(target, [piece(1, 1803), piece(2001, 2765), piece(2800, bigLines.length)]);
+		const result = (await s.evaluate(target, short)) as { reason?: string };
+		assert.match(String(result?.reason), /Lines not read yet: 1804-2000, 2766-2799\./);
+		await s.round(target, [piece(1804, 2000), piece(2766, 2799)]);
+		assert.equal(await s.evaluate(target, short), undefined);
+	});
+
+	it("blocks when the file is longer by now and only its first lines were read again", async () => {
+		const target = file("longer.sql", big);
+		const s = await scenario();
+		await s.round(target, all);
+		await s.read(target, truncatedView(MARK_BYTES.replace("1323", "9000")));
+		const result = (await s.evaluate(target, short)) as { block?: boolean };
+		assert.equal(result?.block, true);
+	});
+
+	it("keeps the first page when an edit between two pages changed the length", async () => {
+		const target = file("edited.sql", big);
+		const s = await scenario();
+		await s.read(target, piece(1, 2000).text);
+		await s.read(target, bigLines.slice(2000).join(NL) + "one" + NL + "two" + NL + "three" + NL, 2001);
+		assert.equal(await s.evaluate(target, short), undefined);
+	});
+
+	it("blocks when only the last line, a long one without a line break, was not shown", async () => {
+		const lines = Array.from({ length: 300 }, (_, i) => `line ${i + 1}`).join(NL);
+		const notice = "[Showing lines 1-300 of 301 (50.0KB limit). Use offset=301 to continue.]";
+		const shown = `${lines}${NL}${NL}${notice}`;
+		const target = file("long-last.txt", `${lines}${NL}${"x".repeat(100_000)}`);
+		const s = await scenario();
+		await s.read(target, shown);
+		const result = (await s.evaluate(target, short)) as { block?: boolean; reason?: string };
+		assert.equal(result?.block, true);
+		assert.match(String(result?.reason), /Lines not read yet: 301\./);
+		// Also when the file was seen whole before that line was added.
+		const grown = file("grown-last.txt", `${lines}${NL}${"x".repeat(100_000)}`);
+		await s.read(grown, lines.split(NL).slice(200).join(NL), 201);
+		await s.read(grown, lines);
+		await s.read(grown, shown);
+		assert.equal(((await s.evaluate(grown, short)) as { block?: boolean })?.block, true);
+		// An empty last line is no line to read.
+		const empty = file("empty-last.txt", `${"y".repeat(400)}${NL}`.repeat(300));
+		await s.read(empty, shown);
+		assert.equal(await s.evaluate(empty, short), undefined);
+	});
+
+	it("knows an entry of an older guard", async () => {
+		const target = file("older.sql", big);
+		const old = (data: object) => ({ type: "custom", customType: TRUNCATED_READ_EVENT, data: { path: target, ...data } });
+		const s = await scenario();
+		s.host.entries.push(old({ truncated: true, shownEnd: 2000, totalLines: 3001 }) as never);
+		assert.equal(((await s.evaluate(target, short)) as { block?: boolean })?.block, true);
+		s.host.entries.push(old({ truncated: false }) as never);
+		assert.equal(await s.evaluate(target, short), undefined);
 	});
 
 	it("still blocks after a read that failed", async () => {
@@ -373,6 +481,14 @@ describe("truncation-guard: a write may not shrink a file this session only saw 
 		// A later full read of an already-cured path writes nothing.
 		await s.read(target, big);
 		assert.equal(s.state().length, 2);
+	});
+
+	it("records nothing for lines it has seen already", async () => {
+		const target = file("again.sql", big);
+		const s = await scenario();
+		for (const p of all) await s.read(target, p.text, p.offset);
+		await s.read(target, piece(1300, 1350).text, 1300);
+		assert.equal(s.state().length, 3);
 	});
 
 	it("records nothing for a file it only ever read whole", async () => {
