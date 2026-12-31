@@ -21,8 +21,8 @@ importers:
         specifier: 0.1.5-20261020.7
         version: 0.1.5-20261020.7
       '@cad0p/pi-fallback-provider':
-        specifier: 0.3.0-20261231.0
-        version: 0.3.0-20261231.0
+        specifier: 0.3.0-20261231.1
+        version: 0.3.0-20261231.1
       '@cad0p/pi-heartbeat':
         specifier: 0.1.0-20261231.0
         version: 0.1.0-20261231.0
@@ -109,8 +109,8 @@ packages:
       '@earendil-works/pi-ai': '*'
       '@earendil-works/pi-coding-agent': '*'
 
-  '@cad0p/pi-fallback-provider@0.3.0-20261231.0':
-    resolution: {integrity: sha512-4Tn4Ot0aySL+jZ8LMWT7tgK1uv5R7YKbq+jyI7aiCE9qOJTXXrTBF+Wi+RSYqjXOAtU6guRx+har4fHi8ueNyw==}
+  '@cad0p/pi-fallback-provider@0.3.0-20261231.1':
+    resolution: {integrity: sha512-GEj45cumSUkXsXOEZUz3COrO6tDusHGLue99IT1xjfS9Uy1QMdFjzIYZ52XP7+1Ul8qofZooBdZfRhfOVDueCQ==}
     engines: {node: '>=22.19.0'}
 
   '@cad0p/pi-heartbeat@0.1.0-20261231.0':
@@ -358,7 +358,7 @@ snapshots:
 
   '@cad0p/pi-deepinfra-provider@0.1.5-20261020.7': {}
 
-  '@cad0p/pi-fallback-provider@0.3.0-20261231.0': {}
+  '@cad0p/pi-fallback-provider@0.3.0-20261231.1': {}
 
   '@cad0p/pi-heartbeat@0.1.0-20261231.0':
     dependencies:
