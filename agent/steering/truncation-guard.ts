@@ -63,7 +63,7 @@
  */
 
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { definePredicate, unwrapBooleanLeafArg } from "@cad0p/pi-steering";
 import type {
 	BooleanLeafArgs,
@@ -204,15 +204,15 @@ export function readResultText(output: unknown): string {
 }
 
 /**
- * The path a tool call names, resolved the way the write will land: absolute
- * paths kept, `~` expanded to the home dir, everything else joined onto the
- * session cwd. Both the observer and the predicate go through this, so a read
- * of `a.txt` and a write of `/abs/wt/a.txt` meet at the same key.
+ * The path a tool call names, resolved the way the write will land: `~`
+ * expanded to the home dir, a relative path joined onto the session cwd, and
+ * every `..` taken out. Both the observer and the predicate go through this,
+ * so a read of `a.txt` and a write of `/abs/wt/a.txt` meet at the same key.
  */
 export function resolveToolPath(raw: string, cwd: string): string {
 	if (raw === "~") return homedir();
 	if (raw.startsWith("~/")) return join(homedir(), raw.slice(2));
-	return isAbsolute(raw) ? raw : resolve(cwd, raw);
+	return resolve(cwd, raw);
 }
 
 /** The entry array's last state for `target`, or undefined when never read. */
@@ -258,6 +258,8 @@ export const truncatedReadObserver = {
 	// internal/drop-unused-observers.ts).
 	watch: { toolName: "read" },
 	onResult: (event, ctx) => {
+		// A read that failed showed nothing of the file: what was seen before still counts.
+		if ((event as { isError?: boolean }).isError === true) return;
 		const input = event.input as { path?: unknown } | null | undefined;
 		const rawPath = typeof input?.path === "string" ? input.path : "";
 		if (rawPath === "") return;

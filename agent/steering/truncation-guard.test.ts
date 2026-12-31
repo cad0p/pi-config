@@ -270,6 +270,12 @@ describe("truncation-guard: a write may not shrink a file this session only saw 
 			harness,
 			read: (path: string, text: string) =>
 				harness.dispatch(readResult(path, text) as never, ctx(), 0),
+			failedRead: (path: string) =>
+				harness.dispatch(
+					{ ...readResult(path, "Offset 9999 is beyond end of file"), isError: true } as never,
+					ctx(),
+					0,
+				),
 			evaluate: (path: string, content: string) =>
 				harness.evaluate(writeEvent(path, content) as never, ctx(), 0),
 			state: () =>
@@ -304,6 +310,15 @@ describe("truncation-guard: a write may not shrink a file this session only saw 
 		await s.read(target, big);
 		const kept = big.split(NL).slice(0, 60).join(NL) + NL;
 		assert.equal(await s.evaluate(target, kept), undefined);
+	});
+
+	it("still blocks after a read that failed", async () => {
+		const target = file("failed.sql", big);
+		const s = await scenario();
+		await s.read(target, truncatedView(MARK_BYTES));
+		await s.failedRead(target);
+		const result = (await s.evaluate(target, "select 1;" + NL)) as { block?: boolean };
+		assert.equal(result?.block, true);
 	});
 
 	it("allows a write that grows the file", async () => {
@@ -385,5 +400,6 @@ describe("truncation-guard: a write may not shrink a file this session only saw 
 		assert.equal(resolveToolPath("~/x.sql", "/tmp/wt"), join(process.env.HOME ?? "", "x.sql"));
 		assert.equal(resolveToolPath("a.sql", "/tmp/wt"), "/tmp/wt/a.sql");
 		assert.equal(resolveToolPath("/abs/a.sql", "/tmp/wt"), "/abs/a.sql");
+		assert.equal(resolveToolPath("/abs/b/../a.sql", "/tmp/wt"), "/abs/a.sql");
 	});
 });
