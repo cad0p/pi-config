@@ -42,8 +42,8 @@ importers:
         specifier: 0.1.0-20261230.0
         version: 0.1.0-20261230.0(@cad0p/pi-steering@0.3.0-20261231.2)
       '@cad0p/pi-subagents-tintinweb':
-        specifier: 0.23.0-20261231.25
-        version: 0.23.0-20261231.25
+        specifier: 0.23.0-20261231.27
+        version: 0.23.0-20261231.27
       '@cad0p/pi-timestamps':
         specifier: 0.2.0-20261229.0
         version: 0.2.0-20261229.0
@@ -162,8 +162,8 @@ packages:
     peerDependencies:
       '@earendil-works/pi-coding-agent': '>=0.79.1'
 
-  '@cad0p/pi-subagents-tintinweb@0.23.0-20261231.25':
-    resolution: {integrity: sha512-hWurm3O0LEGmRzPNpRa4+WtdLqQhFnMeqeU9eXNBG805jrwxTLQVEaDH/U2dVJS87sTRz/zTOWlMtL4Dd8bsbA==}
+  '@cad0p/pi-subagents-tintinweb@0.23.0-20261231.27':
+    resolution: {integrity: sha512-K9lreOK7YuXpgRpFV0WWko1HePBFsck1cX4YaUU8iAMWAl+WKG0dUdsGWtleGg2MyP3AHpBF1QHbMnBqDtpC4g==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
       '@earendil-works/pi-ai': '>=1.8.0'
@@ -399,7 +399,7 @@ snapshots:
       jiti: 2.7.0
       unbash: 3.0.0
 
-  '@cad0p/pi-subagents-tintinweb@0.23.0-20261231.25':
+  '@cad0p/pi-subagents-tintinweb@0.23.0-20261231.27':
     dependencies:
       '@cad0p/pi-background-work': 0.0.2-20261229.1
       croner: 10.0.1
