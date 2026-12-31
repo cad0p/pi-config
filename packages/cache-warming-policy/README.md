@@ -1,7 +1,6 @@
 # Cache warming
 
-The pi CLI's cache warming, in Pi Roam and in bb: the same rule there, and — in Pi Roam only, for now — the same line
-saying what the refreshes cost.
+The pi CLI's cache warming, in Pi Roam: the same rule there, and the same line saying what the refreshes cost.
 
 ## The rule
 
@@ -11,15 +10,15 @@ least a floor, with `p = 0.4` while idle (pi's own answer uses 0.15) and pi's `p
 
 Neither app has an event for this decision. pc-tenant's patch `one-rule-for-warming` makes Pi Roam ask the function under
 `Symbol.for("pi.cache-warming-decision")` with the prices pi worked out, and use pi's own answer when nothing answers.
-`worker.ts` puts it there for Pi Roam, `durable/index.ts` for bb, which asks under the same key. pi's own 30-minute idle
+`worker.ts` puts it there for Pi Roam, `durable/index.ts` for bb, the app a piercloud had before it, which asks under the same key. pi's own 30-minute idle
 limit and one-hour limit are not changed by it.
 
 ## The line
 
 The CLI draws one dim line for the refreshes that kept a chat warm, `Cache warmed: $0.001234`, the total of the run, and
 extends it in place as more refreshes come (pi's `formatCacheWarmingUsage`). Here it is the same: one quiet line in
-the chat it warmed, there from the first refresh. `warmed.ts` holds the sentence and `web.tsx` draws it. bb still gets the
-rule only (`durable/index.ts`), and no line: pc-agentd's own half would have to say it.
+the chat it warmed, there from the first refresh. `warmed.ts` holds the sentence and `web.tsx` draws it. The half for bb
+(`durable/index.ts`) has the rule only, and no line.
 
 Pi Roam's warming stores no entry — a refresh commits nothing but the conversation's usage — so what a refresh cost is
 the growth of that usage beside the commit. `pc-cache-miss` reads the same commit to know when a chat was last kept warm.

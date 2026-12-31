@@ -5,7 +5,7 @@ In a shared space, every member's message reaches the model inside a frame namin
 | piece | file | role |
 | --- | --- | --- |
 | shared primitives | `shared/frame.js` | validate and sort members, escape frame-looking body tags, frame a message, frame a request against authenticated entry senders, idempotence |
-| durable extension | `durable/index.js` | one `space` prompt section and one `pi.generation` `beforeRequest` hook, loaded by pc-agentd (bb) and Pi Roam through `HarnessPlugins` |
+| durable extension | `durable/index.js` | one `space` prompt section and one `pi.generation` `beforeRequest` hook, loaded by Pi Roam through `HarnessPlugins`, and by pc-agentd for bb, the app a piercloud had before it |
 | Pi Roam adapter | `plugin.json`, `plugin.ts`, `worker.ts`, `shared/pi.js` | the Pi Roam plugin `pc.memberframe`: contributes the durable extension to `HarnessPlugins`, with members from the conversation's distinct authenticated people and each entry's sender from its `inputAuthor` |
 
 ## Trust
