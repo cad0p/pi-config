@@ -109,6 +109,9 @@ for d in 'app-ghostty-surface-transient-' 'app-Hyprland-ghostty-' 'app-Hyprland-
   mkdir -p "$dst/$d.scope.d"
   ln -sfn "$src/terminal-scope.conf" "$dst/$d.scope.d/20-harness-terminal.conf"
 done
+# The feed's own browser: out of the envelope of agent work (the file says why).
+mkdir -p "$dst/pc-agent-browser-9332.service.d"
+ln -sfn "$src/feed-browser.conf" "$dst/pc-agent-browser-9332.service.d/60-feed-browser.conf"
 
 # 4. ONE reload, after both halves.
 if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -S "${XDG_RUNTIME_DIR}/systemd/private" ]; then
