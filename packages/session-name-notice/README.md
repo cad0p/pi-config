@@ -1,6 +1,6 @@
 # pi-session-name-notice
 
-Tell the model the name of the session it is answering in. On a laptop that is the pi session's name; in a piercloud it is the bb thread's.
+Tell the model the name of the session it is answering in. On a laptop that is the pi session's name; in a piercloud it is the chat's.
 
 Other sessions address this one by its name (pi-subagents' cross-session `SendMessage`, `ListAgents`), but the model never learns the name it is reachable by. This says it once, when it arrives, changes or goes away.
 
