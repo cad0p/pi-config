@@ -288,8 +288,18 @@ export function unseenLines(seen: SeenLines): Array<[number, number]> {
 		if (from > reached + 1 && reached < total) gaps.push([reached + 1, Math.min(from - 1, total)]);
 		reached = Math.max(reached, to);
 	}
-	if (reached < total && !sameTotal(reached, total)) gaps.push([reached + 1, total]);
+	if (reached < total) gaps.push([reached + 1, total]);
 	return gaps;
+}
+
+/**
+ * The same, held against the file on disk. A file that ends with a line break
+ * has an empty last line, which a count may have and the read that showed the
+ * end not: that one is no gap. Any other last line is.
+ */
+function unseenOnDisk(seen: SeenLines, onDisk: string): Array<[number, number]> {
+	const emptyLast = onDisk.endsWith("\n") ? onDisk.split("\n").length : undefined;
+	return unseenLines(seen).filter(([first, last]) => first !== last || first !== emptyLast);
 }
 
 /** How many lines a read that reached the end showed, without what Pi Roam's harness adds after them. */
@@ -336,7 +346,7 @@ export const truncatedReadObserver = {
 		if (notice === null && from === 1 && known === undefined) return;
 		const nothingNew =
 			known !== undefined &&
-			(total === undefined || (known.total !== undefined && sameTotal(total, known.total))) &&
+			(total === undefined || total === known.total) &&
 			known.shown.some((one) => one.from <= from && one.to >= to);
 		if (nothingNew) return;
 		ctx.appendEntry(TRUNCATED_READ_EVENT, {
@@ -380,7 +390,7 @@ export const onlySawTruncatedRead = definePredicate<BooleanLeafArgs>(
 		// The safe read (S4): never a sync read on pi's main thread, never a
 		// FIFO/device, capped, and null for anything it declines to open.
 		const onDisk = await ctx.readFile(target, { maxBytes: COMPARE_MAX_BYTES });
-		if (onDisk === null) return false;
+		if (onDisk === null || unseenOnDisk(seen, onDisk).length === 0) return false;
 		const content =
 			typeof ctx.input.content === "string" ? ctx.input.content : "";
 		const diskBytes = Buffer.byteLength(onDisk, "utf8");
@@ -416,7 +426,7 @@ export function shrinkReason(ctx: PredicateContext): string {
 	if (gaps.length === 0) return TRUNCATION_SHRINK_REASON;
 	const named = gaps
 		.slice(0, 5)
-		.map(([first, last]) => (last === Number.POSITIVE_INFINITY ? `${first} to the end` : `${first}-${last}`));
+		.map(([first, last]) => (last === first ? `${first}` : last === Number.POSITIVE_INFINITY ? `${first} to the end` : `${first}-${last}`));
 	if (gaps.length > named.length) named.push(`and ${gaps.length - named.length} more parts`);
 	return `${TRUNCATION_SHRINK_REASON} Lines not read yet: ${named.join(", ")}.`;
 }

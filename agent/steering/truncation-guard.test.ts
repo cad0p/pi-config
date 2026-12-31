@@ -388,6 +388,28 @@ describe("truncation-guard: a write may not shrink a file this session only saw 
 		assert.equal(await s.evaluate(target, short), undefined);
 	});
 
+	it("blocks when only the last line, a long one without a line break, was not shown", async () => {
+		const lines = Array.from({ length: 300 }, (_, i) => `line ${i + 1}`).join(NL);
+		const notice = "[Showing lines 1-300 of 301 (50.0KB limit). Use offset=301 to continue.]";
+		const shown = `${lines}${NL}${NL}${notice}`;
+		const target = file("long-last.txt", `${lines}${NL}${"x".repeat(100_000)}`);
+		const s = await scenario();
+		await s.read(target, shown);
+		const result = (await s.evaluate(target, short)) as { block?: boolean; reason?: string };
+		assert.equal(result?.block, true);
+		assert.match(String(result?.reason), /Lines not read yet: 301\./);
+		// Also when the file was seen whole before that line was added.
+		const grown = file("grown-last.txt", `${lines}${NL}${"x".repeat(100_000)}`);
+		await s.read(grown, lines.split(NL).slice(200).join(NL), 201);
+		await s.read(grown, lines);
+		await s.read(grown, shown);
+		assert.equal(((await s.evaluate(grown, short)) as { block?: boolean })?.block, true);
+		// An empty last line is no line to read.
+		const empty = file("empty-last.txt", `${"y".repeat(400)}${NL}`.repeat(300));
+		await s.read(empty, shown);
+		assert.equal(await s.evaluate(empty, short), undefined);
+	});
+
 	it("knows an entry of an older guard", async () => {
 		const target = file("older.sql", big);
 		const old = (data: object) => ({ type: "custom", customType: TRUNCATED_READ_EVENT, data: { path: target, ...data } });
