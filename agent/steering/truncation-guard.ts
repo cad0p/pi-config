@@ -347,7 +347,8 @@ export const TRUNCATION_SHRINK_REASON =
 	"1) change the file with the edit tool (targeted oldText/newText) — it never rewrites the parts you did not read; or " +
 	"2) read the file to the end first (repeat with offset=<the marker's continue value> until a read returns no marker) and then write the full content — " +
 	"a whole read clears this check; or " +
-	"3) if the shrink is the intent, read the file to the end (same as 2) and then write it.";
+	"3) if the shrink is the intent, read the file to the end (same as 2) and then write it. " +
+	"A file with one line over 50 KB never reads without a marker, so for that file only 1 works.";
 
 /**
  * The guard. The two marker rules test the content field:
