@@ -84,6 +84,16 @@ import type {
  *   bash, by lines   [Showing lines 1-2000 of 2600. Full output: /tmp/pi-...]
  *   bash, huge tail  [Showing last 100.0KB of line 42 (line is 200.0KB). Full output: /tmp/pi-...]
  *
+ * Pi Roam says the same in its harness's words, as a line of its own inside a
+ * <harness> block and without the closing bracket (pi-durable 1.10.0,
+ * harness/tool.js, tools/read.js):
+ *
+ *   read, by lines   [info] Showing lines 1-2000 of 2600. Use offset=2001 to continue.
+ *   read, by bytes   [info] Showing lines 1-1031 of 1323 (50.0KB limit). Use offset=1032 to continue.
+ *   read, user limit [info] 322 more lines in file. Use offset=1032 to continue.
+ *   read, huge line  [warn] Line 4 is 120.0KB, exceeds the 50.0KB limit; showing its first 50.0KB. Use bash: ...
+ *   bash and others  [warn] Output truncated to its end: 600 lines, 9000 bytes dropped
+ *
  * Anchored to a whole line at column 0: the marker pi appends after a blank
  * line always sits there, while a note or test that quotes it — indented, in a
  * list item, inside backticks — is not a bare marker line and stays writable.
@@ -93,12 +103,13 @@ const NOTICE_BODY = [
 	"Showing lines \\d+-\\d+ of \\d+\\b",
 	"Showing last [\\d.]+[KMGT]?B of line \\d+\\b",
 	"\\d+ more lines in file\\b",
-	"Line \\d+ is [\\d.]+[KMGT]?B, exceeds [\\d.]+[KMGT]?B limit\\b",
+	"Line \\d+ is [\\d.]+[KMGT]?B, exceeds (?:the )?[\\d.]+[KMGT]?B limit\\b",
+	"Output truncated(?: to its (?:beginning|end))?: \\d+ lines, \\d+ bytes dropped\\b",
 ].join("|");
 
-/** A content line that IS pi's truncation marker. */
+/** A content line that IS pi's truncation marker, the CLI's or Pi Roam's. */
 export const TRUNCATION_NOTICE = new RegExp(
-	"^\\[(?:" + NOTICE_BODY + ")[^\\]]*\\]$",
+	"^\\[(?:(?:" + NOTICE_BODY + ")[^\\]]*\\]|(?:info|warn)\\] (?:" + NOTICE_BODY + ").*)$",
 	"m",
 );
 
