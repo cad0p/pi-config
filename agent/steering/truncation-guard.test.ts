@@ -56,6 +56,15 @@ const MARK_BASH_TAIL =
 	"Showing last 100.0KB of line 42 (line is 200.0KB). Full output: /tmp/pi-abc123.txt" +
 	CLOSE;
 
+/** The same in Pi Roam: a severity in the brackets, the text after them. */
+const ROAM_MARKS = [
+	"info] Showing lines 1-1031 of 1323 (50.0KB limit). Use offset=1032 to continue.",
+	"info] Showing lines 1-2000 of 2600. Use offset=2001 to continue.",
+	"info] 322 more lines in file. Use offset=1032 to continue.",
+	"warn] Line 4 is 120.0KB, exceeds the 50.0KB limit; showing its first 50.0KB. Use bash: sed -n '4p' x | tail -c +51201",
+	"warn] Output truncated to its end: 600 lines, 9000 bytes dropped",
+].map((text) => OPEN + text);
+
 /** The shape a truncated read leaves behind: the view, a blank line, the marker. */
 function truncatedView(mark: string, tail?: ReadonlyArray<string>): string {
 	return ["first: one", "second: two", "third: three", "", ...(tail ?? []), mark, ""].join(NL);
@@ -72,6 +81,7 @@ describe("truncation-guard", () => {
 			MARK_LONG_LINE,
 			MARK_BASH,
 			MARK_BASH_TAIL,
+			...ROAM_MARKS,
 		]) {
 			assert.notEqual(findTruncationNotice(mark), null, mark);
 		}
@@ -79,6 +89,10 @@ describe("truncation-guard", () => {
 		const found = findTruncationNotice(MARK_BYTES);
 		assert.equal(found?.shownEnd, 1031);
 		assert.equal(found?.totalLines, 1323);
+		assert.deepEqual(
+			{ ...findTruncationNotice(ROAM_MARKS[0] ?? ""), text: "" },
+			{ ...found, text: "" },
+		);
 	});
 
 	it("does not mistake ordinary bracketed text for a marker", () => {
@@ -88,6 +102,8 @@ describe("truncation-guard", () => {
 			OPEN + "0/1" + CLOSE + " task",
 			"see " + OPEN + "Showing lines 1-2 of 3" + CLOSE + " inline",
 			" " + MARK_BYTES,
+			" " + ROAM_MARKS[0],
+			OPEN + "info" + CLOSE + " 12 lines written",
 			"- \`" + MARK_BYTES + "\`",
 		]) {
 			assert.equal(findTruncationNotice(text), null, text);
