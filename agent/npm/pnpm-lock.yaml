@@ -27,8 +27,8 @@ importers:
         specifier: 0.1.0-20261231.0
         version: 0.1.0-20261231.0
       '@cad0p/pi-napkin':
-        specifier: 0.8.1-20261231.2
-        version: 0.8.1-20261231.2
+        specifier: 0.8.1-20261231.3
+        version: 0.8.1-20261231.3
       '@cad0p/pi-pioneer-provider':
         specifier: 0.2.4-20261102.0
         version: 0.2.4-20261102.0
@@ -42,8 +42,8 @@ importers:
         specifier: 0.1.0-20261230.0
         version: 0.1.0-20261230.0(@cad0p/pi-steering@0.3.0-20261231.1)
       '@cad0p/pi-subagents-tintinweb':
-        specifier: 0.23.0-20261231.22
-        version: 0.23.0-20261231.22
+        specifier: 0.23.0-20261231.23
+        version: 0.23.0-20261231.23
       '@cad0p/pi-timestamps':
         specifier: 0.2.0-20261229.0
         version: 0.2.0-20261229.0
@@ -126,8 +126,8 @@ packages:
       '@earendil-works/pi-tui': '>=0.74.0'
       '@sinclair/typebox': ^0.34.49
 
-  '@cad0p/pi-napkin@0.8.1-20261231.2':
-    resolution: {integrity: sha512-ZspDNhcbgiktFMEIt7esQjtt6a79AAc+gN8+cwAm2l51PUK1ZP4+f3jj+TSpowVjeLIG7yIy16HpY131oaEgdw==}
+  '@cad0p/pi-napkin@0.8.1-20261231.3':
+    resolution: {integrity: sha512-iJxt304qZeyFkbwtqeghHIfSH5IuntUMtUKFg3w2Sl98RzE9aJQYJO0qJyNMZDCryP6fsrCyZ77MF08iuMIeMw==}
     peerDependencies:
       '@earendil-works/pi-coding-agent': '>=0.86.0'
       '@earendil-works/pi-tui': '>=0.74.0'
@@ -162,8 +162,8 @@ packages:
     peerDependencies:
       '@earendil-works/pi-coding-agent': '>=0.79.1'
 
-  '@cad0p/pi-subagents-tintinweb@0.23.0-20261231.22':
-    resolution: {integrity: sha512-MFXmRkgWa6kxWHDc6gl7mQ4yEmHIo4f9pH3jJaeapavbjUiQ3riMfkdEqW3UoXPk5iJO807XcgoEw7oK1hu97Q==}
+  '@cad0p/pi-subagents-tintinweb@0.23.0-20261231.23':
+    resolution: {integrity: sha512-cQUr6nj1tswqcgHnsJQ1xBm2wCnIYH40Rlb/e1R9BTR/Oaj9X05O5bKem0kzylavnolEnzB2bYPf6ilm6nNFHw==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
       '@earendil-works/pi-ai': '>=1.8.0'
@@ -368,7 +368,7 @@ snapshots:
     dependencies:
       '@cad0p/napkin': 0.14.0
 
-  '@cad0p/pi-napkin@0.8.1-20261231.2':
+  '@cad0p/pi-napkin@0.8.1-20261231.3':
     dependencies:
       '@cad0p/napkin': 0.14.0-20261229.1
       '@cad0p/pi-background-work': 0.0.2-20261224.0
@@ -399,7 +399,7 @@ snapshots:
       jiti: 2.7.0
       unbash: 3.0.0
 
-  '@cad0p/pi-subagents-tintinweb@0.23.0-20261231.22':
+  '@cad0p/pi-subagents-tintinweb@0.23.0-20261231.23':
     dependencies:
       '@cad0p/pi-background-work': 0.0.2-20261229.1
       croner: 10.0.1
