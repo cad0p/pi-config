@@ -63,7 +63,7 @@ test("Opus 5.5 decides exactly as the flat cent did, in both phases", () => {
 });
 
 test("a cheap model warms where the flat cent refused, because the cent is worth far more tokens there", () => {
-  // haiku-5-5 at 50k: the cent needs a 278k idle prompt on this model, the token floor needs 6,944.
+  // haiku-5-5 at 50k: the cent fires only past 100,001 on this model (its tier), the token floor from 6,959.
   const p = prices(HAIKU_5_5, 50_000, "idle");
   assert.equal(minimumExpectedSavings({ cost: HAIKU_5_5 }), 2_000 * 0.125 / 1e6);
   assert.equal(flat(p, "idle"), "stop");

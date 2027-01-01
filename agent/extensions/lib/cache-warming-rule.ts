@@ -13,14 +13,15 @@
  * during a run. pi's 30-min idle and 1-h caps still apply.
  *
  * THE FLOOR IS A NUMBER OF TOKENS AT THE MODEL'S OWN PRICE (2,000), not a sum of money. It was a flat one cent, and a
- * flat sum is absolute against a per-token price, so it picks a price tier: that cent is a 5.8k-token idle prompt on
- * Opus 5.5, a 27.8k one on haiku-4-5, and on haiku-5-5 it fires only above 100k, where its own price tier starts. That
+ * flat sum is absolute against a per-token price, so it picks a price tier: that cent is a 5,826-token idle prompt on
+ * Opus 5.5, a 27,792 one on haiku-4-5, and on haiku-5-5 it fires only past 100,001, where that model's own price tier
+ * lifts the prices. That
  * is pi-tree-navigator's idle-rewind floor (#253), with the same number: 2,000 tokens at Opus 5.5's $5/M cache write IS
  * the cent this rule defaulted to, so Opus warms at exactly the same prompt size in both phases, while a cheap model
  * warms where an Opus-sized chat would instead of 5-15x further in.
  *
- * Warms only happen where pi-ai knows an entry's lifetime (model.promptCache, 40 of its 1,972 priced models: anthropic,
- * github-copilot, radius). Mistral and DeepSeek have none, so pi keeps nothing warm there and this rule is not asked.
+ * Warms only happen where pi-ai knows an entry's lifetime (model.promptCache): 40 models, all anthropic, github-copilot
+ * and radius. Mistral and DeepSeek have none, so pi keeps nothing warm there and this rule is never asked for them.
  *
  * Tunables (env): PI_CACHE_WARM_P (default 0.4), PI_CACHE_WARM_MIN (dollars; when a person sets it, it wins over the
  * token floor — that is the tuning knob for "off by default on my machine", and it is the only absolute-dollar floor

@@ -7,15 +7,17 @@ The pi CLI's cache warming, in Pi Roam: the same rule there, and the same line s
 `rule.ts` is the pi CLI's own `agent/extensions/lib/cache-warming-rule.ts`: warm when `p × missCost − warmCost` is at
 least a floor, with `p = 0.4` while idle (pi's own answer uses 0.15) and pi's `p = 1` during a run. The floor is **2,000
 tokens at the model's own cache write**, not a sum of money: a flat cent is absolute against a per-token price and so
-picks a price tier — it is a 5.8k-token idle prompt on Opus 5.5, a 27.8k one on haiku-4-5, and on haiku-5-5 it fires
-only above 100k, where that model's own price tier starts. 2,000 tokens is exactly that cent on Opus 5.5, so Opus warms
-where it always did. `PI_CACHE_WARM_P` tunes the idle chance and `PI_CACHE_WARM_MIN` puts a person's own floor in
+picks a price tier — it is a 5,826-token idle prompt on Opus 5.5, a 27,792 one on haiku-4-5, and on haiku-5-5 it fires
+only past 100,001, where that model's own price tier lifts the prices. 2,000 tokens is exactly that cent on Opus 5.5, so
+Opus warms where it always did. `PI_CACHE_WARM_P` tunes the idle chance and `PI_CACHE_WARM_MIN` puts a person's own floor in
 dollars back in front of it, as in the CLI.
 
 Neither app has an event for this decision. pc-tenant's patch `one-rule-for-warming` makes Pi Roam ask the function under
-`Symbol.for("pi.cache-warming-decision")` with the prices pi worked out **and the model the request was made with** (the
-floor's price), and use pi's own answer when nothing answers. A rule that takes only the prices still works — it is what
-everyone's own rule looks like — and gets the flat cent, which is what this package did before.
+`Symbol.for("pi.cache-warming-decision")` with the prices pi worked out, and use pi's own answer when nothing answers. The
+floor's price travels with them: the patch hands over the model the request was made with as a second argument (the
+same day's change to `0090-warm-while-it-answers`). Until a piercloud runs a build with both, the rule there is asked
+for the prices alone and keeps the flat cent — what this package did before, not a wrong price. A rule that takes only
+the prices keeps working too: that is what a person's own rule looks like.
 `worker.ts` puts it there for Pi Roam, `durable/index.ts` for bb, the app a piercloud had before it, which asks under
 the same key. pi's own 30-minute idle limit and one-hour limit are not changed by it.
 
