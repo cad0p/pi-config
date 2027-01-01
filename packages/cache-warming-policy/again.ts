@@ -14,9 +14,9 @@
 // cache that went cold meanwhile is left alone, and one refresh that reads nothing from the cache is the last: either
 // would pay the very price this is here to save.
 //
-// WHO OPENS THE CHAT. Pi Roam starts a chat again when a task of it is stored, also one that sleeps. So a chat whose cache is
-// worth keeping warm while nobody writes has one that sleeps until the end of its warming (Hold): stored beside the
-// request and not when the worker closes, so a power cut is covered too. Another one (Lend) hands over the session's
+// WHO OPENS THE CHAT. Pi Roam starts a chat shortly before a stored task of it stops sleeping (patch 0156). So a chat whose
+// cache is worth keeping warm while nobody writes has one that sleeps until its next refresh is due, and on to the one after
+// it (Hold): stored beside the request and not when the worker closes, so a power cut is covered too. Another one (Lend) hands over the session's
 // models after the restart: nothing else outside a request has them.
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -37,6 +37,10 @@ const RUNNING_LIMIT_MS = 60 * 60_000;
 const SETTLED_MS = 20_000;
 /** So long before the last moment of a refresh this one is sent. */
 const LAST_MS = 2_000;
+/** So long after a cache's end the answer to its refresh may still come. */
+const ANSWER_MS = 60_000;
+/** While a refresh is due it sleeps so long at a time: less than Pi Roam's 30 s, so a chat that is cut then comes back at once. */
+const DUE_MS = 20_000;
 /** The provider APIs whose request body is a flat object, with the fields that cap its answer. Others are not kept. */
 const FLAT = new Set(["anthropic-messages", "openai-responses", "openai-codex-responses", "azure-openai-responses", "openai-completions"]);
 const CAPS = ["max_tokens", "max_output_tokens", "max_completion_tokens"];
@@ -203,8 +207,8 @@ export function warmAgain(host: Parameters<typeof contribute>[0], facet: FacetSe
 			}
 		};
 		/**
-		 * Sleeps until the warming's end and takes the stored request away then: while it is stored, Pi Roam starts this chat
-		 * again after a restart. It has nothing that says it wakes the agent, so it holds back no idle rewind.
+		 * Sleeps until the next refresh is due, again and again to the warming's end, and takes the stored request away then: so
+		 * Pi Roam starts this chat in time for its refresh after a restart. It has nothing that says it wakes the agent, so it holds back no idle rewind.
 		 */
 		const Hold = defineTask<null, { phase: "hold" }, null>({
 			name: cacheWarmingPlugin.id("hold"),
@@ -214,7 +218,11 @@ export function warmAgain(host: Parameters<typeof contribute>[0], facet: FacetSe
 				hold: async (_task, own, context) => {
 					// A later request moved the end: the same task sleeps on, so a conversation never has two.
 					const kept = head(Number(own.conversationId));
-					const until = kept === undefined ? 0 : kept.startedAt + ((await works(Number(own.conversationId) as unknown as ConversationId)) ? RUNNING_LIMIT_MS : IDLE_LIMIT_MS);
+					const end = kept === undefined ? 0 : kept.startedAt + ((await works(Number(own.conversationId) as unknown as ConversationId)) ? RUNNING_LIMIT_MS : IDLE_LIMIT_MS);
+					const now = Date.now();
+					// Once a refresh is due, its answer may take until after the cache's own end. A cache nobody refreshed by then is cold.
+					const next = kept === undefined || now > kept.at + kept.ttl + ANSWER_MS ? 0 : dueAt(kept) > now ? dueAt(kept) : now + DUE_MS;
+					const until = Math.min(end, next);
 					if (until <= Date.now()) clear(Number(own.conversationId));
 					await own.commit(
 						() => (until > Date.now() ? { status: "sleeping", until, checkpoint: { phase: "hold" } } : { status: "terminal", outcome: { status: "completed", result: null } }),
