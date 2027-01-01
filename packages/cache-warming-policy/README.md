@@ -13,11 +13,11 @@ Opus warms where it always did. `PI_CACHE_WARM_P` tunes the idle chance and `PI_
 dollars back in front of it, as in the CLI.
 
 Neither app has an event for this decision. pc-tenant's patch `one-rule-for-warming` makes Pi Roam ask the function under
-`Symbol.for("pi.cache-warming-decision")` with the prices pi worked out, and use pi's own answer when nothing answers. The
-floor's price travels with them: the patch hands over the model the request was made with as a second argument (the
-same day's change to `0090-warm-while-it-answers`). Until a piercloud runs a build with both, the rule there is asked
-for the prices alone and keeps the flat cent — what this package did before, not a wrong price. A rule that takes only
-the prices keeps working too: that is what a person's own rule looks like.
+`Symbol.for("pi.cache-warming-decision")` with the prices pi worked out, and use pi's own answer when nothing answers.
+**Those prices alone do not say what the floor is worth here**: the call has no model, so on a slice the rule keeps the
+flat cent of `FALLBACK_MIN`, which is what this package did before. Making Pi Roam price the floor too is one line at
+the call site (pass the model the request was made with as the second argument, `0090-warm-while-it-answers`), and it
+is not in yet. A rule that takes only the prices keeps working: that is what a person's own rule looks like.
 `worker.ts` puts it there for Pi Roam, `durable/index.ts` for bb, the app a piercloud had before it, which asks under
 the same key. pi's own 30-minute idle limit and one-hour limit are not changed by it.
 

@@ -35,9 +35,9 @@
 export const FLOOR_TOKENS = 2_000;
 
 /**
- * What the floor is when the caller names no model: the flat cent this rule used before it was priced per model. Pi
- * Roam's adapter hands the rule only pi's prices (see the package's README), so until it hands the model too, its
- * floor is this one — unchanged behaviour, not a wrong price.
+ * What the floor is when the caller names no model: the flat cent this rule used before it was priced per model. The
+ * pi CLI names the session's model; Pi Roam's adapter today passes pi's prices alone (see the package's README), so on a
+ * slice the floor is this one — unchanged behaviour, not a wrong price.
  */
 export const FALLBACK_MIN = 0.01;
 
