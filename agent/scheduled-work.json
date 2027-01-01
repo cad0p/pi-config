@@ -1,3 +1,22 @@
 {
-  "slice": "pc-work.slice"
+  "slice": "pc-work.slice",
+  "servers": {
+    "home": {
+      "url": "file:~/.config/pc-channel/feed.url",
+      "headers": {
+        "x-pc-feed-token": "file:~/.config/pc-channel/feed.token"
+      },
+      "owner": "Pier"
+    }
+  },
+  "triggers": [
+    {
+      "type": "event",
+      "server": "home",
+      "event": "home-updates.line",
+      "name": "Home updates",
+      "say": "Pier wrote in Home updates, run pc-hear",
+      "answer": "Answer: pc-say --ack {id} \"...\" (a picture or file in it: pc-hear --image {id})"
+    }
+  ]
 }
