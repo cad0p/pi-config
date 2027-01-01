@@ -51,8 +51,8 @@ importers:
         specifier: 0.2.0-20261229.0
         version: 0.2.0-20261229.0
       '@cad0p/pi-tree-navigator':
-        specifier: 0.4.0-20270101.1
-        version: 0.4.0-20270101.1
+        specifier: 0.4.0-20270101.2
+        version: 0.4.0-20270101.2
       '@cad0p/pi-usage':
         specifier: 0.13.0-20261231.1
         version: 0.13.0-20261231.1
@@ -191,8 +191,8 @@ packages:
       '@earendil-works/pi-coding-agent': '>=0.80.4'
       '@earendil-works/pi-tui': '>=0.80.4'
 
-  '@cad0p/pi-tree-navigator@0.4.0-20270101.1':
-    resolution: {integrity: sha512-r7ZlYF3XFCEcXWUPry3eiOM9dKoQbihFjkWx5qjqkL65OvfsAi8sOfZJW2VeGxWhp9d1Iww7ptJGSSFyBUlcZQ==}
+  '@cad0p/pi-tree-navigator@0.4.0-20270101.2':
+    resolution: {integrity: sha512-pra4VeK0/71XjaCQV7b4TsCF4DN88EdA14Je5pBAO61greCvdCmQAtYyPx+ef/4TkC2pg7jwslwqfNNoiYtT/g==}
     peerDependencies:
       '@earendil-works/pi-agent-core': '>=0.87.0'
       '@earendil-works/pi-ai': '>=0.87.0'
@@ -422,7 +422,7 @@ snapshots:
 
   '@cad0p/pi-timestamps@0.2.0-20261229.0': {}
 
-  '@cad0p/pi-tree-navigator@0.4.0-20270101.1':
+  '@cad0p/pi-tree-navigator@0.4.0-20270101.2':
     dependencies:
       '@cad0p/pi-background-work': 0.0.2-20261229.1
 
