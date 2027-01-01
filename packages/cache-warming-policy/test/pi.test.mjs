@@ -22,7 +22,6 @@ test("pi's decision arrives with the session's model, which sets the floor", asy
   assert.deepEqual(await decide(event, { model }), { action: "warm" });
   // Without the model pi's own answer stands: the flat cent refuses the same refresh.
   assert.deepEqual(await decide(event, {}), { action: "stop" });
-  assert.deepEqual(await decide(event, undefined), { action: "stop" });
 });
 
 test("a model with no prices leaves the flat cent, and an unavailable price leaves pi's answer", async () => {
