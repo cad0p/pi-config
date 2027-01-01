@@ -14,12 +14,13 @@ dollars back in front of it, as in the CLI.
 
 Neither app has an event for this decision. pc-tenant's patch `one-rule-for-warming` makes Pi Roam ask the function under
 `Symbol.for("pi.cache-warming-decision")` with the prices pi worked out, and use pi's own answer when nothing answers.
-**Those prices alone do not say what the floor is worth here**: the call has no model, so on a slice the rule keeps the
-flat cent of `FALLBACK_MIN`, which is what this package did before. Making Pi Roam price the floor too is one line at
-the call site (pass the model the request was made with as the second argument, `0090-warm-while-it-answers`), and it
-is not in yet. A rule that takes only the prices keeps working: that is what a person's own rule looks like.
-`worker.ts` puts it there for Pi Roam, `durable/index.ts` for bb, the app a piercloud had before it, which asks under
-the same key. pi's own 30-minute idle limit and one-hour limit are not changed by it.
+**The prices alone do not say what the floor is worth**: the call hands over the model the request was made with as the
+second argument too (pc-tenant's `0090-warm-while-it-answers`), so on a slice the floor is the 2,000 tokens above at
+that model's own cache write. A rule that takes only the prices still works — that is what a person's own rule looks
+like — and gets `FALLBACK_MIN`, the flat cent. bb's half (`durable/index.ts`) is asked under the same key with the
+prices alone for now, so it keeps that cent.
+`worker.ts` puts the rule there for Pi Roam, `durable/index.ts` for bb, the app a piercloud had before it. pi's own
+30-minute idle limit and one-hour limit are not changed by it.
 
 ## The line
 
