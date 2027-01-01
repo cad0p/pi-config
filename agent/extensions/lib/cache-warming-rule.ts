@@ -20,8 +20,9 @@
  * the cent this rule defaulted to, so Opus warms at exactly the same prompt size in both phases, while a cheap model
  * warms where an Opus-sized chat would instead of 5-15x further in.
  *
- * Warms only happen where pi-ai knows an entry's lifetime (model.promptCache): 40 models, all anthropic, github-copilot
- * and radius. Mistral and DeepSeek have none, so pi keeps nothing warm there and this rule is never asked for them.
+ * Warms only happen where pi-ai knows an entry's lifetime (model.promptCache): in 1.12.0 that is 40 models, all
+ * anthropic, github-copilot and radius. Mistral and DeepSeek have none, so pi keeps nothing warm there and this rule is
+ * never asked for them.
  *
  * Tunables (env): PI_CACHE_WARM_P (default 0.4), PI_CACHE_WARM_MIN (dollars; when a person sets it, it wins over the
  * token floor — that is the tuning knob for "off by default on my machine", and it is the only absolute-dollar floor
