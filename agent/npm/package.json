@@ -11,6 +11,7 @@
     "@cad0p/pi-napkin": "0.8.1-20261231.7",
     "@cad0p/pi-pioneer-provider": "0.2.4-20261102.0",
     "@cad0p/pi-provider-umans": "1.4.0-20261102.0",
+    "@cad0p/pi-scheduled-work": "0.0.0-20270101.0",
     "@cad0p/pi-steering": "0.3.0-20261231.2",
     "@cad0p/pi-steering-github": "0.1.0-20261230.0",
     "@cad0p/pi-subagents-tintinweb": "0.23.0-20261231.31",
