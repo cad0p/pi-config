@@ -2,9 +2,9 @@
   "slice": "pc-work.slice",
   "servers": {
     "home": {
-      "url": "file:~/.config/pc-channel/feed.url",
+      "url": "file:~/.config/pc-channel/feed-pier.url",
       "headers": {
-        "x-pc-feed-token": "file:~/.config/pc-channel/feed.token"
+        "x-pc-feed-token": "file:~/.config/pc-channel/feed-pier.token"
       },
       "owner": "Pier"
     }
