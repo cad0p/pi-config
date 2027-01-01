@@ -103,7 +103,8 @@
       "extensions": [
         "+extensions/classification-guideline.ts"
       ]
-    }
+    },
+    "npm:@cad0p/pi-scheduled-work@next"
   ],
   "theme": "light/dark",
   "externalEditor": "nvim",
@@ -147,7 +148,8 @@
     "{\"source\":\"../packages/system-prompt\",\"scope\":\"user\"}": "0.3.1",
     "{\"source\":\"../packages/classification-guideline\",\"scope\":\"user\"}": "0.3.0",
     "{\"source\":\"npm:@cad0p/pi-heartbeat@next\",\"scope\":\"user\"}": "0.1.0-20261230.0",
-    "{\"source\":\"npm:@cad0p/pi-background-work@next\",\"scope\":\"user\"}": "0.0.2-20261229.1"
+    "{\"source\":\"npm:@cad0p/pi-background-work@next\",\"scope\":\"user\"}": "0.0.2-20261229.1",
+    "{\"source\":\"npm:@cad0p/pi-scheduled-work@next\",\"scope\":\"user\"}": "0.0.0-20270101.0"
   },
   "notices": {
     "cacheMisses": true,

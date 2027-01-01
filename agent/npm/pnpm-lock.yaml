@@ -35,6 +35,9 @@ importers:
       '@cad0p/pi-provider-umans':
         specifier: 1.4.0-20261102.0
         version: 1.4.0-20261102.0
+      '@cad0p/pi-scheduled-work':
+        specifier: 0.0.0-20270101.0
+        version: 0.0.0-20270101.0
       '@cad0p/pi-steering':
         specifier: 0.3.0-20261231.2
         version: 0.3.0-20261231.2
@@ -142,6 +145,13 @@ packages:
   '@cad0p/pi-provider-umans@1.4.0-20261102.0':
     resolution: {integrity: sha512-YQtcWpltIenRyFyoiK3BimI8SWYMiP5+7nN2+D09mwX+iQMlOcwQiW9rbHAtrhF1IpcyeNCyX8yWPHoKuxuvWw==}
     engines: {node: '>=22.19.0'}
+
+  '@cad0p/pi-scheduled-work@0.0.0-20270101.0':
+    resolution: {integrity: sha512-njO0dmNE/J2FxTO1cYN8eC0n2cuLYIXJDO8RkBqPUhbtU4H7N/sYmBGHi/VSbFub5an3/SzD8lDkyC4GGopnhg==}
+    engines: {node: '>=22.19.0'}
+    peerDependencies:
+      '@earendil-works/pi-coding-agent': '>=1.11.0'
+      typebox: '*'
 
   '@cad0p/pi-steering-flags@0.1.1-20261211.0':
     resolution: {integrity: sha512-ZcvqSZ+ilDKuwf1KOJzcdITR7f5ARGAAHqcQq5A88u8Wn43VZ7rI2Cab4xdK5R4YGvOjuoY9ISO7MXV03sjIxA==}
@@ -378,6 +388,11 @@ snapshots:
   '@cad0p/pi-pioneer-provider@0.2.4-20261102.0': {}
 
   '@cad0p/pi-provider-umans@1.4.0-20261102.0': {}
+
+  '@cad0p/pi-scheduled-work@0.0.0-20270101.0':
+    dependencies:
+      '@cad0p/pi-background-work': 0.0.2-20261229.1
+      croner: 10.0.1
 
   '@cad0p/pi-steering-flags@0.1.1-20261211.0(@cad0p/pi-steering@0.3.0-20261231.2)':
     dependencies:
