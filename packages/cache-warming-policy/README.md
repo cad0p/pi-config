@@ -57,8 +57,8 @@ closes that gap:
 - **When it stops.** The cache went cold meanwhile, the model or its address changed, the conversation's context begins
   elsewhere (a rewind, a compaction), or one refresh read less than half of its prompt from the cache. So a request that
   never matches costs one refresh and not one every few minutes.
-- **A chat nobody has open.** A task that sleeps until the warming's end is stored beside the request, and Pi Roam starts
-  every chat with such a task again. The task never wakes the agent, and pi-tree-navigator's idle rewind doesn't wait for it.
+- **A chat nobody has open.** A task that sleeps until the next refresh is due, and on to the one after it, is stored beside
+  the request, and Pi Roam starts a chat shortly before such a sleep ends (patch 0156). The task never wakes the agent, and pi-tree-navigator's idle rewind doesn't wait for it.
 
 Only providers whose request body is a flat object are covered (Anthropic, OpenAI and what speaks like them). A crash in
 the first 20 seconds of a long command loses the warming of that command, because its request isn't stored yet.
