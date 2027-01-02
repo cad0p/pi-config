@@ -24,8 +24,8 @@ importers:
         specifier: 0.3.0-20270101.1
         version: 0.3.0-20270101.1
       '@cad0p/pi-heartbeat':
-        specifier: 0.1.0-20261231.0
-        version: 0.1.0-20261231.0
+        specifier: 0.1.0-20270102.0
+        version: 0.1.0-20270102.0
       '@cad0p/pi-napkin':
         specifier: 0.8.1-20270102.1
         version: 0.8.1-20270102.1
@@ -116,8 +116,8 @@ packages:
     resolution: {integrity: sha512-7MGAx42nW3FW4VZw3FtdAAZqTc1HFJabNfOD7WRqpujkEX8hgnbUrnIzJx3HkLwZS8gcxL+JZ7Hh/eZrdvTjvw==}
     engines: {node: '>=22.19.0'}
 
-  '@cad0p/pi-heartbeat@0.1.0-20261231.0':
-    resolution: {integrity: sha512-bAkETIWsxVdw6vigfj9Y+1KZCio7anyebRPuEjUztYy9EC5zGe8/oHagd2ik3fPpUov/Qd078U0YccT0jOpJgw==}
+  '@cad0p/pi-heartbeat@0.1.0-20270102.0':
+    resolution: {integrity: sha512-xV1jnPW9cycW0BW1CegCZgyZB5dXP+nABSlaG70fo+gcodBBYhqQ8XamvABUg65pP8z0hGOBW3HXixpuYgGynQ==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
       '@earendil-works/pi-coding-agent': '>=0.84.0'
@@ -370,7 +370,7 @@ snapshots:
 
   '@cad0p/pi-fallback-provider@0.3.0-20270101.1': {}
 
-  '@cad0p/pi-heartbeat@0.1.0-20261231.0':
+  '@cad0p/pi-heartbeat@0.1.0-20270102.0':
     dependencies:
       '@cad0p/pi-background-work': 0.0.2-20261229.1
 
