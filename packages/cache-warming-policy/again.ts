@@ -93,8 +93,11 @@ type Sent = {
 export type Line = {
 	/** A refresh is about to be counted: what the conversation has cost until now, for a worker that saw no spend yet. */
 	before?(conversation: ConversationId, usage: unknown): void;
-	/** A refresh of this conversation was stored, from here or by Pi Roam's own warming. */
-	refreshed?(conversation: ConversationId): void;
+	/**
+	 * A refresh of this conversation was stored, from here or by Pi Roam's own warming, and how much of the prompt it
+	 * repeated came back from the cache (`undefined`: the commit doesn't say, and nothing is taken from it).
+	 */
+	refreshed?(conversation: ConversationId, read: number | undefined): void;
 };
 
 
@@ -143,6 +146,26 @@ export function warmAgain(host: Parameters<typeof contribute>[0], facet: FacetSe
 			for (const name of names) {
 				const mine = name.startsWith(conversation + "-") || name.startsWith(conversation + ".");
 				if (mine && (but === undefined || name.startsWith(conversation + "-")) && join(folder, name) !== but) rmSync(join(folder, name), { force: true });
+			}
+		};
+		/**
+		 * TELLS THE NAVIGATOR THE CACHE IS ALIVE. pi-tree-navigator's idle rewind is stored over a restart and taken up when its wake
+		 * is due; it reads a restart as the cache's death, because pi's own refreshes die with the process (durable/chat.ts,
+		 * `cacheExpired`). This plugin keeps them going, so it records the last moment a request of the conversation was answered
+		 * from the cache: `touch-<conversation>.json` beside the kept request, with the entry's own `ttlMs`. The record has a name
+		 * of its own so that `clear` leaves it: the warming's end (30 minutes after the request) falls a minute before the rewind's
+		 * wake is due, and the record must outlive that end, and the next restart too. Only a refresh that came back from the
+		 * cache writes it - a refused one, or one that read nothing, is no touch (/`refresh`, below).
+		 */
+		const touched = (kept: Kept, at: number) => {
+			try {
+				mkdirSync(folder, { recursive: true, mode: 0o700 });
+				put(
+					join(folder, "touch-" + kept.conversation + ".json"),
+					JSON.stringify({ v: 1, at, ttlMs: kept.ttl, provider: kept.provider, model: kept.model }),
+				);
+			} catch (error) {
+				reportError("cache-warming: when the cache was last answered from was not written for the idle rewind", error, BACKGROUND_CONTEXT);
 			}
 		};
 		const store = (one: Sent) => {
@@ -316,7 +339,7 @@ export function warmAgain(host: Parameters<typeof contribute>[0], facet: FacetSe
 			one.idles = pays(model, tokens, "idle") === "warm";
 			const head = (await (await harness.value?.durable.conversation(conversation, context as never))?.context(context as never))?.head;
 			const sessionId = (await harness.value?.durable.snapshot(ProviderDoc, conversation, context as never))?.sessionId;
-			return {
+			const kept: Kept = {
 				v: 1,
 				conversation: Number(conversation),
 				provider: model.provider,
@@ -332,14 +355,23 @@ export function warmAgain(host: Parameters<typeof contribute>[0], facet: FacetSe
 				tokens,
 				head: head === undefined ? null : String(head.id),
 			};
+			// The answer wrote the entry: that is a touch, before any refresh.
+			touched(kept, kept.answerAt);
+			return kept;
 		};
 
-		line.refreshed = (conversation) => {
+		line.refreshed = (conversation, read) => {
 			const one = sent.get(conversation);
 			if (one?.kept === undefined) return;
 			if (one.counting) one.counting -= 1;
 			else if (one.again === true) slow.add(conversation);
+			const verdict = refreshVerdict(read, one.kept.tokens);
+			// An entry Pi Roam's refresh read nothing from is gone: moving its time would keep this plugin refreshing a dead
+			// prompt until the clock says so, and calling it warm would hide it from the idle rewind. So that refresh moves
+			// nothing at all, and the next look at the entry's age ends the warming.
+			if (verdict === "cold") return;
 			one.kept.at = Date.now();
+			if (verdict === "warm") touched(one.kept, one.kept.at);
 			arm(conversation, one);
 			// Stored already, or waiting for that: then only its time changes on the disk.
 			if (one.stored === true) store(one);
@@ -408,9 +440,10 @@ export function warmAgain(host: Parameters<typeof contribute>[0], facet: FacetSe
 			await open.durable.commit((tx) => recordUsage(tx, conversation, "models", message.provider + "/" + (message.responseModel ?? message.model), usage), BACKGROUND_CONTEXT);
 			if (sent.get(conversation) !== one) return;
 			// It was cold after all, and this paid for the prompt: never twice.
-			if (usage.cacheRead * 2 < kept.tokens) return drop(conversation, one);
+			if (refreshVerdict(usage.cacheRead, kept.tokens) === "cold") return drop(conversation, one);
 			// Pi Roam's own refresh may have come in while this one was on its way.
 			kept.at = Math.max(kept.at, sentAt);
+			touched(kept, kept.at);
 			if (one.stored === true) store(one);
 			arm(conversation, one);
 		};
@@ -475,6 +508,17 @@ export function warmAgain(host: Parameters<typeof contribute>[0], facet: FacetSe
 			await opened.stop();
 		});
 	});
+}
+
+/**
+ * What a refresh that repeated a prompt of `tokens` tokens says about the entry it was sent for: `"warm"` when it
+ * read at least half of that prompt back from the cache, `"cold"` when it read less, and `undefined` when the commit
+ * that carried it doesn't say (`read` unknown). Every refresh, ours and Pi Roam's own, is measured the same way; a
+ * refresh of Pi Roam's that read nothing is as dead as one of ours, and pi's own warmer records usage for it too.
+ */
+export function refreshVerdict(read: number | undefined, tokens: number): "warm" | "cold" | undefined {
+	if (read === undefined || !Number.isFinite(read)) return undefined;
+	return read * 2 >= tokens ? "warm" : "cold";
 }
 
 /** When a cache is refreshed, and the last moment for it: half of what is left then, as pi has it. */

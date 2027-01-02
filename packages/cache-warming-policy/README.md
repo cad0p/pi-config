@@ -53,6 +53,11 @@ closes that gap:
   the chat's own folder, `workers/<chat>/cache/pc-cache-warming` (0600, the server's own user). No backup takes a folder
   called `cache`. It is deleted when the warming ends, at the latest 30 minutes after the request, or an hour while the
   agent works; when Pi Roam was away at that moment, once the chat is started again.
+- **What outlives it.** One small record beside it, `touch-<chat>.json`: when a request of this chat was last answered
+  from the prompt cache, how long that entry lives, and which provider and model it belongs to (0600, the same folder, no
+  key and no chat's words). The warming's end does not take it and neither does a restart, which is the point: pi's idle
+  rewind reads it so that a restart is no longer read as the cache's death. The answer writes it, and after that only a
+  refresh that came back from the cache.
 - **Who refreshes.** Pi Roam, as long as it does. When its refresh isn't done two seconds before the last moment for it,
   the kept request is sent again from here, by the same rule and with the same end. That end counts from the request, not from the restart.
 - **When it stops.** The cache went cold meanwhile, the model or its address changed, the conversation's context begins
@@ -84,3 +89,12 @@ of a run, because no request carries it. Its name is the run's first refresh, so
 
 `rule.ts` and the words are the pi CLI's; `packages/cache-warming-policy` of the pi-config repository builds this folder
 for a slice, and pc-tenant pins the archive. Change the rule there, never here.
+
+The pin is checked by packing it again — nothing else does it, because the folder keeps files no archive ships (its
+tests): `bash scripts/pack-pc.sh <outdir> <the version in plugin.json>`, then `sha256sum` against the folder's
+`.pc-archive-sha256`. Unpacked, the archive is the folder file for file but `plugin.json` and `package.json` (the
+version the pack is given) and those tests.
+
+## What it does
+
+Keeps a chat's prompt cache warm by the same rule as the pi CLI, when it is likely to save at least one cent, and says what the refreshes cost while they come: the pi CLI's own line. Nothing here reaches the model.
