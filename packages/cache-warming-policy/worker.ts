@@ -28,7 +28,7 @@ import * as workerApi from "@earendil-works/pi-roam/v1/worker";
 import type { CommitPublication, Conversation, ConversationId } from "@earendil-works/pi-roam/v1/worker";
 import { type OpenHarness, SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { type Line, warmAgain } from "./again.ts";
-import { CACHE_WARMED } from "./contract.ts";
+import { CACHE_WARMED, READ_BY } from "./contract.ts";
 import { hideAllRuns, hideRun, liveRuns, onLiveRuns, showRun } from "./live.ts";
 import { cacheWarmingPlugin } from "./plugin.ts";
 import { WarmingRemote } from "./remote.ts";
@@ -51,7 +51,8 @@ const RUNNING_LIMIT_MS: number = (workerApi as { CACHE_WARMING_MAX_AGE_MS?: numb
 type Context = Parameters<Conversation["entries"]>[3];
 
 /** What each model of a conversation has cost so far, in dollars: the whole of what a refresh is measured against. */
-type Spend = Readonly<Record<string, number>>;
+/** What one model of a conversation has spent, and how much it has read back from its prompt cache. */
+type Spend = Readonly<Record<string, { readonly cost: number; readonly cacheRead: number }>>;
 
 /** One run of refreshes: when its first was stored, what the run has cost, and how many it holds. */
 type Run = { at: number; total: number; refreshes: number };
@@ -125,7 +126,7 @@ export default defineFacet((host, facet) => {
 			const count = (open: OpenHarness, conversation: ConversationId, now: Spend, before: Spend | undefined) => {
 				if (before === undefined) return;
 				let cost = 0;
-				for (const [model, total] of Object.entries(now)) cost += total - (before[model] ?? 0);
+				for (const [model, total] of Object.entries(now)) cost += total.cost - (before[model]?.cost ?? 0);
 				if (!(cost > 0)) return;
 				const run = runs.get(conversation) ?? { at: Date.now(), total: 0, refreshes: 0 };
 				run.total += cost;
@@ -186,7 +187,10 @@ export default defineFacet((host, facet) => {
 						{
 							type: "write",
 							requestId: "cache-warmed:" + run.at,
-							entry: { kind: CACHE_WARMED, data: { text: cacheWarmedText(run.total), total: run.total, refreshes: run.refreshes, at: run.at } },
+							entry: {
+								kind: CACHE_WARMED,
+								data: { text: cacheWarmedText(run.total), total: run.total, refreshes: run.refreshes, at: run.at, readBy: READ_BY },
+							},
 						},
 						ctx,
 					);
@@ -209,18 +213,22 @@ export default defineFacet((host, facet) => {
 
 			const advance = (open: OpenHarness, changes: CommitPublication["changes"]) => {
 				const refreshed = refreshOf(changes);
-				if (refreshed !== undefined) line.refreshed?.(refreshed);
 				// Every usage change moves the measure, whether it came alone (a refresh) or beside an answer.
-				const grown: [ConversationId, Spend, Spend | undefined][] = [];
+				const grown: [ConversationId, Spend, Spend | undefined, number | undefined][] = [];
 				for (const change of changes) {
 					if (change.type !== "document" || change.kind !== "change" || change.record.kind !== UsageDoc.definition.kind) continue;
 					const conversation = change.conversationId;
 					const before = seen.get(conversation);
 					const now = spendOf(change.value);
 					seen.set(conversation, now);
-					if (refreshed === conversation) grown.push([conversation, now, before]);
+					if (refreshed === conversation) grown.push([conversation, now, before, readOf(now, before)]);
 				}
-				for (const [conversation, now, before] of grown) count(open, conversation, now, before);
+				for (const [conversation, now, before, read] of grown) {
+					// How much of the prompt this refresh read back from the cache: the one measure of whether the entry it
+					// was sent for is really there. Pi Roam records usage for a refresh that read nothing too.
+					line.refreshed?.(conversation, read);
+					count(open, conversation, now, before);
+				}
 				for (const change of changes) {
 					// The person is back, or an agent wrote again: the run of refreshes is over, as in pi.
 					if (change.type === "entry") end(open, change.value.conversationId, runs.get(change.value.conversationId), ctx);
@@ -255,14 +263,42 @@ export default defineFacet((host, facet) => {
 	});
 });
 
-/** What each model of a conversation has cost, from its stored usage. */
-function spendOf(usage: { readonly models?: Readonly<Record<string, { readonly cost?: { readonly total?: number } }>> } | undefined): Spend {
-	const spend: Record<string, number> = {};
+/** What each model of a conversation has spent and read from its prompt cache, from its stored usage. */
+function spendOf(
+	usage:
+		| { readonly models?: Readonly<Record<string, { readonly cost?: { readonly total?: number }; readonly cacheRead?: number }>> }
+		| undefined,
+): Spend {
+	const spend: Record<string, { cost: number; cacheRead: number }> = {};
 	for (const [model, total] of Object.entries(usage?.models ?? {})) {
 		const cost = total?.cost?.total;
-		if (typeof cost === "number") spend[model] = cost;
+		const cacheRead = total?.cacheRead;
+		if (typeof cost === "number" || typeof cacheRead === "number") {
+			spend[model] = { cost: typeof cost === "number" ? cost : 0, cacheRead: typeof cacheRead === "number" ? cacheRead : 0 };
+		}
 	}
 	return spend;
+}
+
+/**
+ * How much of a refresh's prompt came back from the cache, from the usage the commit carries against the usage before
+ * it; `undefined` when there is nothing to compare with (a worker that has not seen this conversation's spend yet),
+ * and when the totals went backwards -- a reset says nothing about this refresh, and "read nothing" would call a live
+ * entry dead (its own test: test/refresh.test.ts).
+ */
+export function readOf(now: Spend, before: Spend | undefined): number | undefined {
+	if (before === undefined) return undefined;
+	let read = 0;
+	for (const [model, total] of Object.entries(now)) {
+		const since = total.cacheRead - (before[model]?.cacheRead ?? 0);
+		// A TOTAL THAT WENT BACKWARDS IS A RESET, NOT A REFRESH THAT READ NOTHING: a compaction, a
+		// reset of the conversation's usage, a worker that began counting again. It says nothing about
+		// this refresh, and "nothing read" would be the strongest thing it could say -- the refresh
+		// verdict would call a live entry dead and the idle rewind would skip itself.
+		if (since < 0) return undefined;
+		read += since;
+	}
+	return read;
 }
 
 /**

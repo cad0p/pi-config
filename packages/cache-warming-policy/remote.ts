@@ -18,6 +18,9 @@ export const WarmingRemote = cacheWarmingPlugin.remote("live", {
 	hostAddress: ({ session }) => Session({ session }),
 	admission: obj({}),
 	state: { runs: arr(LiveRun) },
-	// The session's own rights: who may read a chat sees what keeping it warm costs, as with the stored line.
-	ticks: { read: { gives: ["runs"] } },
+	// THE SESSION'S OWN RIGHTS, AS THE STORED LINE'S (patch 0302): the runs are granted to a reader who holds `configure`
+	// on this chat — Editor and above — and to nobody else, so a participant, a viewer or a link guest is given no run at
+	// all and no sentence to draw. `admitBySessionAccess` asks Pi Roam's own ladder for the chat's ticks; naming the tick
+	// is all this contract does.
+	ticks: { configure: { gives: ["runs"] } },
 });
