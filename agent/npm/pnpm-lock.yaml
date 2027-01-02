@@ -54,8 +54,8 @@ importers:
         specifier: 0.4.0-20270101.3
         version: 0.4.0-20270101.3
       '@cad0p/pi-usage':
-        specifier: 0.13.0-20270102.2
-        version: 0.13.0-20270102.2
+        specifier: 0.13.0-20270102.3
+        version: 0.13.0-20270102.3
       '@getpipher/vision':
         specifier: ^0.5.3
         version: 0.5.3
@@ -200,8 +200,8 @@ packages:
       '@earendil-works/pi-tui': '>=0.87.0'
       typebox: ^1.0.0
 
-  '@cad0p/pi-usage@0.13.0-20270102.2':
-    resolution: {integrity: sha512-T+awSIua/jb313ZqSSdJGY4KNP/3SxLd4QGPkK3C3fyNArOJisjLXvNq9ojwOqGNMxzPYSoR6TAtjpXW3xf4Eg==}
+  '@cad0p/pi-usage@0.13.0-20270102.3':
+    resolution: {integrity: sha512-Tqm0/PbzL33knkZmAKqKP3h2fgJKFQQ0PiGmn+1TF/jWpATP6/qpTbVVdMcnc5EyJhq4ND3mXIAan4+63wg11w==}
     engines: {node: '>=22.19.0'}
     hasBin: true
 
@@ -426,7 +426,7 @@ snapshots:
     dependencies:
       '@cad0p/pi-background-work': 0.0.2-20261229.1
 
-  '@cad0p/pi-usage@0.13.0-20270102.2': {}
+  '@cad0p/pi-usage@0.13.0-20270102.3': {}
 
   '@cad0p/unbash-walker@0.1.0-20260904.0':
     dependencies:
