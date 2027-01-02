@@ -90,6 +90,11 @@ of a run, because no request carries it. Its name is the run's first refresh, so
 `rule.ts` and the words are the pi CLI's; `packages/cache-warming-policy` of the pi-config repository builds this folder
 for a slice, and pc-tenant pins the archive. Change the rule there, never here.
 
+The pin is checked by packing it again — nothing else does it, because the folder keeps files no archive ships (its
+tests): `bash scripts/pack-pc.sh <outdir> <the version in plugin.json>`, then `sha256sum` against the folder's
+`.pc-archive-sha256`. Unpacked, the archive is the folder file for file but `plugin.json` and `package.json` (the
+version the pack is given) and those tests.
+
 ## What it does
 
 Keeps a chat's prompt cache warm by the same rule as the pi CLI, when it is likely to save at least one cent, and says what the refreshes cost while they come: the pi CLI's own line. Nothing here reaches the model.
