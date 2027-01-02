@@ -27,8 +27,8 @@ importers:
         specifier: 0.1.0-20270102.0
         version: 0.1.0-20270102.0
       '@cad0p/pi-napkin':
-        specifier: 0.8.1-20270102.6
-        version: 0.8.1-20270102.6
+        specifier: 0.8.1-20270102.7
+        version: 0.8.1-20270102.7
       '@cad0p/pi-pioneer-provider':
         specifier: 0.2.4-20261102.0
         version: 0.2.4-20261102.0
@@ -129,8 +129,8 @@ packages:
       '@earendil-works/pi-tui': '>=0.74.0'
       '@sinclair/typebox': ^0.34.49
 
-  '@cad0p/pi-napkin@0.8.1-20270102.6':
-    resolution: {integrity: sha512-AfOaPqfkvHPyYiQyzbZTiN2550M5xFlzY0dOCpf+WGVPZHXfgjQc8ut13B2mIEvR+mk8wgWmMth0WBoY0gh4Mw==}
+  '@cad0p/pi-napkin@0.8.1-20270102.7':
+    resolution: {integrity: sha512-iLVg55SwFGsVgZ51dM0kXCQ2bLtoIuYX3iJ9ze8vml6vF/juqpg4jZd6zJdZdFhoUslWETnKFvVjZw3omia+Vg==}
     peerDependencies:
       '@earendil-works/pi-coding-agent': '>=0.86.0'
       '@earendil-works/pi-tui': '>=0.74.0'
@@ -378,7 +378,7 @@ snapshots:
     dependencies:
       '@cad0p/napkin': 0.14.0
 
-  '@cad0p/pi-napkin@0.8.1-20270102.6':
+  '@cad0p/pi-napkin@0.8.1-20270102.7':
     dependencies:
       '@cad0p/napkin': 0.14.0-20270101.0
       '@cad0p/pi-background-work': 0.0.2-20261224.0
